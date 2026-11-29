@@ -34,3 +34,13 @@ graphify-out/
 .env
 .vercel
 .env*
+
+# Рабочие артефакты локальных сканов и выгрузок: не коммитятся, могут содержать данные из окружения.
+.tmp-keys.txt
+.tmp-queue.txt
+cyr.txt
+cyr2.txt
+cyr-onb.txt
+i18n-scan.txt
+queue.txt
+scan2.txt

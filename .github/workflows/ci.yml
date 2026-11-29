@@ -24,6 +24,8 @@ jobs:
                   node-version-file: .nvmrc
                   cache: npm
             - run: npm ci
+            # ARCHITECT: 16.12 — критичные уязвимости прод-зависимостей блокируют CI; dev-дерево не гейтим.
+            - run: npm audit --omit=dev --audit-level=critical
             - run: npm run typecheck
             - run: npm run lint
             - run: npm run test

@@ -39,9 +39,10 @@ function directiveTokens(policy: string, name: string): string[] {
     return directive.split(/\s+/).slice(1);
 }
 
+// ARCHITECT: файл переехал в scripts/, а конфиг лежит в корне: путь к vercel.json — на уровень выше.
 const POLICY = cspPolicy(
     JSON.parse(
-        readFileSync(path.resolve(import.meta.dirname, "vercel.json"), "utf8")
+        readFileSync(path.resolve(import.meta.dirname, "../vercel.json"), "utf8")
     ) as VercelConfig
 );
 

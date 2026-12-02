@@ -24,7 +24,7 @@ describe("buildRoadmap", () => {
 
         expect(roadmap.rule).toBe(RULES[0]);
         expect(roadmap.targetWords).toEqual(POOL);
-        expect(roadmap.nextTopic).toBe(RULES[1]);
+        expect(roadmap.nextTopic).toBe(RULES[0]);
         expect(roadmap.weakPatterns).toEqual([]);
     });
 
@@ -133,5 +133,33 @@ describe("buildRoadmap", () => {
     it("РєР°СЂС‚Р° РґРµС‚РµСЂРјРёРЅРёСЂРѕРІР°РЅР°: С‚Р° Р¶Рµ РёСЃС‚РѕСЂРёСЏ РґР°С‘С‚ С‚Сѓ Р¶Рµ РєР°СЂС‚Сѓ", () => {
         const input = { ...BASE, pastLessons: [lesson(RULES[0] as string, false)] };
         expect(buildRoadmap(input)).toEqual(buildRoadmap(input));
+    });
+
+    it("тема следующего урока повторяет правило, пока оно не освоено", () => {
+        const roadmap = buildRoadmap({ ...BASE, pastLessons: [lesson(RULES[0] as string, false)] });
+
+        expect(roadmap.rule).toBe(RULES[0]);
+        expect(roadmap.nextTopic).toBe(RULES[0]);
+    });
+
+    it("тема следующего урока уходит вперёд после освоения правила", () => {
+        const roadmap = buildRoadmap({ ...BASE, pastLessons: [lesson(RULES[0] as string, true)] });
+
+        expect(roadmap.rule).toBe(RULES[1]);
+        expect(roadmap.nextTopic).toBe(RULES[1]);
+    });
+
+    it("освоенный круг обещает самое слабое правило и в теме следующего урока", () => {
+        const roadmap = buildRoadmap({
+            ...BASE,
+            pastLessons: [
+                lesson(RULES[0] as string, true),
+                lesson(RULES[1] as string, true),
+                lesson(RULES[2] as string, true, { weakPatterns: ["Present Simple"] }),
+            ],
+        });
+
+        expect(roadmap.rule).toBe(RULES[2]);
+        expect(roadmap.nextTopic).toBe(RULES[2]);
     });
 });

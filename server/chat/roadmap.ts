@@ -184,9 +184,9 @@ export function buildRoadmap(input: RoadmapInput): PlanRoadmap {
     return {
         rule,
         targetWords: pickWords(input.level, past, input.knownWords ?? [], repeat),
-        // ARCHITECT: тема следующего урока считается тем же каноном, а текущий урок берётся освоенным: ученик
-        // видит, куда двинется карта, если правило закрепится (§ канон ТЗ-10).
-        nextTopic: pickRule(cycle, withCurrent(rule, past, true)),
+        // ARCHITECT: тема следующего урока — тот же канон с фактической освоенностью текущего: пока правило не
+        // освоено, следующим будет оно же (закрепление), поэтому обещать другую тему нельзя (§ ТЗ-11).
+        nextTopic: pickRule(cycle, withCurrent(rule, past, false)),
         weakPatterns: pickWeakPatterns(past),
     };
 }

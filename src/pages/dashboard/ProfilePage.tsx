@@ -13,7 +13,11 @@ import { useProfile } from "@/hooks/useProfile";
 import { useProgress } from "@/hooks/useProgress";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
-import { CHROME_GLASS, CHROME_PANEL_RADIUS } from "@/components/shared/chromeSurface";
+import {
+    CHROME_GLASS,
+    CHROME_PANEL_RADIUS,
+    CHROME_SECTION_FRAME,
+} from "@/components/shared/chromeSurface";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { StatusMarker } from "@/components/shared/StatusMarker";
 import { ProfileSkeleton } from "@/components/dashboard/skeletons/ProfileSkeleton";
@@ -53,7 +57,7 @@ export function ProfilePage() {
     // ARCHITECT: отказ загрузки показывает общий ErrorState с повтором, как на экране подписки.
     if (isError || !profile) {
         return (
-            <div className="min-h-[calc(100dvh-4rem)] p-4 md:p-6">
+            <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
                 <div className="mx-auto max-w-6xl">
                     <ErrorState
                         title={tCommon("states.error.title")}
@@ -86,13 +90,7 @@ export function ProfilePage() {
     ];
 
     return (
-        <div
-            className={cn(
-                "min-h-[calc(100dvh-4rem)] p-4 md:p-6",
-                CHROME_GLASS,
-                CHROME_PANEL_RADIUS
-            )}
-        >
+        <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
             <div className="mx-auto max-w-6xl">
                 <motion.header
                     initial={{ opacity: 0 }}

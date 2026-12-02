@@ -4,7 +4,11 @@ import { BookOpen, Search } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { VocabularySkeleton } from "@/components/dashboard/skeletons/VocabularySkeleton";
-import { CHROME_GLASS, CHROME_PANEL_RADIUS } from "@/components/shared/chromeSurface";
+import {
+    CHROME_GLASS,
+    CHROME_PANEL_RADIUS,
+    CHROME_SECTION_FRAME,
+} from "@/components/shared/chromeSurface";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { useVocabulary, useVocabularyReview } from "@/hooks/useVocabulary";
@@ -57,7 +61,7 @@ export function VocabularyPage() {
 
     if (result.isError) {
         return (
-            <div className="min-h-[calc(100dvh-4rem)] p-4 md:p-6">
+            <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
                 <ErrorState
                     className="mx-auto max-w-4xl"
                     title={tCommon("states.error.title")}
@@ -88,13 +92,7 @@ export function VocabularyPage() {
     };
 
     return (
-        <div
-            className={cn(
-                "min-h-[calc(100dvh-4rem)] p-4 md:p-6",
-                CHROME_GLASS,
-                CHROME_PANEL_RADIUS
-            )}
-        >
+        <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
             <div className="mx-auto max-w-4xl">
                 <VocabularyHeader
                     total={models.length}

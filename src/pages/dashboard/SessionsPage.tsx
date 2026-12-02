@@ -9,7 +9,11 @@ import { motion } from "framer-motion";
 import { MessagesSquare } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { CHROME_GLASS, CHROME_PANEL_RADIUS } from "@/components/shared/chromeSurface";
+import {
+    CHROME_GLASS,
+    CHROME_PANEL_RADIUS,
+    CHROME_SECTION_FRAME,
+} from "@/components/shared/chromeSurface";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { useSessions } from "@/hooks/useSessions";
@@ -33,7 +37,7 @@ export function SessionsPage() {
 
     if (isError) {
         return (
-            <div className="min-h-[calc(100dvh-4rem)] p-4 md:p-6">
+            <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
                 <div className="mx-auto max-w-6xl">
                     <ErrorState
                         title={tCommon("states.error.title")}
@@ -70,13 +74,7 @@ export function SessionsPage() {
               ));
 
     return (
-        <div
-            className={cn(
-                "min-h-[calc(100dvh-4rem)] p-4 md:p-6",
-                CHROME_GLASS,
-                CHROME_PANEL_RADIUS
-            )}
-        >
+        <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
             <div className="mx-auto max-w-6xl">
                 <motion.header
                     initial={{ opacity: 0 }}

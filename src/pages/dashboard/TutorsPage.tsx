@@ -11,7 +11,11 @@ import { fetchTutors } from "@/api/tutors";
 import { useMockQuery } from "@/hooks/useMockQuery";
 import { TutorCard } from "@/components/dashboard/TutorCard";
 import { TutorsSkeleton } from "@/components/dashboard/skeletons/TutorsSkeleton";
-import { CHROME_GLASS, CHROME_PANEL_RADIUS } from "@/components/shared/chromeSurface";
+import {
+    CHROME_GLASS,
+    CHROME_PANEL_RADIUS,
+    CHROME_SECTION_FRAME,
+} from "@/components/shared/chromeSurface";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { cn } from "@/lib/utils";
 
@@ -23,13 +27,7 @@ export function TutorsPage() {
     if (isLoading || tutors === null) return <TutorsSkeleton />;
 
     return (
-        <div
-            className={cn(
-                "min-h-[calc(100dvh-4rem)] p-4 md:p-6",
-                CHROME_GLASS,
-                CHROME_PANEL_RADIUS
-            )}
-        >
+        <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
             <div className="mx-auto max-w-6xl">
                 <motion.header
                     initial={{ opacity: 0 }}

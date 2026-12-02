@@ -12,7 +12,11 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "@/api/client";
 import { fetchSettings, updateSettings } from "@/api/settings";
 import type { SettingsPatch } from "@/api/settings";
-import { CHROME_GLASS, CHROME_PANEL_RADIUS } from "@/components/shared/chromeSurface";
+import {
+    CHROME_GLASS,
+    CHROME_PANEL_RADIUS,
+    CHROME_SECTION_FRAME,
+} from "@/components/shared/chromeSurface";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { SettingSelect } from "@/components/dashboard/SettingSelect";
 import { SettingToggle } from "@/components/dashboard/SettingToggle";
@@ -89,7 +93,7 @@ export function SettingsPage() {
 
     if (query.isError || query.data === undefined) {
         return (
-            <div className="min-h-screen bg-black p-4 md:p-6">
+            <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
                 <div className="mx-auto max-w-2xl">
                     <ErrorState
                         title={tCommon("states.error.title")}
@@ -116,7 +120,7 @@ export function SettingsPage() {
     };
 
     return (
-        <div className={cn("min-h-screen p-4 md:p-6", CHROME_GLASS, CHROME_PANEL_RADIUS)}>
+        <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
             <div className="mx-auto max-w-2xl">
                 <motion.header
                     initial={{ opacity: 0 }}

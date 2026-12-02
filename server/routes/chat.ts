@@ -36,11 +36,13 @@ import {
 } from "../chat/lessonPlan.ts";
 import type { LessonLevel, LessonPlan, PlanLocale } from "../chat/lessonPlan.ts";
 import { loadRoadmap } from "../chat/roadmap.ts";
+import { buildGreeting, buildOpening } from "../chat/greeting.ts";
 import { fragmentCorrections } from "../chat/corrections.ts";
 import {
     applyTurn,
     buildLessonState,
     closeTask,
+    extendLesson,
     fallbackWordCard,
     nextQuizType,
     normalizeSentence,
@@ -88,6 +90,7 @@ import { createMemoryRateLimitStore, createRateLimiter } from "../rate-limit.ts"
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
 import { getTutorById } from "../tutorCatalog.ts";
+import type { Tutor } from "../tutorCatalog.ts";
 
 /** Окружение чата: ключ OpenRouter есть только у сервера и приходит из composition root (§16.3). */
 export interface ChatEnv extends SupabaseEnv {
@@ -122,6 +125,16 @@ const PreferencesSchema = z.object({
 // ARCHITECT: строка урока читается вместе с планом: plan — это данные урока, над которыми работает сервер,
 // и форму им задаёт наш же код (chat/lessonPlan.ts), поэтому поле проверяется отдельно от id.
 const LessonRowSchema = z.strictObject({ id: z.uuid(), plan: z.unknown() });
+
+// ARCHITECT: тело продления урока и старта нового урока — один id своей сессии: userId, уровень и план
+// клиент не присылает, их выводят из проверенного токена и строк своей сессии (§16.2).
+const LessonSessionSchema = z.strictObject({ sessionId: z.uuid() });
+
+/** Профиль для старта нового урока: локаль и дневная норма нужны планировщику. */
+const StartProfileRowSchema = z.strictObject({
+    locale: z.enum(["ru", "en", "es"]),
+    daily_minutes: z.number().int().min(5).max(120),
+});
 
 const MessageRowSchema = z.strictObject({
     id: z.uuid(),
@@ -160,6 +173,8 @@ const CHAT_WINDOW_MS = 60_000;
 const CHAT_MAX = 6;
 /** Длина content в схеме messages: ответ модели длиннее быть не может, но обрезка защищает вставку. */
 const MESSAGE_MAX_CHARS = 4000;
+/** Сколько ходов добавляет одно продление: не больше шести ходов и не меньше одного. */
+const MAX_EXTEND_TURNS = 6;
 /** Код Postgres «нарушение уникальности»: unique (user_id, lower(term)) гасит повтор слова. */
 const UNIQUE_VIOLATION = "23505";
 /** Текст исключения reserve_message: лимит сообщений на сегодня исчерпан. */
@@ -576,6 +591,101 @@ async function resolveLesson(
     };
 }
 
+/**
+ * Новый урок внутри существующей сессии: план ведёт дорожная карта ученика (как в resolveLesson), а в
+ * сообщения нового урока пишутся приветствие и первое задание — теми же билдерами, что при создании сессии.
+ * null — у пользователя нет профиля или результата теста: урок не начинается, и вызывающий отвечает 403.
+ */
+export async function startNextLesson(
+    client: ServiceClient,
+    input: {
+        readonly userId: string;
+        readonly sessionId: string;
+        readonly tutor: Tutor;
+        readonly mode: string;
+    }
+): Promise<{ readonly lessonId: string; readonly plan: LessonPlan } | null> {
+    const profile = await client
+        .from("profiles")
+        .select("locale, daily_minutes")
+        .eq("id", input.userId)
+        .maybeSingle();
+
+    if (profile.error !== null) throw profile.error;
+
+    const placement = await client
+        .from("placement_results")
+        .select("level")
+        .eq("user_id", input.userId)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+    if (placement.error !== null) throw placement.error;
+
+    const profileRow = StartProfileRowSchema.safeParse(profile.data);
+    const placementRow = PlacementRowSchema.safeParse(placement.data);
+
+    if (!profileRow.success || !placementRow.success) return null;
+
+    const level = placementRow.data.level;
+    const locale = profileRow.data.locale;
+    const mode = modeOf(input.mode);
+    const plan = buildLessonPlan({
+        level,
+        mode,
+        locale,
+        roadmap: await loadRoadmap(client, { userId: input.userId, level, mode, locale }),
+    });
+    // ARCHITECT: состояние нового урока собирается так же, как в приветствии: opening сцены пишет сервер,
+    // поэтому первый экран урока не пустой, а сцена первого хода совпадает с записанной.
+    const scene = buildLessonState({ level, mode, locale, plan, turnsLeft: 0 });
+    const opening = buildOpening({ sceneId: scene.seed, level, locale });
+    const document =
+        opening === "" ? { plan, state: scene } : { plan, state: { ...scene, opening } };
+    const created = await client
+        .from("lessons")
+        .insert({
+            session_id: input.sessionId,
+            daily_minutes: profileRow.data.daily_minutes,
+            plan: document,
+        })
+        .select("id, plan")
+        .single();
+
+    if (created.error !== null) throw created.error;
+
+    const lesson = LessonRowSchema.safeParse(created.data);
+
+    if (!lesson.success) throw lesson.error;
+
+    // ARCHITECT: приветствие и opening помечены так ж��, как в сессии: opening сортируется после приветствия,
+    // а canned-приветствие остаётся первым в ленте нового урока.
+    const inserted = await client.from("messages").insert([
+        {
+            lesson_id: lesson.data.id,
+            role: "assistant",
+            content: buildGreeting({ tutor: input.tutor, mode: input.mode, locale, plan }),
+            payload: { voiceId: input.tutor.voiceId },
+        },
+        ...(opening === ""
+            ? []
+            : [
+                  {
+                      lesson_id: lesson.data.id,
+                      role: "assistant",
+                      content: opening,
+                      payload: { voiceId: input.tutor.voiceId, followUp: true },
+                  },
+              ]),
+    ]);
+
+    if (inserted.error !== null) throw inserted.error;
+
+    return { lessonId: lesson.data.id, plan };
+}
+
 // ARCHITECT: служебные слова в словарь не попадают: словарь — про значимую лексику, а не про артикли, предлоги и
 // местоимения. Список явный и короткий — это фильтр качества авто-слова, а не полный стоп-лист английского.
 const AUTO_WORD_STOP_LIST = new Set([
@@ -887,6 +997,14 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         max: CHAT_MAX,
         scope: "chat:quiz",
     });
+    // ARCHITECT: продление урока и старт нового урока не расходуют сообщение, но лимитируются своим окном:
+    // иначе офер закрепления можно было бы продлевать в цикле (§16.7).
+    const lessonLimiter = createRateLimiter({
+        store,
+        windowMs: CHAT_WINDOW_MS,
+        max: CHAT_MAX,
+        scope: "chat:lesson",
+    });
     // ARCHITECT: кэш проверки токена — на экземпляр роутера: verifyAccessToken сам ограничивает срок записи
     // min от ttl кэша и exp токена.
     const tokenCache = createInMemoryTokenCache();
@@ -954,9 +1072,26 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         // берётся и состояние: клиент показывает терминальную панель по closed, а не выводит его сам.
         const document = readLessonDocument(lessons.data?.[0]?.plan);
         const plan = document?.plan ?? null;
+        // ARCHITECT: строки уроков сессии уходят аддитивным полем: по closed клиент решает, есть ли офер
+        // закрепления, а цель и правило показывает в списке уроков. Порядок — по возрастанию времени начала.
+        const lessonRows = (lessons.data ?? [])
+            .map((row) => {
+                const lesson = readLessonDocument(row.plan);
+
+                return {
+                    id: row.id,
+                    startedAt: row.started_at,
+                    closed: lesson?.state?.closed === true,
+                    goal: lesson?.plan.goal ?? "",
+                    rule: lesson?.plan.rule ?? "",
+                };
+            })
+            .sort((left, right) =>
+                left.startedAt < right.startedAt ? -1 : left.startedAt > right.startedAt ? 1 : 0
+            );
 
         if (lessonIds.length === 0) {
-            res.status(200).json({ messages: [], plan: null });
+            res.status(200).json({ messages: [], plan: null, lessons: [] });
             return;
         }
 
@@ -1003,6 +1138,193 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             wordsIntroduced: counters.wordsIntroduced,
             wordsTotal: counters.wordsTotal,
             messagesLeft: counters.messagesLeft,
+            // ARCHITECT: строки уроков сессии — аддитивное поле: остальные поля конверта не меняются.
+            lessons: lessonRows,
+        });
+    });
+
+    /** Своя сессия по id из тела: чужая и несуществующая отвечают одинаково — 404 (§16.4). */
+    const ownedSession = async (
+        service: ServiceClient,
+        userId: string,
+        sessionId: string
+    ): Promise<{
+        readonly id: string;
+        readonly tutor_id: string;
+        readonly mode: string;
+    } | null> => {
+        const session = await service
+            .from("sessions")
+            .select("id, user_id, tutor_id, mode")
+            .eq("id", sessionId)
+            .maybeSingle();
+
+        if (session.error !== null) throw session.error;
+
+        const row = SessionRowSchema.safeParse(session.data);
+
+        return row.success && row.data.user_id === userId ? row.data : null;
+    };
+
+    /** Последний урок сессии с разобранным документом: null — строки нет или форма чужая. */
+    const latestLesson = async (service: ServiceClient, sessionId: string) => {
+        const latest = await service
+            .from("lessons")
+            .select("id, plan")
+            .eq("session_id", sessionId)
+            .order("started_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+        if (latest.error !== null) throw latest.error;
+
+        const row = LessonRowSchema.safeParse(latest.data);
+
+        return row.success
+            ? { id: row.data.id, document: readLessonDocument(row.data.plan) }
+            : null;
+    };
+
+    // ARCHITECT: продление урока по оферу закрепления: цель сдвигается вперёд, урок возвращается в S5 и
+    // получает новые ходы. Порядок как у остальных мутаций: лимитер → CSRF → владение → запись (§16.5).
+    router.post(
+        "/lesson/extend",
+        lessonLimiter,
+        validateCsrf,
+        async (req: Request, res: Response) => {
+            const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
+
+            if (accessToken === undefined) {
+                res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
+                return;
+            }
+
+            let payload;
+
+            try {
+                payload = await verifyAccessToken(env, accessToken, tokenCache);
+            } catch {
+                res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
+                return;
+            }
+
+            const parsed = LessonSessionSchema.safeParse(req.body);
+
+            if (!parsed.success) {
+                res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+                return;
+            }
+
+            const service = createServiceClient(env);
+            const session = await ownedSession(service, payload.userId, parsed.data.sessionId);
+
+            if (session === null) {
+                res.status(404).json(errorEnvelope("NOT_FOUND", res));
+                return;
+            }
+
+            const latest = await latestLesson(service, session.id);
+            const document = latest?.document ?? null;
+            const state = document?.state ?? null;
+
+            // ARCHITECT: продлевать нечего без офера: закрытый урок отвечает терминальным кодом, а открытый —
+            // NO_OFFER, чтобы клиент не предлагал продление, которого сервер не сделает.
+            if (latest === null || document === null || state === null || !state.wrap_offer) {
+                res.status(409).json(
+                    errorEnvelope(state?.closed === true ? "LESSON_CLOSED" : "NO_OFFER", res)
+                );
+                return;
+            }
+
+            // ARCHITECT: продление не длиннее остатка дня и не больше шести ходов; квоту сообщения вызов не
+            // расходует — ход уже оплачен, а офер лишь открывает новые ходы урока.
+            const messagesLeft = await readMessagesLeft(service, payload.userId);
+            const budget = messagesLeft === null ? MAX_EXTEND_TURNS : messagesLeft;
+            const next = await persistLesson(
+                service,
+                latest.id,
+                document.plan,
+                extendLesson(state, Math.min(MAX_EXTEND_TURNS, Math.max(0, budget - 1)))
+            );
+            const counters = headerCounters(next, messagesLeft);
+
+            res.status(200).json({
+                plan: toLessonPlanDto(document.plan, next),
+                wordsIntroduced: counters.wordsIntroduced,
+                wordsTotal: counters.wordsTotal,
+                messagesLeft: counters.messagesLeft,
+            });
+        }
+    );
+
+    // ARCHITECT: новый урок внутри той же сессии: он начинается только когда предыдущий закрыт или висит офер
+    // закрепления — иначе перебил бы идущий урок. План ведёт дорожная карта, а в сообщения нового урока
+    // пишутся приветствие и первое задание теми же билдерами, что при создании сессии.
+    router.post("/lesson", lessonLimiter, validateCsrf, async (req: Request, res: Response) => {
+        const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
+
+        if (accessToken === undefined) {
+            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
+            return;
+        }
+
+        let payload;
+
+        try {
+            payload = await verifyAccessToken(env, accessToken, tokenCache);
+        } catch {
+            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
+            return;
+        }
+
+        const parsed = LessonSessionSchema.safeParse(req.body);
+
+        if (!parsed.success) {
+            res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+            return;
+        }
+
+        const service = createServiceClient(env);
+        const session = await ownedSession(service, payload.userId, parsed.data.sessionId);
+
+        if (session === null) {
+            res.status(404).json(errorEnvelope("NOT_FOUND", res));
+            return;
+        }
+
+        const latest = await latestLesson(service, session.id);
+        const state = latest?.document?.state ?? null;
+
+        // ARCHITECT: идущий урок не перебиваем: новый начинается только после закрытия или принятого офера.
+        if (state === null || (state.closed !== true && state.wrap_offer !== true)) {
+            res.status(409).json(errorEnvelope("LESSON_OPEN", res));
+            return;
+        }
+
+        const tutor = getTutorById(session.tutor_id);
+
+        if (tutor === undefined) {
+            res.status(403).json(errorEnvelope("FORBIDDEN", res));
+            return;
+        }
+
+        const started = await startNextLesson(service, {
+            userId: payload.userId,
+            sessionId: session.id,
+            tutor,
+            mode: session.mode,
+        });
+
+        if (started === null) {
+            res.status(403).json(errorEnvelope("FORBIDDEN", res));
+            return;
+        }
+
+        res.status(201).json({
+            sessionId: session.id,
+            lessonId: started.lessonId,
+            plan: toLessonPlanDto(started.plan, null),
         });
     });
 
@@ -1187,7 +1509,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         const tokensMonth = await readMonthTokens(service, payload.userId);
         // ARCHITECT: незавершённый урок продолжается с сохранённого этапа: состояние берётся из jsonb, поэтому
         // повторного приветствия и второго первого хода не бывает (§спец. 3).
-        const state =
+        let state =
             lesson.state ??
             buildLessonState({
                 level: placementRow.data.level,
@@ -1198,10 +1520,21 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 excludeSeeds: seeds,
                 lessonIndex: seeds.length,
             });
+
+        // ARCHITECT: сообщение ученика само принимает офер закрепления: пока офер висел, урок продлевается —
+        // иначе достигнутая цель закрывала бы занятие с остатком ходов, и ученик терял бы их.
+        if (state.wrap_offer)
+            state = extendLesson(
+                state,
+                Math.min(MAX_EXTEND_TURNS, Math.max(1, reserve.data.messages_remaining - 1))
+            );
+
         const turnsLeft = turnsLeftFor({
             messagesRemaining: reserve.data.messages_remaining,
             tokensMonth,
             recent: state.recent_contexts,
+            targetTurns: state.target_turns,
+            turnIndex: state.turn_index,
         });
         // ARCHITECT: просьбу сменить задание сервер видит по лексикону до модели, поэтому директива попадает в
         // промпт этого же хода; флаг модели доедет следующему ходу через состояние (§ канон ТЗ-7).
@@ -1255,6 +1588,8 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                           messagesRemaining: Math.max(0, reserve.data.messages_remaining - 1),
                           tokensMonth,
                           recent: state.recent_contexts,
+                          targetTurns: state.target_turns,
+                          turnIndex: state.turn_index,
                       }),
                   })
                 : state;
@@ -1609,6 +1944,8 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                     messagesRemaining: Math.max(0, reserve.data.messages_remaining - 1),
                     tokensMonth: tokensMonth + tokens,
                     recent: [...state.recent_contexts, { text: message, tokens }],
+                    targetTurns: state.target_turns,
+                    turnIndex: state.turn_index,
                 }),
             });
             // ARCHITECT: задача следующего хода: продолжение открытой задачи, викторина из карточки или открытый

@@ -8,6 +8,8 @@ import { z } from "zod";
 
 import { createInMemoryTokenCache, verifyAccessToken } from "../auth.ts";
 import { writeSessionGreeting } from "../chat/greeting.ts";
+import { readLessonDocument } from "../chat/lessonState.ts";
+import { startNextLesson } from "./chat.ts";
 import { COOKIE_NAMES, getCookie } from "../cookies.ts";
 import { validateCsrf } from "../csrf.ts";
 import { errorEnvelope } from "../http.ts";
@@ -15,6 +17,8 @@ import { createMemoryRateLimitStore, createRateLimiter } from "../rate-limit.ts"
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
 import { TUTORS, getTutorById } from "../tutorCatalog.ts";
+
+type ServiceClient = ReturnType<typeof createServiceClient>;
 
 // ARCHITECT: строгая схема читаемого набора колонок: границы совпадают с CHECK-ами схемы (mode 1..32,
 // tutor_id 1..64, title 1..80 при непустом значении). strictObject отклоняет лишние ключи — набор ровно тот,
@@ -113,6 +117,38 @@ export function createSessionsRouter(options: { readonly env: SupabaseEnv }): Ro
     // min от ttl кэша и exp токена.
     const tokenCache = createInMemoryTokenCache();
 
+    /**
+     * Внутри найденной сессии: если её последний урок закрыт или висит офер закрепления — начинаем новый урок
+     * тем же билдером, что и роутер чата. Сбой старта не ломает отдачу сессии: следующий ход создаст урок сам.
+     */
+    const ensureNextLesson = async (service: ServiceClient, row: SessionRow): Promise<void> => {
+        const latest = await service
+            .from("lessons")
+            .select("plan")
+            .eq("session_id", row.id)
+            .order("started_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+        if (latest.error !== null) throw latest.error;
+
+        const state = readLessonDocument(latest.data?.plan)?.state ?? null;
+
+        if (state === null || (state.closed !== true && state.wrap_offer !== true)) return;
+
+        const tutor = getTutorById(row.tutor_id);
+
+        if (tutor === undefined) return;
+
+        await startNextLesson(service, {
+            userId: row.user_id,
+            sessionId: row.id,
+            tutor,
+            mode: row.mode,
+        }).catch(() => undefined);
+    };
+
     // ARCHITECT: GET — безопасный метод: смысла запроса чтение не меняет, поэтому CSRF не применяется (как /api/profile).
     router.get("/", readLimiter, async (req: Request, res: Response) => {
         const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
@@ -187,7 +223,32 @@ export function createSessionsRouter(options: { readonly env: SupabaseEnv }): Ro
 
         // ARCHITECT: insert пишет service-role (у authenticated только SELECT): владение задаётся проверенным
         // userId из токена, а клиентский user_id из тела отсечён strictObject (§16.5).
-        const { data, error } = await createServiceClient(env)
+        const service = createServiceClient(env);
+        // ARCHITECT: один чат на пару (репетитор, режим): если у пользователя уже есть такая сессия, отдаём её,
+        // а не плодим дубликаты. Чужую строку reuse не отдаёт: фильтр идёт по user_id из проверенного токена,
+        // а лимит создания middleware считает по-прежнему — обхода квоты нет (§16.5).
+        const existing = await service
+            .from("sessions")
+            .select("id, user_id, title, tutor_id, mode, created_at, updated_at")
+            .eq("user_id", payload.userId)
+            .eq("tutor_id", parsed.data.tutorId)
+            .eq("mode", parsed.data.mode)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+        if (existing.error !== null) throw existing.error;
+
+        const reused = SessionRowSchema.safeParse(existing.data);
+
+        if (reused.success) {
+            await ensureNextLesson(service, reused.data);
+            res.status(200).json({ session: toSessionDto(reused.data) });
+            return;
+        }
+
+        const { data, error } = await service
             .from("sessions")
             .insert({
                 user_id: payload.userId,

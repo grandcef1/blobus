@@ -10,6 +10,8 @@ export type ErrorCode =
     | "RATE_LIMITED"
     | "FORBIDDEN"
     | "LESSON_CLOSED"
+    | "LESSON_OPEN"
+    | "NO_OFFER"
     | "CHAT_COOLDOWN"
     | "INTERNAL";
 
@@ -35,6 +37,11 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
     // ARCHITECT: урок закрыт: ход не принимается, потому что итог уже записан. Отдельный код нужен клиенту,
     // чтобы показать терминальное состояние, а не общую ошибку.
     LESSON_CLOSED: "Lesson is closed",
+    // ARCHITECT: урок ещё открыт: новый урок не начинают поверх идущего — клиент ждёт закрытия или офера.
+    LESSON_OPEN: "Lesson is still open",
+    // ARCHITECT: офера закрепления нет: продлевать нечего — урок либо идёт, либо уже закрыт. Отдельный код
+    // нужен клиенту, чтобы не предлагать продление без офера.
+    NO_OFFER: "No wrap offer",
     // ARCHITECT: пауза за грубость: отдельный код нужен клиенту, чтобы показать отсчёт, а не общую ошибку
     // лимита. Текст безопасный и без деталей сессии (§16.11).
     CHAT_COOLDOWN: "Chat is paused",

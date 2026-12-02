@@ -86,21 +86,38 @@ describe("pacing", () => {
         expect(pacingFor(5, 1, true)).toBe("NORMAL");
     });
 
-    it("остаток ходов — меньшее из дневного лимита и месячного бюджета токенов", () => {
-        // Ходов по токенам больше дневного лимита: 300000 / 900 ≈ 333, поэтому ограничивают сообщения.
-        expect(turnsLeftFor({ messagesRemaining: 5, tokensMonth: 0, recent: [] })).toBe(4);
-        // Оценка = 2000 * 1.2 = 2400: остатка бюджета хватает ровно на один ход.
+    it("остаток ходов — меньшее из цели урока и дневного лимита; исчерпанный бюджет останавливает урок", () => {
+        // Цель урока (14 ходов) и остаток дня: ограничивают сообщения.
+        expect(
+            turnsLeftFor({
+                messagesRemaining: 5,
+                tokensMonth: 0,
+                recent: [],
+                targetTurns: 14,
+                turnIndex: 0,
+            })
+        ).toBe(4);
+        // Оценка расхода на ход сохраняется для отчёта, но урок больше не обрезается остатком бюджета.
         expect(tokensPerTurn([{ text: "a", tokens: 2000 }])).toBe(2400);
         expect(
             turnsLeftFor({
-                messagesRemaining: 3,
+                messagesRemaining: 20,
+                tokensMonth: MONTHLY_TOKEN_BUDGET,
+                recent: [],
+                targetTurns: 14,
+                turnIndex: 0,
+            })
+        ).toBe(0);
+        // Бюджет не исчерпан — ограничивают цель урока и остаток дня, а не токены.
+        expect(
+            turnsLeftFor({
+                messagesRemaining: 20,
                 tokensMonth: MONTHLY_TOKEN_BUDGET - 2400,
                 recent: [{ text: "a", tokens: 2000 }],
+                targetTurns: 14,
+                turnIndex: 3,
             })
-        ).toBe(1);
-        expect(
-            turnsLeftFor({ messagesRemaining: 20, tokensMonth: MONTHLY_TOKEN_BUDGET, recent: [] })
-        ).toBe(0);
+        ).toBe(11);
     });
 
     it("лимиты слов хода выдаются по режиму и предупреждение звучит только при входе в TIGHT и FINAL", () => {
@@ -238,12 +255,18 @@ describe("этапы урока", () => {
         expect(two.checks_done).toBe(2);
         expect(two.stage).toBe("S5");
 
-        // Итог наступает на последних 1-2 ходах и закрывает урок.
+        // Последний ход с остатком отправляет урок в итог, но урок ещё не закрыт: остаток даёт офер закрепления.
         const last = applyTurn(two, turn({ quizCorrect: true, turnsLeft: 1 }));
 
         expect(last.stage).toBe("S6");
-        expect(last.closed).toBe(true);
-        expect(applyTurn(stateAt(20), turn({ turnsLeft: 0 })).stage).toBe("S6");
+        expect(last.closed).toBe(false);
+        expect(last.wrap_offer).toBe(true);
+
+        // Закрытие — только когда ходы кончились: итоговый ход с нулевым остатком.
+        const done = applyTurn(stateAt(20), turn({ turnsLeft: 0 }));
+
+        expect(done.stage).toBe("S6");
+        expect(done.closed).toBe(true);
     });
 
     it("жёсткий потолок 18 ходов отправляет урок в итог и задаёт LAST", () => {

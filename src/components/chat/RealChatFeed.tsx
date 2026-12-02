@@ -115,10 +115,16 @@ export function RealChatFeed({
 
         if (container === null) return;
 
-        container.scrollTo({
-            top: container.scrollHeight,
-            behavior: shouldReduceMotion ? "auto" : "smooth",
-        });
+        // ARCHITECT: feature-detect: в браузере прокрутка плавная как раньше, а jsdom и среды без Element.scrollTo
+        // не роняют ленту — фоллбэк ставит позицию напрямую (та же точка прокрутки).
+        if (typeof container.scrollTo === "function") {
+            container.scrollTo({
+                top: container.scrollHeight,
+                behavior: shouldReduceMotion ? "auto" : "smooth",
+            });
+        } else {
+            container.scrollTop = container.scrollHeight;
+        }
     }, [messages.length, isStreaming, shouldReduceMotion]);
 
     // ARCHITECT: новый поток снимает озвучку: прошлый ответ не должен читаться поверх нового.

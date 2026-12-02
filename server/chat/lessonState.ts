@@ -105,6 +105,10 @@ export const RULE_MASTERY_TOTAL = 4;
 export const RULE_MASTERY_STREAK = 2;
 /** Жёсткий потолок урока: дальше идёт только итог, сколько бы квоты ни осталось. */
 export const MAX_LESSON_TURNS = 18;
+/** Границы целевого размера урока: меньше шести ходов — не урок, больше потолка — за пределами урока. */
+export const MIN_LESSON_TURNS = 6;
+/** Цель урока по умолчанию: 14 ходов — привычная длина занятия. */
+export const DEFAULT_LESSON_TURNS = 14;
 /** Первый ход — крючок, дальше два хода разминки. */
 export const HOOK_TURNS = 1;
 export const PRIME_TURNS = 2;
@@ -203,6 +207,16 @@ export type LessonState = {
     readonly goal_announced: boolean;
     /** Урок закрыт: итоговый ход записан, новых ходов сервер не принимает. */
     readonly closed: boolean;
+    /**
+     * Цель урока по числу ходов: урок ведёт себя так, будто ходы кончились на этом номере, поэтому
+     * достижение цели упирается в цель занятия, а не в остаток дня.
+     */
+    readonly target_turns: number;
+    /**
+     * Офер закрепления: цель достигнута, но ходы ещё есть — ученик либо закрепляет, либо принимает
+     * продление сообщением. Закрытие наступает только когда ходы кончились.
+     */
+    readonly wrap_offer: boolean;
 };
 
 /** То, что видит клиент в блоке слов итогового хода: слово, значение и статус. */
@@ -272,6 +286,15 @@ const LessonStateSchema = z.strictObject({
     // «закрепление не объявлено, урок открыт», поэтому прогресс и незавершённый урок не теряются.
     goal_announced: z.boolean().default(false),
     closed: z.boolean().default(false),
+    // ARCHITECT: цель урока и офер закрепления появились вместе с жизненным циклом урока и потому с дефолтами:
+    // строка, записанная до них, читается как «цель 14 ходов, офера нет» — прогресс урока не теряется.
+    target_turns: z
+        .number()
+        .int()
+        .min(MIN_LESSON_TURNS)
+        .max(MAX_LESSON_TURNS)
+        .default(DEFAULT_LESSON_TURNS),
+    wrap_offer: z.boolean().default(false),
 });
 
 /** Состояние из jsonb: null — строка пуста, бита или записана другой версией движка. */
@@ -307,6 +330,11 @@ export function readLessonDocument(value: unknown): LessonDocument | null {
     return plan === null ? null : { plan, state: null };
 }
 
+/** Приведение значения к границам: цель урока не выходит за пределы [min, max]. */
+function clamp(value: number, min: number, max: number): number {
+    return Math.min(max, Math.max(min, value));
+}
+
 export interface LessonStateInput {
     readonly level: LessonLevel;
     readonly mode: LessonMode;
@@ -314,6 +342,8 @@ export interface LessonStateInput {
     /** План урока: из него берётся список целевых слов, отдельного списка у движка нет. */
     readonly plan: LessonPlan;
     readonly turnsLeft: number;
+    /** Цель урока по числу ходов; не задана — берётся цель по умолчанию в границах урока. */
+    readonly targetTurns?: number;
     /** Сцены последних пяти уроков: их не выбираем заново. */
     readonly excludeSeeds?: readonly string[];
     /** Сколько уроков пользователь прошёл до этого: сдвигает сцену и твист. */
@@ -366,6 +396,12 @@ export function buildLessonState(input: LessonStateInput): LessonState {
         used_quiz_sentences: [],
         goal_announced: false,
         closed: false,
+        target_turns: clamp(
+            input.targetTurns ?? DEFAULT_LESSON_TURNS,
+            MIN_LESSON_TURNS,
+            MAX_LESSON_TURNS
+        ),
+        wrap_offer: false,
     };
 }
 
@@ -452,15 +488,23 @@ export interface TurnsLeftInput {
     readonly messagesRemaining: number;
     readonly tokensMonth: number;
     readonly recent: readonly RecentContext[];
+    /** Цель урока: жёсткий предел ходов, который ведёт урок к достижению, а не к остатку дня. */
+    readonly targetTurns: number;
+    /** Номер текущего хода: цель отсчитывается от него, а не от остатка дня. */
+    readonly turnIndex: number;
 }
 
-/** Остаток ходов урока: меньшее из дневного лимита сообщений и месячного бюджета токенов. */
+/**
+ * Остаток ходов урока: меньшее из цели урока и дневного лимита сообщений. Месячный бюджет токенов больше не
+ * обрезает урок — он только жёстко останавливает занятие, когда бюджет исчерпан.
+ */
 export function turnsLeftFor(input: TurnsLeftInput): number {
-    const byMessages = Math.max(0, input.messagesRemaining - 1);
-    const budgetLeft = Math.max(0, MONTHLY_TOKEN_BUDGET - input.tokensMonth);
-    const byTokens = Math.floor(budgetLeft / tokensPerTurn(input.recent));
+    if (MONTHLY_TOKEN_BUDGET - input.tokensMonth <= 0) return 0;
 
-    return Math.min(byMessages, byTokens);
+    const byTarget = Math.max(0, input.targetTurns - input.turnIndex);
+    const byMessages = Math.max(0, input.messagesRemaining - 1);
+
+    return Math.min(byTarget, byMessages);
 }
 
 /** Приведение предложения для сравнения: «верно по правилу» считается только в другом предложении. */
@@ -563,7 +607,11 @@ export function turnDirectives(
             ? "LAST"
             : pacingFor(turnsLeft, wordsNotIntroduced(state), state.rule.mastered);
     const nextWord = nextHiddenWord(state);
-    const wrap = state.stage === "S6" || turnsLeft <= 0 || turnIndex >= MAX_LESSON_TURNS;
+    const wrap =
+        state.stage === "S6" ||
+        turnsLeft <= 0 ||
+        turnIndex >= state.target_turns ||
+        turnIndex >= MAX_LESSON_TURNS;
     // ARCHITECT: на ходу с открытой ошибкой слово не вводится, кроме FINAL и последнего хода по расписанию:
     // расписание слов жёсткое (2k), поэтому дедлайн сильнее мягкого гейта.
     const deadline = nextWord === null ? 0 : wordDeadline(state.words.indexOf(nextWord) + 1);
@@ -803,7 +851,26 @@ export function applyTurn(state: LessonState, turn: LessonTurnInput): LessonStat
         // закрывает урок навсегда — новых ходов сервер после этого не принимает.
         goal_announced:
             state.goal_announced || (stage === "S5" && state.stage !== "S5" && turn.turnsLeft >= 2),
-        closed: stage === "S6",
+        // ARCHITECT: закрытие наступает только когда цель достигнута И ходы кончились. Урок в S6 с остатком
+        // ходов становится офером закрепления: ученик либо закрепляет, либо принимает продление сообщением.
+        closed: stage === "S6" && turn.turnsLeft <= 0,
+        wrap_offer: stage === "S6" && turn.turnsLeft > 0,
+    };
+}
+
+/**
+ * Продление урока: цель сдвигается вперёд, урок возвращается в закрепление S5 и получает новые ходы.
+ * Офер снимается — продление принято; о новом входе в S5 репетитор больше не объявляет (goal_announced).
+ */
+export function extendLesson(state: LessonState, extra: number): LessonState {
+    return {
+        ...state,
+        target_turns: Math.min(MAX_LESSON_TURNS, state.target_turns + extra),
+        stage: "S5",
+        wrap_offer: false,
+        closed: false,
+        goal_announced: true,
+        turns_left: Math.max(1, extra),
     };
 }
 

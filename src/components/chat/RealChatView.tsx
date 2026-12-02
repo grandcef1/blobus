@@ -4,6 +4,7 @@
 // ARCHITECT: в шапке есть меню сессии: переименование и смена репетитора идут в PATCH /api/sessions/:id, сброс —
 // в POST /api/sessions/:id/reset, удаление — в DELETE. Прогресс не показывается: его нет в сводке сессии.
 
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
@@ -90,6 +91,24 @@ export function RealChatView() {
         },
     });
 
+    // ARCHITECT: пауза серверная: клиент только тикает обратный отсчёт и снимает блокировку по истечении — без
+    // перезагрузки. Хуки стоят до ранних выходов: порядок вызовов одинаков в каждом рендере (§ ТЗ-8).
+    const [now, setNow] = useState(() => Date.now());
+    const cooldownUntil = chat.kind === "real" ? chat.cooldownUntil : null;
+    const cooldownLeft =
+        cooldownUntil === null
+            ? 0
+            : Math.max(0, Math.ceil((Date.parse(cooldownUntil) - now) / 1000));
+    const isPaused = cooldownLeft > 0;
+
+    useEffect(() => {
+        if (!isPaused) return undefined;
+
+        const timer = window.setInterval(() => setNow(Date.now()), 1000);
+
+        return () => window.clearInterval(timer);
+    }, [isPaused]);
+
     // ARCHITECT: ветку выбирает страница по USE_MOCKS, поэтому сюда мок-состояние не попадает: скелетон —
     // защита от рассинхронизации флага и вида, а не ожидаемая ветка.
     if (chat.kind === "mock" || isLoading || userId === null) return <ChatSkeleton />;
@@ -124,6 +143,9 @@ export function RealChatView() {
                 actions={actions}
                 showProgress={false}
                 subtitle={modeKey === null ? summary.mode : t(modeKey)}
+                wordsIntroduced={chat.wordsIntroduced}
+                wordsTotal={chat.wordsTotal}
+                messagesLeft={chat.messagesLeft}
             />
             <RealChatFeed
                 messages={chat.messages}
@@ -160,6 +182,22 @@ export function RealChatView() {
                             {tChat("wrap.newLesson")}
                         </button>
                     </div>
+                </div>
+            ) : isPaused ? (
+                // ARCHITECT: пауза важнее композера, но слабее закрытого урока: ввод заблокирован, вместо него
+                // тихая строка с обратным отсчётом. Объявление о паузе — одно (aria-live polite), а тикающие
+                // цифры объявляются выключенными: скринридер не читает каждую секунду (§ ТЗ-8).
+                <div className="shrink-0 border-t border-white/5 px-3 py-4 md:px-6">
+                    <p className="mx-auto flex max-w-3xl items-center justify-center gap-2 text-xs text-[#f0f0f5]/50">
+                        <span aria-live="polite">{tChat("wrap.paused")}</span>
+                        <span
+                            role="timer"
+                            aria-live="off"
+                            className="tabular-nums text-[#f0f0f5]/70"
+                        >
+                            {cooldownLeft}
+                        </span>
+                    </p>
                 </div>
             ) : (
                 <ChatInput disabled={chat.isStreaming} onSend={chat.send} />

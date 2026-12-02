@@ -121,6 +121,7 @@
     "doneTitle": "Lesson complete",
     "progress": "Shown {{shown}} of {{total}} · used {{produced}}",
     "nextTopic": "Next lesson: {{topic}}",
+    "paused": "Chat is paused:",
     "newLesson": "New lesson",
     "terminal": "Lesson complete. No new messages.",
     "dictionary": "Every lesson word is already in your vocabulary",
@@ -130,6 +131,10 @@
       "recognized": "recognised",
       "produced": "used"
     }
+  },
+  "header": {
+    "words": "Words: {{introduced}}/{{total}}",
+    "messages": "Messages: {{left}}"
   },
   "quiz": {
     "title": "Task",

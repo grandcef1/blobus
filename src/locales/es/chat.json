@@ -121,6 +121,7 @@
     "doneTitle": "Lección terminada",
     "progress": "Mostradas {{shown}} de {{total}} · usadas {{produced}}",
     "nextTopic": "Próxima lección: {{topic}}",
+    "paused": "Chat en pausa:",
     "newLesson": "Nueva lección",
     "terminal": "Lección terminada. No hay mensajes nuevos.",
     "dictionary": "Todas las palabras de la lección ya están en tu vocabulario",
@@ -130,6 +131,10 @@
       "recognized": "reconocida",
       "produced": "usada"
     }
+  },
+  "header": {
+    "words": "Palabras: {{introduced}}/{{total}}",
+    "messages": "Mensajes: {{left}}"
   },
   "quiz": {
     "title": "Tarea",

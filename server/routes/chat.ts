@@ -796,6 +796,68 @@ function cooldownSecondsLeft(until: string | null): number {
     return Number.isNaN(at) ? 0 : Math.max(0, Math.ceil((at - Date.now()) / 1000));
 }
 
+/** Строка лимита сообщений: лимита в БД нет — счётчик шапки не показывается. */
+const EntitlementRowSchema = z.strictObject({
+    daily_messages_limit: z.number().int().min(0),
+});
+
+const UsageRowSchema = z.strictObject({ messages_used: z.number().int().min(0) });
+
+/**
+ * Остаток сообщений дня: считает сервер из того же источника, что reserve_message (entitlements и
+ * usage_counters), поэтому число в шапке совпадает с фактическим расходом квоты. null — лимита нет.
+ */
+async function readMessagesLeft(client: ServiceClient, userId: string): Promise<number | null> {
+    const limit = await client
+        .from("entitlements")
+        .select("daily_messages_limit")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+    if (limit.error !== null) throw limit.error;
+
+    const parsed = EntitlementRowSchema.safeParse(limit.data);
+
+    if (!parsed.success) return null;
+
+    const used = await client
+        .from("usage_counters")
+        .select("messages_used")
+        .eq("user_id", userId)
+        .eq("date", new Date().toISOString().slice(0, 10))
+        .maybeSingle();
+
+    if (used.error !== null) throw used.error;
+
+    const consumed = UsageRowSchema.safeParse(used.data);
+
+    return Math.max(
+        0,
+        parsed.data.daily_messages_limit - (consumed.success ? consumed.data.messages_used : 0)
+    );
+}
+
+/** Счётчики шапки: сколько слов урока уже показано из общего числа плюс остаток сообщений. */
+interface HeaderCounters {
+    readonly wordsIntroduced: number;
+    readonly wordsTotal: number;
+    readonly messagesLeft: number | null;
+}
+
+/**
+ * Счётчики шапки считает сервер: слова — по статусам состояния урока, остаток сообщений — по квоте.
+ * Клиент эти числа не вычисляет и не подменяет (§16.8).
+ */
+function headerCounters(state: LessonState | null, messagesLeft: number | null): HeaderCounters {
+    const words = state?.words ?? [];
+
+    return {
+        wordsIntroduced: words.filter((word) => word.status !== "hidden").length,
+        wordsTotal: words.length,
+        messagesLeft,
+    };
+}
+
 export function createChatRouter(options: { readonly env: ChatEnv }): Router {
     const { env } = options;
     const router = Router();
@@ -916,6 +978,11 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         // ARCHITECT: срок паузы отдаётся вместе с историей: пауза переживает перезагрузку ленты, а клиент
         // показывает отсчёт, не догадываясь о нём сам (§ канон ТЗ-7).
         const moderation = await readModeration(service, payload.userId);
+        // ARCHITECT: счётчики шапки считает сервер: слова — из состояния урока, остаток — из квоты.
+        const counters = headerCounters(
+            document?.state ?? null,
+            await readMessagesLeft(service, payload.userId)
+        );
 
         res.status(200).json({
             messages: orderHistoryAsc(rows.data).map((row) => ({
@@ -931,6 +998,10 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             // ARCHITECT: срок паузы — часть состояния чата: клиент блокирует композер по нему, а не по таймеру
             // в памяти вкладки.
             cooldownUntil: moderation.cooldown_until,
+            // ARCHITECT: счётчики шапки — данные сервера: клиент их только показывает.
+            wordsIntroduced: counters.wordsIntroduced,
+            wordsTotal: counters.wordsTotal,
+            messagesLeft: counters.messagesLeft,
         });
     });
 
@@ -1144,11 +1215,15 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             const replyId = randomUUID();
             // ARCHITECT: пауза ставится на 120 секунд и счётчик обнуляется: следующий оскорбительный ход начнёт
             // отсчёт заново. Запретная тема паузы не ставит — урок идёт обычным ходом (§ канон ТЗ-7).
+            // ARCHITECT: срок паузы считается один раз: он и пишется в БД, и уходит клиенту в done, поэтому
+            // отсчёт начинается сразу после хода, а не со следующей попытки отправки (§ канон ТЗ-8).
+            const cooldownUntil = pauseTurn
+                ? new Date(Date.now() + COOLDOWN_SECONDS * 1000).toISOString()
+                : moderationRow.cooldown_until;
+
             await writeModeration(service, payload.userId, {
                 insultStreak: 0,
-                cooldownUntil: pauseTurn
-                    ? new Date(Date.now() + COOLDOWN_SECONDS * 1000).toISOString()
-                    : moderationRow.cooldown_until,
+                cooldownUntil,
             });
 
             const word =
@@ -1235,6 +1310,8 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 quiz,
                 vocabWord: null,
                 plan: toLessonPlanDto(nextPlan, nextState),
+                cooldownUntil,
+                ...headerCounters(nextState, reserve.data.messages_remaining),
                 messageId: replyId,
                 pending: pendingView(nextState.pendingTask),
                 reveal: null,
@@ -1332,12 +1409,16 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
 
             // ARCHITECT: счётчик и пауза пишутся только когда состояние изменилось: лишних записей нет, а пауза
             // ставится и тогда, когда оскорбление увидела модель (сервер уже вызвал её — вернуть ход нельзя).
+            // ARCHITECT: срок паузы считается один раз: он и пишется в БД, и уходит клиенту в done, поэтому
+            // отсчёт начинается сразу после хода, а не со следующей попытки отправки (§ канон ТЗ-8).
+            const cooldownUntil = paused
+                ? new Date(Date.now() + COOLDOWN_SECONDS * 1000).toISOString()
+                : moderationRow.cooldown_until;
+
             if (paused || streakAfter !== moderationRow.insult_streak)
                 await writeModeration(service, payload.userId, {
                     insultStreak: paused ? 0 : streakAfter,
-                    cooldownUntil: paused
-                        ? new Date(Date.now() + COOLDOWN_SECONDS * 1000).toISOString()
-                        : moderationRow.cooldown_until,
+                    cooldownUntil,
                 });
 
             const usage = {
@@ -1633,6 +1714,8 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 quiz: payloadCards.quiz,
                 vocabWord: payloadCards.vocabWord,
                 plan: toLessonPlanDto(nextPlan, nextState),
+                cooldownUntil,
+                ...headerCounters(nextState, reserve.data.messages_remaining),
                 // ARCHITECT: id ответа нужен клиенту, чтобы отправить ответ викторины отдельным вызовом.
                 messageId: replyId,
                 pending: pendingView(nextState.pendingTask),

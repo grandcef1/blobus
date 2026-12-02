@@ -9,7 +9,13 @@ import { useTranslation } from "react-i18next";
 
 import { ApiError } from "@/api/client";
 import { fetchChatHistory, sendMessage, sendQuizAnswer, streamChatReply } from "@/api/chat";
-import type { ChatCards, ChatHistory, ChatLessonPlan, ChatQuizState, ChatWordView } from "@/api/chat";
+import type {
+    ChatCards,
+    ChatHistory,
+    ChatLessonPlan,
+    ChatQuizState,
+    ChatWordView,
+} from "@/api/chat";
 import { fetchSessionById } from "@/api/sessions";
 import { useAuthExpiry } from "@/hooks/useAuthExpiry";
 import { useMockQuery } from "@/hooks/useMockQuery";
@@ -72,6 +78,13 @@ export interface RealChatResult extends ChatCommon {
     readonly messages: readonly ChatFeedMessage[];
     /** План урока: цель, правило и счётчики — карточка цели над лентой; null — плана ещё нет. */
     readonly plan: ChatLessonPlan | null;
+    /** Пауза чата за грубость: ISO-время окончания; null — паузы нет. Считает сервер (§ ТЗ-8). */
+    readonly cooldownUntil: string | null;
+    /** Слова урока, уже показанные карточкой, и их общее число: числа серверные. */
+    readonly wordsIntroduced: number | null;
+    readonly wordsTotal: number | null;
+    /** Остаток сообщений дня: null — лимита нет, счётчик не показывается. */
+    readonly messagesLeft: number | null;
     /** Вторая часть хода в пути: индикатор набора встаёт в группу репетитора без аватара. */
     readonly isAwaitingFollowUp: boolean;
     /** true, пока история сессии в пути: ленте нужен скелетон, а не пустой экран. */
@@ -84,6 +97,22 @@ export type ChatResult = MockChatResult | RealChatResult;
 
 const NOOP = (): void => undefined;
 const EMPTY_SESSION = null;
+
+/** Пауза и счётчики шапки: числа серверные, клиент их не вычисляет. */
+interface ChatHeaderState {
+    readonly cooldownUntil: string | null;
+    readonly wordsIntroduced: number | null;
+    readonly wordsTotal: number | null;
+    readonly messagesLeft: number | null;
+}
+
+/** Данных нет: старый сервер или пустая история — счётчики не показываются. */
+const NO_HEADER: ChatHeaderState = {
+    cooldownUntil: null,
+    wordsIntroduced: null,
+    wordsTotal: null,
+    messagesLeft: null,
+};
 
 // ARCHITECT: пауза между двумя частями хода: разбор и следующая активность не должны появляться одним
 // кадром — человек читает их по очереди. Ожидание прерывается тем же сигналом, что и поток (§16.7).
@@ -195,6 +224,9 @@ function useRealChat(sessionId: string): RealChatResult {
     const { t } = useTranslation("chat");
     const [state, setState] = useState<LiveChatState>(() => idleState(sessionId));
     const [expired, setExpired] = useState<unknown>(null);
+    // ARCHITECT: пауза и счётчики шапки приходят от сервера (история и done): клиент их только показывает,
+    // поэтому они живут рядом с состоянием, а не считаются из ленты (§16.8, ТЗ-8).
+    const [header, setHeader] = useState<ChatHeaderState>(NO_HEADER);
     const abortRef = useRef<AbortController | null>(null);
     // ARCHITECT: последний отправленный текст живёт в ref: после обрыва повтор отправляет именно его, а не
     // то, что пользователь успел набрать в поле заново.
@@ -205,6 +237,13 @@ function useRealChat(sessionId: string): RealChatResult {
 
     const applyHistory = useCallback(
         (history: ChatHistory): void => {
+            // ARCHITECT: пауза и счётчики из истории: пауза переживает перезагрузку ленты (§ ТЗ-8).
+            setHeader({
+                cooldownUntil: history.cooldownUntil,
+                wordsIntroduced: history.wordsIntroduced,
+                wordsTotal: history.wordsTotal,
+                messagesLeft: history.messagesLeft,
+            });
             setState((previous) => ({
                 ...withSession(previous, sessionId),
                 messages: history.messages.map((message) => ({
@@ -364,6 +403,15 @@ function useRealChat(sessionId: string): RealChatResult {
                     messagesRemaining: reply.usage.messagesRemaining,
                     error: null,
                 }));
+
+                // ARCHITECT: пауза ставится сразу по ходу (done), а не со следующей отправки: отсчёт идёт без
+                // перезагрузки, а счётчики шапки обновляются тем же ответом (§ ТЗ-8).
+                setHeader({
+                    cooldownUntil: reply.cooldownUntil ?? null,
+                    wordsIntroduced: reply.wordsIntroduced ?? null,
+                    wordsTotal: reply.wordsTotal ?? null,
+                    messagesLeft: reply.messagesLeft ?? reply.usage.messagesRemaining,
+                });
 
                 // ARCHITECT: вторая часть хода — отдельное сообщение: сначала читают разбор, потом появляется
                 // следующая активность. Обрыв во время паузы её не показывает, но сервер её уже сохранил, и
@@ -564,6 +612,10 @@ function useRealChat(sessionId: string): RealChatResult {
         kind: "real",
         isLoading: !live.historyLoaded,
         isStreaming: live.isStreaming,
+        cooldownUntil: header.cooldownUntil,
+        wordsIntroduced: header.wordsIntroduced,
+        wordsTotal: header.wordsTotal,
+        messagesLeft: header.messagesLeft,
         isAwaitingFollowUp: live.awaitingFollowUp,
         error: live.error,
         messagesRemaining: live.messagesRemaining,

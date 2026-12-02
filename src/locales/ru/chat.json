@@ -121,6 +121,7 @@
     "doneTitle": "Урок завершён",
     "progress": "Введено {{shown}} из {{total}} · употреблено {{produced}}",
     "nextTopic": "Следующий урок: {{topic}}",
+    "paused": "Чат на паузе:",
     "newLesson": "Новый урок",
     "terminal": "Урок завершён. Новых сообщений нет.",
     "dictionary": "Все слова урока уже в словаре",
@@ -130,6 +131,10 @@
       "recognized": "узнано",
       "produced": "употреблено"
     }
+  },
+  "header": {
+    "words": "Слова: {{introduced}}/{{total}}",
+    "messages": "Сообщений: {{left}}"
   },
   "quiz": {
     "title": "Задание",

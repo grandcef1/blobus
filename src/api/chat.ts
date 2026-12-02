@@ -125,6 +125,13 @@ export interface ChatUsage {
 /** Контракт события done целиком: текст ответа, карточки, профиль голоса и usage. */
 export interface ChatReply {
     readonly reply: string;
+    /** Пауза чата за грубость: ISO-время окончания; null — паузы нет (старый сервер). */
+    readonly cooldownUntil?: string | null;
+    /** Слова урока, уже показанные карточкой, и их общее число: считает сервер, клиент не выводит. */
+    readonly wordsIntroduced?: number | null;
+    readonly wordsTotal?: number | null;
+    /** Остаток сообщений дня: null — лимита нет, счётчик не показывается. */
+    readonly messagesLeft?: number | null;
     /** Вторая часть хода: следующая активность или вопрос; null — ход из одной части. */
     readonly followUp: string | null;
     readonly corrections: readonly ChatCorrection[];
@@ -494,6 +501,12 @@ function readReply(value: unknown): ChatReply | null {
         words: readWords(record.words) ?? [],
         voiceId: voiceId === "" ? null : voiceId,
         usage,
+        // ARCHITECT: поля паузы и счётчиков необязательны: старый сервер их не присылает, и тогда клиент
+        // ничего не показывает, а не считает числа сам (§16.8).
+        cooldownUntil: readString(record.cooldownUntil, 64),
+        wordsIntroduced: readCount(record.wordsIntroduced),
+        wordsTotal: readCount(record.wordsTotal),
+        messagesLeft: readCount(record.messagesLeft),
     };
 }
 
@@ -612,16 +625,25 @@ export interface ChatHistory {
      * Клиент не считает её сам: срок ставит сервер, поэтому пауза переживает перезагрузку ленты.
      */
     readonly cooldownUntil: string | null;
+    /** Слова урока, уже показанные карточкой, и их общее число: считает сервер. */
+    readonly wordsIntroduced: number | null;
+    readonly wordsTotal: number | null;
+    /** Остаток сообщений дня: null — лимита нет, счётчик не показывается. */
+    readonly messagesLeft: number | null;
 }
 
 // ARCHITECT: история читается cookie-сессией через apiFetch (CSRF GET-у не нужен, 401 обновляется транспортом).
 // Чужая и несуществующая сессия отвечают 404: для ленты это «диалог не найден», и хук показывает полосу ошибки.
 export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> {
-    const { messages, plan, cooldownUntil } = await apiFetch<{
-        readonly messages: readonly unknown[];
-        readonly plan?: unknown;
-        readonly cooldownUntil?: unknown;
-    }>(`/chat/history?sessionId=${encodeURIComponent(sessionId)}`);
+    const { messages, plan, cooldownUntil, wordsIntroduced, wordsTotal, messagesLeft } =
+        await apiFetch<{
+            readonly messages: readonly unknown[];
+            readonly plan?: unknown;
+            readonly cooldownUntil?: unknown;
+            readonly wordsIntroduced?: unknown;
+            readonly wordsTotal?: unknown;
+            readonly messagesLeft?: unknown;
+        }>(`/chat/history?sessionId=${encodeURIComponent(sessionId)}`);
 
     if (!Array.isArray(messages)) throw new ApiError(500, STREAM_FAILED);
 
@@ -639,6 +661,10 @@ export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> 
         plan: plan === undefined ? null : readPlan(plan),
         // ARCHITECT: срок паузы — данные сервера: чужая форма (не строка) читается как «паузы нет» (§16.8).
         cooldownUntil: readString(cooldownUntil, 64),
+        // ARCHITECT: счётчики шапки тоже серверные: старая запись без них читается как «данных нет».
+        wordsIntroduced: readCount(wordsIntroduced),
+        wordsTotal: readCount(wordsTotal),
+        messagesLeft: readCount(messagesLeft),
     };
 }
 

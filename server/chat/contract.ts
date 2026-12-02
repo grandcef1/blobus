@@ -162,6 +162,13 @@ export interface ChatDonePayload {
     // каталога по tutor_id сессии (server/tutorCatalog.ts).
     readonly voiceId: string;
     readonly usage: ChatUsage;
+    /** Пауза чата за грубость: ISO-время окончания; null — паузы нет (§ ТЗ-8). */
+    readonly cooldownUntil: string | null;
+    /** Слова урока: показано из общего числа. Числа считает сервер, клиент их не выводит. */
+    readonly wordsIntroduced: number;
+    readonly wordsTotal: number;
+    /** Остаток сообщений дня после этого хода: null — лимита нет, счётчик не показывается. */
+    readonly messagesLeft: number | null;
 }
 
 // ARCHITECT: fragment — недоверенный вывод модели, но требование к нему сильнее схемы: он обязан быть

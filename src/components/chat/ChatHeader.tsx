@@ -7,6 +7,7 @@
 // заголовок, но без меню и прогресса: пример урока не должен выглядеть управляемым.
 
 import { motion } from "framer-motion";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { CHROME_BAR_RADIUS, CHROME_GLASS } from "@/components/shared/chromeSurface";
 import { getBlobatarById } from "@/api/mocks/blobatars";
@@ -28,6 +29,11 @@ interface ChatHeaderProps {
     actions?: SessionActions;
     /** false — полосы прогресса нет: у реальной сессии прогресс не считается (в сводке его нет). */
     showProgress?: boolean;
+    /** Слова урока: показано из общего числа. Числа считает сервер; null — счётчик не показывается. */
+    wordsIntroduced?: number | null;
+    wordsTotal?: number | null;
+    /** Остаток сообщений дня: null — лимита нет, счётчик не показывается. */
+    messagesLeft?: number | null;
 }
 
 export function ChatHeader({
@@ -36,7 +42,11 @@ export function ChatHeader({
     subtitle,
     actions,
     showProgress = true,
+    wordsIntroduced = null,
+    wordsTotal = null,
+    messagesLeft = null,
 }: ChatHeaderProps) {
+    const { t } = useTranslation("chat");
     const repetitor = getBlobatarById(session.repetitorId);
     const mode = MOCK_LEARNING_MODES.find((item) => item.id === session.learningMode);
 
@@ -44,6 +54,9 @@ export function ChatHeader({
     const percent = totalLessons > 0 ? (completedLessons / totalLessons) * 100 : 0;
     const showMenus = !readOnly && actions !== undefined;
     const withProgress = !readOnly && showProgress;
+    // ARCHITECT: счётчики тихие и только серверные: ниже sm они скрываются вместе с бейджем прогресса, чтобы
+    // не отнимать место у темы, а без данных не показываются вовсе (§ ТЗ-8).
+    const withCounters = !readOnly && (wordsTotal !== null || messagesLeft !== null);
 
     return (
         <motion.header
@@ -75,6 +88,24 @@ export function ChatHeader({
                             {completedLessons}/{totalLessons}
                         </span>
                         <ProgressBar value={percent} className="w-20" />
+                    </div>
+                )}
+
+                {withCounters && (
+                    <div className="hidden items-center gap-3 sm:flex">
+                        {wordsTotal !== null && (
+                            <span className="text-[11px] tabular-nums text-[#f0f0f5]/40">
+                                {t("header.words", {
+                                    introduced: wordsIntroduced ?? 0,
+                                    total: wordsTotal,
+                                })}
+                            </span>
+                        )}
+                        {messagesLeft !== null && (
+                            <span className="text-[11px] tabular-nums text-[#f0f0f5]/40">
+                                {t("header.messages", { left: messagesLeft })}
+                            </span>
+                        )}
                     </div>
                 )}
 

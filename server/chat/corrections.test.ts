@@ -154,4 +154,20 @@ describe("fragmentCorrections", () => {
     it("без правок возвращает пустой список", () => {
         expect(fragmentCorrections([], MESSAGE)).toEqual([]);
     });
+
+    it("при лимите лексика отсекается первой, грамматика остаётся", () => {
+        const found = fragmentCorrections(
+            [
+                { fragment: "a", rule: "лексика", examples: ["ax"], errorType: "lexis" },
+                { fragment: "b", rule: "время", examples: ["bx"], errorType: "tense" },
+                { fragment: "c", rule: "форма", examples: ["cx"], errorType: "form" },
+                { fragment: "d", rule: "порядок", examples: ["dx"], errorType: "order" },
+            ],
+            "a b c d e f"
+        );
+
+        expect(found).toHaveLength(3);
+        expect(found.map((item) => item.errorType)).toEqual(["tense", "form", "order"]);
+        expect(found.map((item) => item.before)).toEqual(["b", "c", "d"]);
+    });
 });

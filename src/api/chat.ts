@@ -25,6 +25,8 @@ export interface ChatCorrection {
     readonly examples: readonly string[];
     /** Вид правки: error — настоящая ошибка (разбор правила), polish — апостроф, регистр, пунктуация. */
     readonly kind: "error" | "polish";
+    /** Вид ошибки от сервера: лексика отделена от формы и порядка; старое значение читается как есть. */
+    readonly errorType?: "tense" | "form" | "order" | "lexis";
     /** Смещения фрагмента в реплике ученика: сервер их валидирует; нет — старые правки без смещений. */
     readonly start?: number;
     readonly end?: number;
@@ -283,8 +285,17 @@ function readCorrection(value: unknown): ChatCorrection | null {
     // ARCHITECT: вид правки — недоверенная строка: неизвестное значение считается значимой ошибкой, поэтому
     // подчёркивание и карточка правила не пропадают из-за опечатки модели.
     const kind = record.kind === "polish" ? "polish" : "error";
+    // ARCHITECT: вид ошибки тоже недоверенный: чужая строка не ставится вовсе, а старое значение читается как
+    // есть — история не переписывается (§ ТЗ-10).
+    const errorType =
+        record.errorType === "tense" ||
+        record.errorType === "form" ||
+        record.errorType === "order" ||
+        record.errorType === "lexis"
+            ? record.errorType
+            : undefined;
 
-    return { fragment, rule, examples, kind };
+    return { fragment, rule, examples, kind, errorType };
 }
 
 function readQuizOptions(value: unknown): ChatQuizOption[] | null {

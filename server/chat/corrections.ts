@@ -180,6 +180,11 @@ function isAllowedAddition(
     });
 }
 
+/** Приоритет правки при лимите: грамматика, форма и порядок выше лексики — лексика отсекается первой. */
+function priorityOf(errorType: LessonErrorType): number {
+    return errorType === "lexis" ? 1 : 0;
+}
+
 /**
  * Правки-фрагменты по ответу модели: «как было» обязано встречаться в сообщении (иначе галлюцинация и отказ),
  * кластеры режутся LCS-выравниванием, незначимые и выдуманные отбрасываются, фрагмент берётся с одним словом
@@ -256,5 +261,10 @@ export function fragmentCorrections(
         }
     }
 
-    return found.sort((left, right) => left.start - right.start).slice(0, MAX_CORRECTIONS);
+    return found
+        .sort(
+            (left, right) =>
+                priorityOf(left.errorType) - priorityOf(right.errorType) || left.start - right.start
+        )
+        .slice(0, MAX_CORRECTIONS);
 }

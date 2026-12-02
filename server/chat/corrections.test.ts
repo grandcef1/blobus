@@ -3,7 +3,12 @@
 
 import { describe, expect, it } from "vitest";
 
-import { MAX_CORRECTIONS, fragmentCorrections } from "./corrections.ts";
+import {
+    MAX_CORRECTIONS,
+    RULE_TEXTS,
+    buildCorrections,
+    fragmentCorrections,
+} from "./corrections.ts";
 
 const MESSAGE = "On weekends I sleep late and I go to the cinema.";
 
@@ -169,5 +174,68 @@ describe("fragmentCorrections", () => {
         expect(found).toHaveLength(3);
         expect(found.map((item) => item.errorType)).toEqual(["tense", "form", "order"]);
         expect(found.map((item) => item.before)).toEqual(["b", "c", "d"]);
+    });
+});
+
+describe("buildCorrections", () => {
+    const SOURCE = "Yesterday I go to the cinema with my friend.";
+    const CORRECTED = "Yesterday I went to the cinema with my friend.";
+
+    it("режет фрагменты диффом реплики и исправленного предложения, смещения — по реплике", () => {
+        const found = buildCorrections(SOURCE, CORRECTED, [], "ru");
+
+        expect(found).toHaveLength(1);
+        expect(found[0]?.before).toBe("I go to");
+        expect(found[0]?.after).toBe("I went to");
+        // Без подсказки вид выводится детерминированно: состав слов разный и вспомогательного глагола нет.
+        expect(found[0]?.errorType).toBe("form");
+        expect(found[0]?.rule).toBe(RULE_TEXTS.form.ru);
+        expect(SOURCE.slice(found[0]?.start ?? 0, found[0]?.end ?? 0)).toBe("I go to");
+    });
+
+    it("выводит order и tense без подсказки модели", () => {
+        const order = buildCorrections("I like tea", "I tea like", [], "en");
+        const tense = buildCorrections("I go yesterday", "I was go yesterday", [], "en");
+
+        expect(order[0]?.errorType).toBe("order");
+        expect(order[0]?.rule).toBe(RULE_TEXTS.order.en);
+        expect(tense[0]?.errorType).toBe("tense");
+        expect(tense[0]?.rule).toBe(RULE_TEXTS.tense.en);
+    });
+
+    it("берёт правило и вид ошибки из подсказки, пересекающейся с кластером", () => {
+        const found = buildCorrections(
+            SOURCE,
+            CORRECTED,
+            [
+                {
+                    fragment: "I go to",
+                    rule: "Past Simple: go -> went",
+                    examples: [],
+                    errorType: "tense",
+                },
+            ],
+            "ru"
+        );
+
+        expect(found[0]?.rule).toBe("Past Simple: go -> went");
+        expect(found[0]?.errorType).toBe("tense");
+    });
+
+    it("отбрасывает незначимое: регистр, пунктуацию, пробелы и строчную i", () => {
+        expect(buildCorrections("yes i like tea.", "Yes I like tea!", [], "ru")).toEqual([]);
+    });
+
+    it("без correctedMessage работает прежний алгоритм по подсказкам", () => {
+        const found = buildCorrections(
+            SOURCE,
+            null,
+            [{ fragment: "I go to", rule: "x", examples: ["I went to"], errorType: "tense" }],
+            "ru"
+        );
+
+        expect(found[0]?.before).toBe("I go to");
+        expect(found[0]?.errorType).toBe("tense");
+        expect(found[0]?.rule).toBe("x");
     });
 });

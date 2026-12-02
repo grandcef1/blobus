@@ -1043,6 +1043,135 @@ export function resolveLessonQuiz(
     return null;
 }
 
+/** Фрагмент правки глазами викторины по ошибке: «как было» и «как верно» ([fragment.after]). */
+export interface ErrorQuizFragment {
+    readonly before: string;
+    readonly after: string;
+}
+
+/** Предложение с первым вхождением фрагмента, заменённым пропуском; null — фрагмента в нём нет. */
+function gapFor(sentence: string, fragment: string): string | null {
+    const at = sentence.toLowerCase().indexOf(fragment.toLowerCase());
+
+    return at < 0 ? null : `${sentence.slice(0, at)}___${sentence.slice(at + fragment.length)}`;
+}
+
+/** Детерминированная перестановка слов: поворот на номер хода и обмен пар — без случайности. */
+function shuffledWords(tokens: readonly string[], turnIndex: number): string[] {
+    const size = tokens.length;
+    const at = size === 0 ? 0 : turnIndex % size;
+    const words = [...tokens.slice(at), ...tokens.slice(0, at)];
+
+    for (let index = 0; index < size; index += 1) {
+        const other = (index * 7 + 3) % size;
+        const current = words[index];
+        const swap = words[other];
+
+        if (current === undefined || swap === undefined) continue;
+
+        words[index] = swap;
+        words[other] = current;
+    }
+
+    return words;
+}
+
+/** Подпись викторины свежая: предложения не было в уроке и оно не равно примеру слова (спойлер). */
+function isFreshQuiz(state: LessonState, quiz: Quiz): boolean {
+    const signature = quizSentenceOf(quiz);
+
+    if (state.used_quiz_sentences.includes(signature)) return false;
+
+    return !state.words.some(
+        (word) =>
+            normalizeSentence(word.example) === signature ||
+            normalizeSentence(gapOf(word.example, word.word)) === signature
+    );
+}
+
+/** Викторина по кластеру ошибки: предложение берётся из исправленного текста ученика, а не из банка слова. */
+function quizOfError(
+    state: LessonState,
+    sentence: string,
+    after: string,
+    before: string,
+    type: ActivityType
+): Quiz | null {
+    if (type === "word-order") {
+        const words = sentence.split(/\s+/).filter((word) => word !== "");
+
+        if (words.length < 2 || words.length > 12) return null;
+        if (words.some((word) => word.length > 60) || sentence.length > 300) return null;
+
+        let shuffled = shuffledWords(words, state.turn_index);
+
+        // Перестановка не должна совпасть с ответом: тогда поворот ещё на один шаг.
+        if (normalizeSentence(shuffled.join(" ")) === normalizeSentence(sentence))
+            shuffled = [...shuffled.slice(1), ...shuffled.slice(0, 1)];
+
+        if (normalizeSentence(shuffled.join(" ")) === normalizeSentence(sentence)) return null;
+
+        return {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: shuffled,
+            answer: sentence,
+        };
+    }
+
+    if (after.length > 240) return null;
+
+    const gap = gapFor(sentence, after);
+
+    if (gap === null) return null;
+
+    if (type === "gap-fill") {
+        const prompt = `Fill in the gap: ${gap}`;
+
+        return prompt.length > 300 || after.length > 120
+            ? null
+            : { type: "gap-fill", prompt, answer: after };
+    }
+
+    if (normalizeSentence(before) === normalizeSentence(after) || before.length > 240) return null;
+
+    const prompt = `Choose the right option: ${gap}`;
+
+    if (prompt.length > 300) return null;
+
+    // ARCHITECT: верный вариант встаёт на позицию номера хода: выбор не решается нажатием первой кнопки.
+    const at = state.turn_index % 2;
+    const texts = at === 0 ? [after, before] : [before, after];
+
+    return {
+        type: "choice",
+        prompt,
+        options: texts.map((text, index) => ({ id: OPTION_IDS[index] ?? "d", text })),
+        answerId: OPTION_IDS[at] ?? "a",
+    };
+}
+
+/**
+ * Викторина по ошибке ученика: пропуск, выбор формы или сборка исправленного предложения из correctedMessage.
+ * Тип «своё предложение» проверкой не является. Возврат null — любой повтор или спойлер: лучше без викторины.
+ */
+export function errorQuiz(
+    state: LessonState,
+    fragment: ErrorQuizFragment,
+    corrected: string | null,
+    type: ActivityType
+): Quiz | null {
+    const sentence = corrected?.trim() ?? "";
+    const before = fragment.before.trim();
+    const after = fragment.after.trim();
+
+    if (type === "sentence" || sentence === "" || after === "") return null;
+
+    const quiz = quizOfError(state, sentence, after, before, type);
+
+    return quiz !== null && isFreshQuiz(state, quiz) ? quiz : null;
+}
+
 /**
  * Проверка ответа викторины сервером: сверка идёт с верным ответом сохранённой карточки, а не с тем, что
  * пришло от клиента (§16.2). null — проверять нечего: викторины не было.

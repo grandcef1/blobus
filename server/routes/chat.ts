@@ -17,6 +17,7 @@ import {
     QuizAnswerRequestSchema,
     resolveCards,
     stripCardsMarker,
+    withoutTaskEcho,
 } from "../chat/contract.ts";
 import type {
     ChatCards,
@@ -37,11 +38,12 @@ import {
 import type { LessonLevel, LessonPlan, PlanLocale } from "../chat/lessonPlan.ts";
 import { loadRoadmap } from "../chat/roadmap.ts";
 import { buildGreeting, buildOpening } from "../chat/greeting.ts";
-import { fragmentCorrections } from "../chat/corrections.ts";
+import { buildCorrections } from "../chat/corrections.ts";
 import {
     applyTurn,
     buildLessonState,
     closeTask,
+    errorQuiz,
     extendLesson,
     fallbackWordCard,
     nextQuizType,
@@ -1606,7 +1608,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                   )
                 : state;
             const replyText = pauseTurn ? texts.cooldown : texts.redirect;
-            const cards: ChatCards = {
+            const cards: Omit<ChatCards, "correctedMessage"> = {
                 corrections: [],
                 quiz,
                 vocabWord: null,
@@ -1743,7 +1745,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                     : verdictAfter.insult
                       ? insultWarning(moderationTexts(moderationLocale), streakAfter)
                       : null;
-            const replyText = notice === null ? reply.text : `${reply.text} ${notice}`;
+            let replyText = notice === null ? reply.text : `${reply.text} ${notice}`;
 
             // ARCHITECT: счётчик и пауза пишутся только когда состояние изменилось: лишних записей нет, а пауза
             // ставится и тогда, когда оскорбление увидела модель (сервер уже вызвал её — вернуть ход нельзя).
@@ -1791,7 +1793,12 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             const corrections =
                 cyrillic || cards === null
                     ? []
-                    : fragmentCorrections(cards.corrections, message).map((fragment) => ({
+                    : buildCorrections(
+                          message,
+                          cards.correctedMessage,
+                          cards.corrections,
+                          explanationLocale
+                      ).map((fragment) => ({
                           fragment: fragment.before,
                           rule: fragment.rule,
                           examples: [fragment.after],
@@ -1811,27 +1818,31 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             const modelQuiz = cards === null ? null : cards.quiz;
             const requiredQuizType = nextQuizType(state, errorType);
             const quizWanted = !cyrillic && (directives.quizRequired || hasError);
-            // ARCHITECT: обязательная викторина не исчезает на ранних ходах: если серверный квиз без введённого
-            // слова не собрать (модельного нет или он небезопасен), СНАЧАЛА вводим очередное слово карточкой
-            // (осознанное исключение мягкого гейта §5), затем строим банк-квиз по нему. Если модельный квиз
-            // безопасен сам, карточку не навязываем — на ходу с ошибкой слова урока не вводятся (§5).
+            // ARCHITECT: викторина по ошибке строится из диффа исправленного предложения: она тренирует именно
+            // ошибку ученика, а не слово урока. Нет correctedMessage — работает прежняя цепочка (§16.8).
+            const errorCard: Quiz | null =
+                hasError && errorCorrection !== null && cards !== null
+                    ? errorQuiz(
+                          state,
+                          {
+                              before: errorCorrection.fragment,
+                              after: errorCorrection.examples[0] ?? "",
+                          },
+                          cards.correctedMessage,
+                          requiredQuizType
+                      )
+                    : null;
+            // ARCHITECT: запасная цепочка — модельный квиз, иначе серверный по уже показанным словам. Скрытое
+            // слово ради квиза больше не вводится: расписание слов ведёт движок, а не проверка (§5).
             const safeWithoutWord =
                 modelQuiz !== null || quizWanted
                     ? resolveLessonQuiz(state, modelQuiz, requiredQuizType, null)
                     : null;
-            // ARCHITECT: обязательная викторина не исчезает и когда банк введённых слов исчерпан: тогда сервер
-            // вводит очередное скрытое слово карточкой, а викторина строится из его банка. Это осознанное
-            // исключение мягкого гейта ошибки (§5): без слова викторину собирать не из чего (§6, §8).
-            const quizWord =
-                lessonWord ??
-                (quizWanted && safeWithoutWord === null
-                    ? (state.words.find((word) => word.status === "hidden") ?? null)
-                    : null);
-            const quizNeedsWord = quizWanted && safeWithoutWord === null && quizWord !== null;
+            const quizWord = lessonWord;
             // ARCHITECT: карточку слова модель может не отдать — тогда её собирает сервер из своих данных, и ход
             // не теряет слово урока (§спец. 7). Карточка модели на нерасписанном ходу отбрасывается: расписание
             // слов ведёт сервер, иначе словарь наполнялся бы каждый ход.
-            const wordAllowed = (wordGate || quizNeedsWord) && quizWord !== null;
+            const wordAllowed = wordGate && quizWord !== null;
             // ARCHITECT: карточку модели принимаем только на то слово урока, которое вводится этим ходом:
             // чужое слово заменяет серверная карточка, поэтому статус introduced ставится ровно за показанную
             // карточку, а не за упоминание слова в тексте (§5).
@@ -1846,15 +1857,16 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                     : onTargetWord && modelWord !== null
                       ? modelWord
                       : fallbackWordCard(quizWord);
-            // ARCHITECT: викторину сервер строит по введённому слову, а если его ещё нет — по слову этого хода:
-            // карточка показана выше, поэтому спойлера нет.
-            const quizFallbackWord = quizWord;
+            // ARCHITECT: викторину сервер строит по показанному слову, поэтому спойлера нет; скрытое слово сюда не
+            // попадает — ради квиза оно не вводится.
+            const quizFallbackWord = wordAllowed ? quizWord : null;
             const requiredCard: Quiz | null = cyrillic
                 ? null
-                : modelQuiz !== null || quizWanted
-                  ? (safeWithoutWord ??
-                    resolveLessonQuiz(state, modelQuiz, requiredQuizType, quizFallbackWord))
-                  : null;
+                : (errorCard ??
+                  (modelQuiz !== null || quizWanted
+                      ? (safeWithoutWord ??
+                        resolveLessonQuiz(state, modelQuiz, requiredQuizType, quizFallbackWord))
+                      : null));
             // ARCHITECT: слово попадает в словарь в тот же момент, что и карточка: иначе карточка обещала бы
             // сохранение, которого не было. Частота карточек — расписание движка, а не шаг плана.
             const addedVocabWord =
@@ -1900,7 +1912,6 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             const gap = !cyrillic && freshFollowUp !== null ? proseGap(freshFollowUp) : null;
             const cleanedFollowUp =
                 gap === null ? freshFollowUp : gap.cleaned === "" ? null : gap.cleaned;
-            let followUpText = blocked ? null : (released ?? cleanedFollowUp);
             const proseQuiz: Quiz | null =
                 requiredCard === null && gap !== null
                     ? gapFillFromProse(gap.sentence, state.words)
@@ -1911,12 +1922,16 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 released !== null
                     ? null
                     : (attempt?.simplified ?? (blocked ? null : (requiredCard ?? proseQuiz)));
+            // ARCHITECT: эхо задания, ушедшего карточкой, вырезается из прозы до сохранения и до отдачи: текст
+            // задания живёт только в карточке (§спец. 6, §16.8).
+            replyText = withoutTaskEcho(replyText, shownQuiz);
+            const cleanFollowUp =
+                cleanedFollowUp === null ? null : withoutTaskEcho(cleanedFollowUp, shownQuiz);
+            let followUpText = blocked ? null : (released ?? cleanFollowUp);
             // ARCHITECT: задача-викторина откладывает вторую часть хода: следующее задание уйдёт после ответа
             // (§спец. 2).
             const held =
-                blocked || shownQuiz !== null
-                    ? (cleanedFollowUp ?? taskPayload?.held ?? null)
-                    : null;
+                blocked || shownQuiz !== null ? (cleanFollowUp ?? taskPayload?.held ?? null) : null;
 
             if (held !== null) followUpText = null;
             const replyId = randomUUID();
@@ -1986,7 +2001,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                     null
                 );
 
-            const payloadCards: ChatCards = {
+            const payloadCards: Omit<ChatCards, "correctedMessage"> = {
                 corrections,
                 quiz: shownQuiz,
                 vocabWord: addedVocabWord ? shownWord : null,
@@ -1997,7 +2012,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             // ARCHITECT: состав payload собирается заранее: jsonb принимает только объект Json, а условные поля
             // внутри литерала дают optional-типы, которые в Json не входят (§16.13).
             const replyPayload: {
-                cards: ChatCards;
+                cards: Omit<ChatCards, "correctedMessage">;
                 usage: typeof usage;
                 voiceId: string;
                 words?: LessonWordView[];

@@ -8,6 +8,7 @@ import type { Express } from "express";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { buildApp } from "./app.ts";
+import { parseCards, withoutTaskEcho } from "./chat/contract.ts";
 import { buildLessonPlan } from "./chat/lessonPlan.ts";
 import { buildLessonState } from "./chat/lessonState.ts";
 import type { LessonState } from "./chat/lessonState.ts";
@@ -65,6 +66,36 @@ const running = await startApp();
 
 afterAll(async () => {
     await stopApp(running.server);
+});
+
+describe("карточки чата", () => {
+    it("correctedMessage: строка проходит, null допустим, oversize и лишние поля отбрасываются", () => {
+        expect(
+            parseCards(JSON.stringify({ correctedMessage: "I went home." }))?.correctedMessage
+        ).toBe("I went home.");
+        expect(parseCards(JSON.stringify({ correctedMessage: null }))?.correctedMessage).toBeNull();
+        // ARCHITECT: граница схемы 2000 символов: длиннее — карточки нет вовсе, ответ не ломается.
+        expect(parseCards(JSON.stringify({ correctedMessage: "a".repeat(2001) }))).toBeNull();
+        expect(
+            parseCards(JSON.stringify({ correctedMessage: "I went.", unexpected: true }))
+        ).toBeNull();
+        // Битый JSON карточек — тоже «карточек нет», а не исключение.
+        expect(parseCards('{"correctedMessage":')).toBeNull();
+    });
+
+    it("withoutTaskEcho вырезает эхо карточки и строку Mixed words, а пустой текст не отдаёт", () => {
+        const quiz = {
+            type: "gap-fill" as const,
+            prompt: "Fill in the gap: I ___ home yesterday.",
+            answer: "went",
+        };
+        const echo = "Complete: I ___ home yesterday.";
+
+        expect(withoutTaskEcho(`Good. ${echo}`, quiz)).toBe("Good.");
+        expect(withoutTaskEcho("Nice work.\nMixed words: went, home", quiz)).toBe("Nice work.");
+        // ARCHITECT: пустой reply недопустим: если вырезать нечего оставить, возвращается исходный текст.
+        expect(withoutTaskEcho(echo, quiz)).toBe(echo);
+    });
 });
 
 describe("buildApp", () => {

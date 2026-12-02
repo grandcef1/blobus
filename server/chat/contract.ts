@@ -5,7 +5,7 @@
 import { z } from "zod";
 
 import type { LessonWordView } from "./lessonState.ts";
-import { ModelSafetySchema } from "./lessonState.ts";
+import { ModelSafetySchema, normalizeSentence, quizSentenceOf } from "./lessonState.ts";
 import type { LessonPlanDto } from "./lessonPlan.ts";
 
 /** Маркер, с которого в ответе модели начинается JSON карточек: всё после него — данные, а не текст. */
@@ -119,11 +119,46 @@ export const QuizSchema = z.discriminatedUnion("type", [
 
 export type Quiz = z.infer<typeof QuizSchema>;
 
+/** Строка прозы, перечисляющая перемешанные слова задания: карточка несёт их сама. */
+const MIXED_WORDS_LINE = /\bmixed words\s*:/i;
+const SENTENCE_BREAK = /(?<=[.!?])\s+/;
+
+/**
+ * Вырезает из прозы эхо задания, которое уходит карточкой: модель не должна дублировать его текстом.
+ * Режутся предложения, содержащие подпись викторины, и строки «Mixed words: ...». Пустой результат не
+ * отдаётся: ответ без текста недопустим, поэтому тогда возвращается исходная строка (§16.8).
+ */
+export function withoutTaskEcho(text: string, quiz: Quiz | null): string {
+    const signature = quiz === null ? "" : quizSentenceOf(quiz);
+    const kept: string[] = [];
+
+    for (const line of text.split(/\r?\n/)) {
+        if (MIXED_WORDS_LINE.test(line)) continue;
+
+        const sentences =
+            signature === ""
+                ? [line]
+                : line
+                      .split(SENTENCE_BREAK)
+                      .filter((sentence) => !normalizeSentence(sentence).includes(signature));
+        const joined = sentences.join(" ").trim();
+
+        if (joined !== "") kept.push(joined);
+    }
+
+    const cleaned = kept.join("\n").trim();
+
+    return cleaned === "" ? text : cleaned;
+}
+
 // ARCHITECT: карточки опциональны целиком: модель вправе не прислать ни одного блока, поэтому отсутствующий
 // ключ — это пустой блок, а не битый ответ (§16.8). Лишние ключи по-прежнему отклоняются.
 /** JSON карточек: все три блока необязательны, отсутствие ключа равно пустому значению. */
 export const ChatCardsSchema = z.strictObject({
     corrections: z.array(CorrectionBoundsSchema).max(4).default([]),
+    // ARCHITECT: полное исправленное предложение ученика — недоверенный текст модели, но именно по нему
+    // сервер диффом режет фрагменты правок. null — ошибок нет или реплика кириллицей (server/chat/corrections.ts).
+    correctedMessage: z.string().trim().max(2000).nullable().default(null),
     quiz: QuizSchema.nullable().default(null),
     vocabWord: VocabWordSchema.nullable().default(null),
     // ARCHITECT: вторая часть хода — следующая активность или вопрос: модель отдаёт её тем же JSON, а сервер
@@ -278,6 +313,7 @@ export function resolveCards(
             corrections,
             quiz,
             vocabWord: cards.vocabWord,
+            correctedMessage: cards.correctedMessage,
             followUp,
             safety: cards.safety,
         },

@@ -7,6 +7,36 @@ import type { LessonErrorType } from "./lessonState.ts";
 /** Не больше трёх правок на сообщение: карточка не превращается в список. */
 export const MAX_CORRECTIONS = 3;
 
+/** Язык объяснений правки: тот же набор, что у profiles.locale и explanationLocale. */
+export type RuleLocale = "ru" | "en" | "es";
+
+/**
+ * Правило по виду ошибки, когда модель не дала подсказку: короткая детерминированная строка без примеров.
+ * Клиент показывает её в карточке правки, поэтому текст фиксирован сервером (§16.8).
+ */
+export const RULE_TEXTS: Record<LessonErrorType, Record<RuleLocale, string>> = {
+    tense: {
+        ru: "Согласуй время: вспомогательный глагол и форма должны совпадать.",
+        en: "Match the tense: the auxiliary verb and the main form must agree.",
+        es: "Concuerda el tiempo: el auxiliar y la forma principal deben coincidir.",
+    },
+    form: {
+        ru: "Проверь форму слова в этом месте предложения.",
+        en: "Check the word form in this part of the sentence.",
+        es: "Revisa la forma de la palabra en esta parte de la oración.",
+    },
+    order: {
+        ru: "Поставь слова в правильном порядке.",
+        en: "Put the words in the right order.",
+        es: "Pon las palabras en el orden correcto.",
+    },
+    lexis: {
+        ru: "Выбери слово, которое подходит по смыслу.",
+        en: "Choose the word that fits the meaning.",
+        es: "Elige la palabra que encaje con el sentido.",
+    },
+};
+
 /** Правка-фрагмент: что было, как верно, правило и смещения в исходном сообщении ученика. */
 export interface CorrectionFragment {
     readonly before: string;
@@ -259,6 +289,163 @@ export function fragmentCorrections(
                 end,
             });
         }
+    }
+
+    return found
+        .sort(
+            (left, right) =>
+                priorityOf(left.errorType) - priorityOf(right.errorType) || left.start - right.start
+        )
+        .slice(0, MAX_CORRECTIONS);
+}
+
+/** Сливает кластеры, между которыми остался не более одного неизменённого токена: одна правка на фразу. */
+function mergeClusters(clusters: readonly Cluster[]): Cluster[] {
+    const merged: Cluster[] = [];
+
+    for (const cluster of clusters) {
+        const previous = merged[merged.length - 1];
+
+        if (
+            previous !== undefined &&
+            cluster.beforeFrom - previous.beforeTo <= 2 &&
+            cluster.afterFrom - previous.afterTo <= 2
+        ) {
+            merged[merged.length - 1] = {
+                beforeFrom: previous.beforeFrom,
+                beforeTo: Math.max(previous.beforeTo, cluster.beforeTo),
+                afterFrom: previous.afterFrom,
+                afterTo: Math.max(previous.afterTo, cluster.afterTo),
+            };
+            continue;
+        }
+
+        merged.push(cluster);
+    }
+
+    return merged;
+}
+
+/** Одинаковый состав слов до и после: значит, слова лишь переставлены — это порядок, а не форма. */
+function multisetEqual(before: readonly string[], after: readonly string[]): boolean {
+    if (before.length !== after.length) return false;
+
+    const counts = new Map<string, number>();
+
+    for (const word of before) {
+        const key = word.toLowerCase();
+
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+
+    for (const word of after) {
+        const key = word.toLowerCase();
+        const left = counts.get(key) ?? 0;
+
+        if (left === 0) return false;
+
+        counts.set(key, left - 1);
+    }
+
+    return true;
+}
+
+// ARCHITECT: вспомогательный глагол в кластере — признак времени: модель может не пометить вид ошибки, а
+// викторина по ошибке выбирает тип по нему (server/chat/lessonState.ts errorQuiz).
+const AUXILIARIES = new Set(["am", "is", "are", "was", "were", "do", "does", "did"]);
+
+/** Вид ошибки без подсказки модели: порядок, время по вспомогательному глаголу, иначе форма. */
+function inferredErrorType(before: readonly string[], after: readonly string[]): LessonErrorType {
+    if (multisetEqual(before, after)) return "order";
+
+    if ([...before, ...after].some((word) => AUXILIARIES.has(word.toLowerCase()))) return "tense";
+
+    return "form";
+}
+
+/** Подсказка модели, чей fragment пересекается с кластером правки в тексте ученика (регистр не важен). */
+function hintFor(
+    hints: readonly ModelCorrection[],
+    message: string,
+    start: number,
+    end: number
+): ModelCorrection | null {
+    const source = message.toLowerCase();
+
+    for (const hint of hints) {
+        const fragment = hint.fragment.trim().toLowerCase();
+
+        if (fragment === "") continue;
+
+        const at = source.indexOf(fragment);
+
+        if (at < 0) continue;
+        if (at < end && at + fragment.length > start) return hint;
+    }
+
+    return null;
+}
+
+/**
+ * Правки по диффу реплики и исправленного предложения: кластеры изменений режутся LCS-выравниванием,
+ * незначимое отбрасывается, близкие кластеры сливаются. Правило и вид ошибки берутся из подсказки модели,
+ * если она пересекается с кластером; иначе вид выводится детерминированно, а правило — из RULE_TEXTS.
+ * Пустой correctedMessage возвращает прежний алгоритм по подсказкам без смены поведения (§16.8).
+ */
+export function buildCorrections(
+    message: string,
+    correctedMessage: string | null,
+    hints: readonly ModelCorrection[],
+    locale: RuleLocale
+): CorrectionFragment[] {
+    const corrected = correctedMessage?.trim() ?? "";
+
+    if (corrected === "") return fragmentCorrections(hints, message);
+
+    const beforeTokens = tokenize(message);
+    const afterTokens = tokenize(corrected);
+    const beforeWords = beforeTokens.map((token) => token.text);
+    const afterWords = afterTokens.map((token) => token.text);
+    const clusters = mergeClusters(
+        clustersOf(beforeWords, afterWords, lcsPairs(beforeWords, afterWords))
+    );
+    const found: CorrectionFragment[] = [];
+
+    for (const cluster of clusters) {
+        const coreBefore = beforeWords.slice(cluster.beforeFrom, cluster.beforeTo + 1);
+        const coreAfter = afterWords.slice(cluster.afterFrom, cluster.afterTo + 1);
+
+        // Регистр, пунктуация, пробелы и строчная i не значимы: карточки у них нет.
+        if (isTrivial(coreBefore, coreAfter)) continue;
+
+        // Кластер плюс не больше одного неизменённого слова контекста с каждой стороны.
+        const from = Math.max(0, cluster.beforeFrom - 1);
+        const to = Math.min(beforeTokens.length - 1, cluster.beforeTo + 1);
+        const startToken = beforeTokens[from];
+        const endToken = beforeTokens[to];
+
+        if (startToken === undefined || endToken === undefined) continue;
+
+        const start = startToken.at;
+        const end = endToken.at + endToken.text.length;
+        const before = message.slice(start, end);
+        const after = afterWords
+            .slice(Math.max(0, cluster.afterFrom - 1), cluster.afterTo + 2)
+            .join(" ");
+
+        if (start >= end || before.trim() === "" || after.trim() === "") continue;
+
+        const hint = hintFor(hints, message, start, end);
+        const errorType = hint?.errorType ?? inferredErrorType(coreBefore, coreAfter);
+
+        found.push({
+            before,
+            after,
+            rule: hint?.rule ?? RULE_TEXTS[errorType][locale],
+            errorType,
+            start,
+            end,
+        });
     }
 
     return found

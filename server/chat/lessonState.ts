@@ -618,9 +618,14 @@ export function turnDirectives(
     const errorGate = state.rule.open_error !== null && pacing !== "FINAL" && turnIndex < deadline;
     const wordDue = !wrap && nextWord !== null && state.next_word_due <= turnIndex && !errorGate;
     const inPractice = state.stage === "S3" || state.stage === "S4";
+    // ARCHITECT: викторина обязательна только когда есть материал: показанное слово (карточкой) или открытая
+    // ошибка. Иначе ход несёт открытое задание, а скрытое слово ради квиза не вводится (§спец. 5, 6).
+    const quizMaterial =
+        state.rule.open_error !== null || state.words.some((word) => word.status !== "hidden");
     const quizRequired =
         !wrap &&
         inPractice &&
+        quizMaterial &&
         (state.rule.open_error !== null || turnIndex % QUIZ_EVERY_TURNS !== 0);
     const scene = sceneById(state.seed);
     const position = seedPosition(state.seed);

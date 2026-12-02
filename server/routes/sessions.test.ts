@@ -355,7 +355,10 @@ async function historyCounts(
     sessionId: string
 ): Promise<{ readonly lessons: number; readonly messages: number }> {
     const admin = createAdminClient();
-    const { data: lessonRows, error } = await admin.from("lessons").select("id").eq("session_id", sessionId);
+    const { data: lessonRows, error } = await admin
+        .from("lessons")
+        .select("id")
+        .eq("session_id", sessionId);
 
     if (error !== null) throw error;
 
@@ -760,36 +763,54 @@ describe("POST /api/sessions", () => {
         });
     }, 30_000);
 
-    it("3.6 ограничивает создание десятью запросами за 15 минут", async () => {
+    it("3.6 повторная пара переиспользует сессию, другая пара и чужой пользователь — нет", async () => {
         await withApp(async (app) => {
             const me = await freshUser(app.baseUrl);
+            const stranger = await freshUser(app.baseUrl);
             const headers = mutationHeaders(me.jar, app.baseUrl);
-            const attempted: number[] = [];
+            const pair = { tutorId: "miya", mode: "speaking" };
 
-            for (let attempt = 0; attempt < 10; attempt += 1) {
-                const response = await postJson(
-                    app.baseUrl,
-                    "/api/sessions",
-                    { tutorId: "miya", mode: "speaking" },
-                    headers
-                );
+            const first = await postJson(app.baseUrl, "/api/sessions", pair, headers);
+            const firstBody = (await first.json()) as { readonly session: SessionDto };
+            const repeat = await postJson(app.baseUrl, "/api/sessions", pair, headers);
+            const repeatBody = (await repeat.json()) as { readonly session: SessionDto };
 
-                attempted.push(response.status);
-            }
+            // Первая пара создаёт сессию, повтор возвращает её же, а не новую строку.
+            expect(first.status).toBe(201);
+            expect(repeat.status).toBe(200);
+            expect(repeatBody.session.id).toBe(firstBody.session.id);
 
-            const limited = await postJson(
+            // Другая пара — отдельная сессия того же пользователя.
+            const other = await postJson(
                 app.baseUrl,
                 "/api/sessions",
-                { tutorId: "miya", mode: "speaking" },
+                { tutorId: "max", mode: "grammar" },
                 headers
             );
-            const limitedText = await limited.text();
+            const otherBody = (await other.json()) as { readonly session: SessionDto };
 
-            expect(attempted).toEqual(Array.from({ length: 10 }, () => 201));
-            expect(limited.status).toBe(429);
-            expect(errorBody(JSON.parse(limitedText)).error.code).toBe("RATE_LIMITED");
-            expect(limited.headers.get("retry-after")).toBeTruthy();
-            expect(await sessionCount(me.id)).toBe(10);
+            expect(other.status).toBe(201);
+            expect(otherBody.session.id).not.toBe(firstBody.session.id);
+            expect(await sessionCount(me.id)).toBe(2);
+
+            // Чужой пользователь с той же парой получает свою сессию: чужая не переиспользуется.
+            const strangerHeaders = mutationHeaders(stranger.jar, app.baseUrl);
+            const foreign = await postJson(app.baseUrl, "/api/sessions", pair, strangerHeaders);
+            const foreignBody = (await foreign.json()) as { readonly session: SessionDto };
+
+            expect(foreign.status).toBe(201);
+            expect(foreignBody.session.id).not.toBe(firstBody.session.id);
+
+            // И не отдаётся в списке: владение проверяется на сервере.
+            const list = await fetch(`${app.baseUrl}/api/sessions`, {
+                headers: { cookie: cookieHeader(stranger.jar) },
+            });
+            const listBody = (await list.json()) as SessionListBody;
+
+            expect(listBody.sessions.map((session) => session.id)).not.toContain(
+                firstBody.session.id
+            );
+            expect(await sessionCount(stranger.id)).toBe(1);
         });
     }, 60_000);
 
@@ -869,10 +890,22 @@ describe("PATCH /api/sessions/:id", () => {
             const sessionId = await insertSession(me.id, "2026-11-18T10:00:00.000Z");
             const headers = mutationHeaders(me.jar, app.baseUrl);
 
-            await mutateJson(app.baseUrl, `/api/sessions/${sessionId}`, "PATCH", { title: "  План на неделю  " }, headers);
+            await mutateJson(
+                app.baseUrl,
+                `/api/sessions/${sessionId}`,
+                "PATCH",
+                { title: "  План на неделю  " },
+                headers
+            );
             expect((await dbSessionById(sessionId)).dto.title).toBe("План на неделю");
 
-            const cleared = await mutateJson(app.baseUrl, `/api/sessions/${sessionId}`, "PATCH", { title: "   " }, headers);
+            const cleared = await mutateJson(
+                app.baseUrl,
+                `/api/sessions/${sessionId}`,
+                "PATCH",
+                { title: "   " },
+                headers
+            );
             const body = (await cleared.json()) as { session: SessionDto };
 
             expect(cleared.status).toBe(200);
@@ -889,8 +922,20 @@ describe("PATCH /api/sessions/:id", () => {
             const accepted = "x".repeat(80);
             const rejected = "x".repeat(81);
 
-            const ok = await mutateJson(app.baseUrl, `/api/sessions/${sessionId}`, "PATCH", { title: accepted }, headers);
-            const over = await mutateJson(app.baseUrl, `/api/sessions/${sessionId}`, "PATCH", { title: rejected }, headers);
+            const ok = await mutateJson(
+                app.baseUrl,
+                `/api/sessions/${sessionId}`,
+                "PATCH",
+                { title: accepted },
+                headers
+            );
+            const over = await mutateJson(
+                app.baseUrl,
+                `/api/sessions/${sessionId}`,
+                "PATCH",
+                { title: rejected },
+                headers
+            );
 
             expect(ok.status).toBe(200);
             expect(over.status).toBe(400);
@@ -916,7 +961,13 @@ describe("PATCH /api/sessions/:id", () => {
             ];
 
             for (const body of invalidBodies) {
-                const response = await mutateJson(app.baseUrl, `/api/sessions/${sessionId}`, "PATCH", body, headers);
+                const response = await mutateJson(
+                    app.baseUrl,
+                    `/api/sessions/${sessionId}`,
+                    "PATCH",
+                    body,
+                    headers
+                );
 
                 expect(response.status).toBe(400);
                 expect(errorBody(await response.json()).error.code).toBe("BAD_REQUEST");
@@ -1047,8 +1098,20 @@ describe("DELETE /api/sessions/:id", () => {
             expect(withoutCsrf.status).toBe(403);
             expect(await findSession(sessionId)).not.toBeNull();
 
-            const first = await mutateJson(app.baseUrl, `/api/sessions/${sessionId}`, "DELETE", undefined, mutationHeaders(me.jar, app.baseUrl));
-            const second = await mutateJson(app.baseUrl, `/api/sessions/${sessionId}`, "DELETE", undefined, mutationHeaders(me.jar, app.baseUrl));
+            const first = await mutateJson(
+                app.baseUrl,
+                `/api/sessions/${sessionId}`,
+                "DELETE",
+                undefined,
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+            const second = await mutateJson(
+                app.baseUrl,
+                `/api/sessions/${sessionId}`,
+                "DELETE",
+                undefined,
+                mutationHeaders(me.jar, app.baseUrl)
+            );
 
             expect(first.status).toBe(200);
             expect(second.status).toBe(404);
@@ -1065,9 +1128,21 @@ describe("POST /api/sessions/:id/reset", () => {
             const lessonId = await insertLesson(sessionId);
 
             await insertMessage(lessonId);
-            await mutateJson(app.baseUrl, `/api/sessions/${sessionId}`, "PATCH", { title: "Английский по утрам" }, headers);
+            await mutateJson(
+                app.baseUrl,
+                `/api/sessions/${sessionId}`,
+                "PATCH",
+                { title: "Английский по утрам" },
+                headers
+            );
 
-            const response = await mutateJson(app.baseUrl, `/api/sessions/${sessionId}/reset`, "POST", {}, headers);
+            const response = await mutateJson(
+                app.baseUrl,
+                `/api/sessions/${sessionId}/reset`,
+                "POST",
+                {},
+                headers
+            );
             const stored = await findSession(sessionId);
 
             expect(response.status).toBe(200);

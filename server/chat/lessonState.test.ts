@@ -359,11 +359,20 @@ describe("метрики правила", () => {
 describe("викторины", () => {
     const practice = stateAt(20, { stage: "S3", turn_index: 2 });
 
-    it("обязательны не реже двух ходов из трёх, всегда после ошибки и никогда в WRAP", () => {
-        // Каждый третий ход идёт без викторины: за десять ходов их не меньше шести.
-        expect(turnDirectives({ ...practice, turn_index: 0 }, 20).quizRequired).toBe(true);
-        expect(turnDirectives({ ...practice, turn_index: 1 }, 19).quizRequired).toBe(true);
-        expect(turnDirectives({ ...practice, turn_index: 2 }, 18).quizRequired).toBe(false);
+    it("обязательны не реже двух ходов из трёх при материале, после ошибки и никогда в WRAP", () => {
+        // Материал обязательной викторины — показанное слово или открытая ошибка; скрытые слова не в счёт.
+        const introduced = {
+            ...practice,
+            words: practice.words.map((word, index) =>
+                index === 0 ? { ...word, status: "introduced" as const } : word
+            ),
+        };
+
+        expect(turnDirectives({ ...introduced, turn_index: 0 }, 20).quizRequired).toBe(true);
+        expect(turnDirectives({ ...introduced, turn_index: 1 }, 19).quizRequired).toBe(true);
+        expect(turnDirectives({ ...introduced, turn_index: 2 }, 18).quizRequired).toBe(false);
+        // Без материала (все слова hidden, открытой ошибки нет) обязательной викторины нет.
+        expect(turnDirectives({ ...practice, turn_index: 0 }, 20).quizRequired).toBe(false);
         expect(turnDirectives(stateAt(20), 20).quizRequired).toBe(false);
         expect(turnDirectives(stateAt(0), 0).quizRequired).toBe(false);
 
@@ -719,7 +728,18 @@ describe("промпт", () => {
     });
 
     it("на обязательной проверке называет тип викторины, а на итоговом ходу просит подводку", () => {
-        const practice = promptFor(turnDirectives(stateAt(20, { stage: "S3", turn_index: 1 }), 19));
+        const practiceState = stateAt(20, { stage: "S3", turn_index: 1 });
+        const practice = promptFor(
+            turnDirectives(
+                {
+                    ...practiceState,
+                    words: practiceState.words.map((word, index) =>
+                        index === 0 ? { ...word, status: "introduced" as const } : word
+                    ),
+                },
+                19
+            )
+        );
 
         expect(practice).toContain("обязан нести викторину типа");
 

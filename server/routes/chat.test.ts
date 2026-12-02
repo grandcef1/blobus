@@ -213,6 +213,7 @@ interface DonePayload {
     readonly followUp: string | null;
     readonly messageId: string;
     readonly corrections: readonly unknown[];
+    readonly vocabWord?: unknown;
     readonly quiz: {
         readonly type: string;
         readonly answer?: string;
@@ -362,6 +363,40 @@ async function dbLessonState(sessionId: string): Promise<Record<string, unknown>
     return typeof document?.state === "object" && document.state !== null
         ? (document.state as Record<string, unknown>)
         : null;
+}
+
+/** Правка состояния урока в jsonb: тест сидит материал обязательной викторины (§ ТЗ-2, 5). */
+async function setLessonState(
+    sessionId: string,
+    patch: (state: Record<string, unknown>) => Record<string, unknown>
+): Promise<void> {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+        .from("lessons")
+        .select("id, plan")
+        .eq("session_id", sessionId)
+        .order("started_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+    if (error !== null) throw error;
+    if (data === null) throw new Error("урок не найден");
+
+    const document = data.plan as {
+        readonly plan?: unknown;
+        readonly state?: Record<string, unknown>;
+    };
+    const updated = await admin
+        .from("lessons")
+        .update({
+            plan: {
+                plan: document.plan as Json,
+                state: patch(document.state ?? {}) as Json,
+            } as Json,
+        })
+        .eq("id", data.id);
+
+    if (updated.error !== null) throw updated.error;
 }
 
 /** Дневной лимит сообщений: 0 — исчерпанная квота, для проверки отказа. */
@@ -1304,9 +1339,33 @@ describe("POST /api/chat", () => {
             });
         }, 60_000);
 
-        it("27: обязательную викторину сервер собирает сам, если модель её не отдала", async () => {
+        it("27: обязательную викторину сервер собирает сам при материале, а без него — открытое задание", async () => {
             await withApp(async (app) => {
                 const me = await userWithSession(app.baseUrl);
+                // Первый ход: материала ещё нет (все слова hidden, ошибки нет) — обязательной викторины нет.
+                openRouterReply = () =>
+                    sseResponse([
+                        rawReply(ANSWER_TEXT, {
+                            corrections: [],
+                            quiz: null,
+                            vocabWord: null,
+                        }),
+                    ]);
+
+                const cold = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+
+                expect(cold.quiz).toBeNull();
+
+                // Сид материала: одно слово уже показано карточкой, ошибки нет, ход попадает в ротацию.
+                await setLessonState(me.sessionId, (state) => ({
+                    ...state,
+                    stage: "S3",
+                    turn_index: 0,
+                    next_word_due: 99,
+                    words: (state.words as readonly { readonly status?: string }[]).map(
+                        (word, index) => (index === 0 ? { ...word, status: "introduced" } : word)
+                    ),
+                }));
                 // Модель отдаёт только разбор: в практике сервер обязан собрать проверку сам.
                 openRouterReply = () =>
                     sseResponse([
@@ -1317,27 +1376,60 @@ describe("POST /api/chat", () => {
                         }),
                     ]);
 
-                const quizzes: unknown[] = [];
-                const pending: unknown[] = [];
-
-                for (let turn = 0; turn < 2; turn += 1) {
-                    const payload = doneOf(
-                        await (await sendMessage(app, me.jar, me.sessionId)).text()
-                    );
-
-                    quizzes.push(payload.quiz);
-                    pending.push(payload.pending);
-                }
+                const payload = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
 
                 // ARCHITECT: карточку собрал сервер: тип задан движком, верный ответ остался на сервере.
-                expect(quizzes[0]).not.toBeNull();
+                expect(payload.quiz).not.toBeNull();
                 expect(["choice", "gap-fill", "word-order"]).toContain(
-                    (quizzes[0] as { readonly type: string }).type
+                    (payload.quiz as { readonly type: string }).type
                 );
                 // ARCHITECT: ход выдал задачу, поэтому следующий ход её не подменяет: пока задача открыта,
                 // новой карточки нет (§спец. 1).
-                expect(pending[0]).toMatchObject({ kind: "quiz" });
-                expect(quizzes[1]).toBeNull();
+                expect(payload.pending).toMatchObject({ kind: "quiz" });
+
+                openRouterReply = () =>
+                    sseResponse([
+                        rawReply(ANSWER_TEXT, { corrections: [], quiz: null, vocabWord: null }),
+                    ]);
+
+                const next = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+
+                expect(next.quiz).toBeNull();
+            });
+        }, 60_000);
+
+        it("27.1 без показанного слова и ошибки ход несёт открытое задание, скрытое слово не вводится", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                openRouterReply = () =>
+                    sseResponse([
+                        rawReply(ANSWER_TEXT, { corrections: [], quiz: null, vocabWord: null }),
+                    ]);
+
+                // Первый ход создаёт урок; затем сбрасываем все слова в hidden и гасим расписание.
+                await (await sendMessage(app, me.jar, me.sessionId)).text();
+                await setLessonState(me.sessionId, (state) => ({
+                    ...state,
+                    stage: "S3",
+                    turn_index: 0,
+                    next_word_due: 99,
+                    rule: { ...(state.rule as Record<string, unknown>), open_error: null },
+                    words: (state.words as readonly { readonly status?: string }[]).map((word) => ({
+                        ...word,
+                        status: "hidden",
+                    })),
+                }));
+
+                const payload = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+
+                // Викторины нет: материала для неё нет, а скрытое слово ради квиза не вводится.
+                expect(payload.quiz).toBeNull();
+                expect(payload.vocabWord).toBeNull();
+
+                const state = await dbLessonState(me.sessionId);
+                const words = (state?.words ?? []) as readonly { readonly status: string }[];
+
+                expect(words.every((word) => word.status === "hidden")).toBe(true);
             });
         }, 60_000);
 
@@ -1668,6 +1760,30 @@ describe("POST /api/chat", () => {
             it("37: тип викторины задаёт сервер: выбор не реже каждого третьего задания", async () => {
                 await withApp(async (app) => {
                     const me = await userWithSession(app.baseUrl);
+                    const cleanReply = () =>
+                        sseResponse([
+                            rawReply(ANSWER_TEXT, {
+                                corrections: [],
+                                quiz: null,
+                                vocabWord: null,
+                            }),
+                        ]);
+
+                    // Первый ход создаёт урок; затем сидим два показанных слова — материал для ротации.
+                    openRouterReply = cleanReply;
+                    await (await sendMessage(app, me.jar, me.sessionId)).text();
+                    await setLessonState(me.sessionId, (state) => ({
+                        ...state,
+                        stage: "S3",
+                        turn_index: 0,
+                        next_word_due: 99,
+                        tasks_since_choice: 0,
+                        last_activity_types: [],
+                        words: (state.words as readonly { readonly status?: string }[]).map(
+                            (word, index) => (index < 2 ? { ...word, status: "introduced" } : word)
+                        ),
+                    }));
+
                     // Модель не даёт ни карточки, ни второй части: задание целиком собирает сервер.
                     openRouterReply = () =>
                         sseResponse([

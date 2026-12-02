@@ -384,13 +384,20 @@ export interface LessonPlanDto {
  * приходит вторым аргументом: старое состояние без полей читается как «урок открыт», а этап берётся из него.
  */
 export function toLessonPlanDto(plan: LessonPlan, state: LessonState | null): LessonPlanDto {
+    // ARCHITECT: счётчики слов — серверный источник карточки цели: пока состояние есть, числа берутся из статусов
+    // движка, поэтому «показано N из M» совпадает с выданными карточками. План — fallback старой строки.
+    const wordsDone =
+        state === null
+            ? plan.usedWords.length
+            : state.words.filter((word) => word.status !== "hidden").length;
+
     return {
         goal: plan.goal,
         rule: plan.rule,
         step: Math.min(plan.step, plan.activities.length),
         total: plan.activities.length,
-        wordsDone: plan.usedWords.length,
-        wordsTotal: plan.targetWords.length,
+        wordsDone,
+        wordsTotal: state === null ? plan.targetWords.length : state.words.length,
         completed: plan.completed,
         closed: state?.closed ?? false,
         stage: state?.stage ?? "S0",

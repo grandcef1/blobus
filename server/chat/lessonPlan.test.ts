@@ -211,6 +211,30 @@ describe("DTO плана", () => {
             "вопросы и отрицания в Past Simple"
         );
     });
+
+    it("счётчики слов берутся из статусов движка, а без состояния — из плана", () => {
+        const plan = buildLessonPlan({ level: "B1", mode: "speaking", locale: "ru" });
+        const state = buildLessonState({
+            level: "B1",
+            mode: "speaking",
+            locale: "ru",
+            plan,
+            turnsLeft: 3,
+        });
+        const words = state.words.map((word, index) =>
+            index < 2 ? { ...word, status: "introduced" as const } : word
+        );
+        const dto = toLessonPlanDto(plan, { ...state, words });
+
+        // Архитектура: карточка цели показывает показанные карточкой слова, а не употреблённые в плане.
+        expect(dto.wordsDone).toBe(2);
+        expect(dto.wordsTotal).toBe(state.words.length);
+
+        const fallback = toLessonPlanDto(plan, null);
+
+        expect(fallback.wordsDone).toBe(plan.usedWords.length);
+        expect(fallback.wordsTotal).toBe(plan.targetWords.length);
+    });
 });
 
 describe("дорожная карта", () => {

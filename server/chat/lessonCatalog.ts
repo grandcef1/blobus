@@ -498,36 +498,153 @@ export function sceneOpening(id: string): SceneOpening | null {
 // (нормализованное сравнение). FallbackQuiz собирается из этого банка, а не из example, поэтому викторина
 // никогда не повторяет пример карточки (анти-спойлер §7).
 export const WORD_QUIZ_BANK: Record<string, readonly string[]> = {
-    breakfast: ["We have breakfast at seven.", "Breakfast is ready on the table."],
-    weekend: ["The weekend starts on Saturday.", "I spend the weekend with friends."],
-    neighbour: ["Our neighbour has a big dog.", "The neighbour helped us move."],
-    tired: ["She feels tired after work.", "I was too tired to cook."],
-    shopping: ["We went shopping in the morning.", "Shopping is cheaper online."],
-    deadline: ["We missed the deadline again.", "The deadline moved to Monday."],
-    improve: ["Practice helps me improve fast.", "He wants to improve his writing."],
-    decision: ["She made the decision alone.", "The decision takes time."],
-    reliable: ["He is a reliable friend.", "The car is old but reliable."],
-    opportunity: ["It was a great opportunity.", "Do not miss this opportunity."],
-    "trade-off": ["The trade-off was worth it.", "We accepted a simple trade-off."],
-    assumption: ["Your assumption is wrong.", "We questioned the main assumption."],
-    leverage: ["Money gives them leverage.", "He lost all the leverage."],
-    nuance: ["I missed that nuance.", "This nuance matters a lot."],
-    constraint: ["The budget is a constraint.", "We work under one constraint."],
-    laundry: ["The laundry is still wet.", "She finished the laundry early."],
-    grocery: ["The grocery bill went up.", "We shared the grocery bag."],
-    commute: ["His commute ends at nine.", "The commute is quiet in May."],
-    hobby: ["Music is a cheap hobby.", "My hobby takes one evening."],
-    chore: ["The last chore is the sink.", "He forgot one chore again."],
-    insight: ["That insight saved the week.", "Her insight was correct."],
-    budget: ["The budget is almost gone.", "We doubled the budget."],
-    concern: ["My main concern is time.", "The concern faded by Friday."],
-    approach: ["Their approach worked well.", "This approach needs a test."],
-    handle: ["She can handle the calls.", "I handle the reports myself."],
-    inference: ["The inference was too strong.", "His inference missed a fact."],
-    threshold: ["The threshold is quite low.", "We raised the threshold."],
-    caveat: ["He added one caveat.", "The caveat is easy to miss."],
-    robustness: ["Robustness comes from tests.", "We tested the robustness first."],
-    ambiguity: ["The ambiguity caused a delay.", "Remove the ambiguity early."],
+    breakfast: [
+        "We have breakfast at seven.",
+        "Breakfast is ready on the table.",
+        "She eats breakfast before work.",
+    ],
+    weekend: [
+        "The weekend starts on Saturday.",
+        "I spend the weekend with friends.",
+        "Our weekend was quiet and calm.",
+    ],
+    neighbour: [
+        "Our neighbour has a big dog.",
+        "The neighbour helped us move.",
+        "A new neighbour moved in next door.",
+    ],
+    tired: [
+        "She feels tired after work.",
+        "I was too tired to cook.",
+        "The children were tired by evening.",
+    ],
+    shopping: [
+        "We went shopping in the morning.",
+        "Shopping is cheaper online.",
+        "She does her shopping on Fridays.",
+    ],
+    deadline: [
+        "We must meet the deadline on Friday.",
+        "She missed the deadline by one day.",
+        "The client moved the deadline to Monday.",
+        "They agreed to extend the deadline.",
+    ],
+    improve: [
+        "Practice helps me improve fast.",
+        "He wants to improve his writing.",
+        "We improve a little every week.",
+    ],
+    decision: [
+        "She made the decision alone.",
+        "The decision takes time.",
+        "They postponed the decision until Monday.",
+    ],
+    reliable: [
+        "He is a reliable friend.",
+        "The car is old but reliable.",
+        "We need a reliable driver.",
+    ],
+    opportunity: [
+        "It was a great opportunity.",
+        "Do not miss this opportunity.",
+        "The trip gave her a new opportunity.",
+    ],
+    "trade-off": [
+        "The trade-off was worth it.",
+        "We accepted a simple trade-off.",
+        "There is always a trade-off in design.",
+    ],
+    assumption: [
+        "Your assumption is wrong.",
+        "We questioned the main assumption.",
+        "The plan rests on one assumption.",
+    ],
+    leverage: [
+        "Money gives them leverage.",
+        "He lost all his leverage.",
+        "Good data gives us leverage.",
+    ],
+    nuance: [
+        "I missed that nuance.",
+        "This nuance matters a lot.",
+        "She explained every nuance clearly.",
+    ],
+    constraint: [
+        "The budget is a constraint.",
+        "We work within one constraint.",
+        "That constraint limits the design.",
+    ],
+    laundry: [
+        "The laundry is still wet.",
+        "She finished the laundry early.",
+        "He folded the laundry after dinner.",
+    ],
+    grocery: [
+        "The grocery bill went up.",
+        "We shared the grocery list.",
+        "She carried the grocery bag home.",
+    ],
+    commute: [
+        "His commute ends at nine.",
+        "The commute is quiet at night.",
+        "We share the commute by train.",
+    ],
+    hobby: ["Music is a cheap hobby.", "My hobby takes one evening.", "A hobby helps you relax."],
+    chore: [
+        "Washing the dishes is my last chore.",
+        "He forgot to do one chore.",
+        "We split every chore at home.",
+    ],
+    insight: [
+        "That insight saved the week.",
+        "Her insight was correct.",
+        "The talk gave us useful insight.",
+    ],
+    budget: [
+        "The budget is almost gone.",
+        "We doubled the budget.",
+        "The project needs a bigger budget.",
+    ],
+    concern: [
+        "My main concern is time.",
+        "The concern faded by Friday.",
+        "Her concern was easy to explain.",
+    ],
+    approach: [
+        "Their approach worked well.",
+        "This approach needs a test.",
+        "We changed our approach quickly.",
+    ],
+    handle: [
+        "She can handle the calls.",
+        "I handle the reports myself.",
+        "They handle complaints every day.",
+    ],
+    inference: [
+        "The inference was too strong.",
+        "His inference missed a fact.",
+        "We checked the inference twice.",
+    ],
+    threshold: [
+        "The threshold is quite low.",
+        "We raised the threshold.",
+        "The alert starts above that threshold.",
+    ],
+    caveat: [
+        "He added one caveat.",
+        "The caveat is easy to miss.",
+        "One caveat applies to this plan.",
+    ],
+    robustness: [
+        "Robustness comes from tests.",
+        "We tested the robustness first.",
+        "Robustness improves with practice.",
+    ],
+    ambiguity: [
+        "The ambiguity caused a delay.",
+        "Remove the ambiguity early.",
+        "We resolved the ambiguity together.",
+    ],
 };
 
 /** Банк викторин слова: у незнакомого слова банка нет — пустой список. */

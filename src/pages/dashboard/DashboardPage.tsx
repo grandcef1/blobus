@@ -10,8 +10,14 @@
 
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
+import {
+    CHROME_GLASS,
+    CHROME_PANEL_RADIUS,
+    CHROME_SECTION_FRAME,
+} from "@/components/shared/chromeSurface";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { useProgress } from "@/hooks/useProgress";
+import { cn } from "@/lib/utils";
 import { OverviewSkeleton } from "@/components/dashboard/skeletons/OverviewSkeleton";
 import { ContinueLearningCard } from "./ContinueLearningCard";
 import { ListeningPromptCard } from "./ListeningPromptCard";
@@ -26,7 +32,7 @@ export function DashboardPage() {
 
     if (isError) {
         return (
-            <div className="min-h-[calc(100dvh-4rem)] p-4 md:p-6">
+            <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
                 <div className="mx-auto max-w-6xl">
                     <ErrorState
                         title={tCommon("states.error.title")}
@@ -49,7 +55,7 @@ export function DashboardPage() {
     const score = typeof progress.score === "number" ? progress.score : null;
 
     return (
-        <div className="min-h-[calc(100dvh-4rem)] p-4 md:p-6">
+        <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
             <div className="mx-auto max-w-6xl">
                 <motion.header
                     initial={{ opacity: 0 }}

@@ -6,6 +6,7 @@ import { LifeBuoy } from "lucide-react";
 import { formatRelativeTime } from "@/lib/relativeTime";
 import { FOCUS_RING } from "@/lib/surfaces";
 import { cn } from "@/lib/utils";
+import { CHROME_GLASS, CHROME_PANEL_RADIUS } from "@/components/shared/chromeSurface";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { TicketStatusBadge } from "./TicketStatusBadge";
 import type { SupportTicket } from "@/types/support";
@@ -21,7 +22,7 @@ export function TicketList({ tickets, onSelect }: TicketListProps) {
     return (
         <section
             aria-labelledby="help-tickets-title"
-            className="rounded-2xl border border-white/5 bg-[#111113] p-4 md:p-5"
+            className={cn("p-4 md:p-5", CHROME_GLASS, CHROME_PANEL_RADIUS)}
         >
             <h2 id="help-tickets-title" className="text-base font-medium text-[#f0f0f5]">
                 {t("help.tickets.title")}

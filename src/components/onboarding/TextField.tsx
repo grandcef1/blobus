@@ -1,11 +1,11 @@
 // ARCHITECT: поле формы с label, inline-ошибкой и слотом для суффикса (глаз пароля).
 // Ошибка связана через aria-describedby, шрифт инпута 16px — iOS не зумит фокус.
-// ARCHITECT: поверхность инпута — из lib/surfaces (стекло вместо непрозрачного
-// #141416), чтобы фон оболочки просвечивал и поле совпадало по токенам с карточками.
+// ARCHITECT: поверхность инпута — матовая, из onboardingSurface: тёмное поле без blur,
+// граница border-white/10 усиливается на focus.
 
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { INPUT_SURFACE } from "@/lib/surfaces";
+import { WIZARD_INPUT } from "@/components/shared/onboardingSurface";
 
 interface TextFieldProps {
     id: string;
@@ -60,7 +60,7 @@ export function TextField({
                     aria-invalid={error ? true : undefined}
                     aria-describedby={error ? errorId : undefined}
                     className={cn(
-                        INPUT_SURFACE,
+                        WIZARD_INPUT,
                         children && "pr-14",
                         error
                             ? "border-rose-400/40 ring-1 ring-rose-400/50 focus:ring-rose-400/60"

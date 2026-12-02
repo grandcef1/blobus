@@ -1,10 +1,10 @@
-// ARCHITECT: стеклянная карточка шага. Токены берутся из surfaces.ts, поэтому вид
-// карточки совпадает с карточкой welcome по конструкции, а не по копипасте классов.
-// Форма leaf доступна как параметр, но по умолчанию у шагов единый CARD_RADIUS.
+// ARCHITECT: карточка шага — матовая поверхность лендинга (border-white/5, bg-white/[0.03]) и его
+// радиус; glass не применяется. Токены тела и радиуса — из onboardingSurface, форма leaf — из surfaces.ts.
 
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { CARD_RADIUS, GLASS_SURFACE, LEAF_RADIUS } from "@/lib/surfaces";
+import { LEAF_RADIUS } from "@/lib/surfaces";
+import { WIZARD_CARD, WIZARD_CARD_RADIUS } from "@/components/shared/onboardingSurface";
 
 interface StepCardProps {
     children: ReactNode;
@@ -15,7 +15,14 @@ interface StepCardProps {
 
 export function StepCard({ children, className, shape = "card" }: StepCardProps) {
     return (
-        <div className={cn(GLASS_SURFACE, shape === "leaf" ? LEAF_RADIUS : CARD_RADIUS, "p-6", className)}>
+        <div
+            className={cn(
+                WIZARD_CARD,
+                shape === "leaf" ? LEAF_RADIUS : WIZARD_CARD_RADIUS,
+                "p-6",
+                className
+            )}
+        >
             {children}
         </div>
     );

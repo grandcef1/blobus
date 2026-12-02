@@ -1,11 +1,12 @@
 // ARCHITECT: табы вход/регистрация — вынесены из AuthStep,
 // чтобы компонент не превысил лимит 150 строк после добавления Google-входа.
-// ARCHITECT: поверхность таба — из lib/surfaces (стекло вместо #141416),
-// активный таб использует общий токен заливки SELECTED_FILL.
+// ARCHITECT: поверхность таба — матовая (onboardingSurface, без blur), активный таб
+// использует общий токен заливки SELECTED_FILL.
 
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
-import { GLASS_SURFACE, SELECTED_FILL } from "@/lib/surfaces";
+import { SELECTED_FILL } from "@/lib/surfaces";
+import { WIZARD_CARD } from "@/components/shared/onboardingSurface";
 
 export type AuthMode = "login" | "register";
 
@@ -23,7 +24,11 @@ export function AuthModeTabs({ mode, onChange }: AuthModeTabsProps) {
     const { t } = useTranslation("onboarding");
 
     return (
-        <div className={cn("mb-6 flex rounded-xl p-1", GLASS_SURFACE)} role="tablist" aria-label={t("auth.tabsLabel")}>
+        <div
+            className={cn("mb-6 flex rounded-xl p-1", WIZARD_CARD)}
+            role="tablist"
+            aria-label={t("auth.tabsLabel")}
+        >
             {TABS.map((tab) => (
                 <button
                     key={tab.id}

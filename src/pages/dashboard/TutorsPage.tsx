@@ -11,7 +11,9 @@ import { fetchTutors } from "@/api/tutors";
 import { useMockQuery } from "@/hooks/useMockQuery";
 import { TutorCard } from "@/components/dashboard/TutorCard";
 import { TutorsSkeleton } from "@/components/dashboard/skeletons/TutorsSkeleton";
+import { CHROME_GLASS, CHROME_PANEL_RADIUS } from "@/components/shared/chromeSurface";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { cn } from "@/lib/utils";
 
 export function TutorsPage() {
     const { t } = useTranslation("dashboard");
@@ -21,7 +23,13 @@ export function TutorsPage() {
     if (isLoading || tutors === null) return <TutorsSkeleton />;
 
     return (
-        <div className="min-h-[calc(100dvh-4rem)] p-4 md:p-6">
+        <div
+            className={cn(
+                "min-h-[calc(100dvh-4rem)] p-4 md:p-6",
+                CHROME_GLASS,
+                CHROME_PANEL_RADIUS
+            )}
+        >
             <div className="mx-auto max-w-6xl">
                 <motion.header
                     initial={{ opacity: 0 }}
@@ -30,9 +38,7 @@ export function TutorsPage() {
                     className="mb-5"
                 >
                     <h1 className="text-xl font-semibold text-[#f0f0f5]">{t("tutors.title")}</h1>
-                    <p className="mt-1 text-sm text-[#f0f0f5]/50">
-                        {t("tutors.subtitle")}
-                    </p>
+                    <p className="mt-1 text-sm text-[#f0f0f5]/50">{t("tutors.subtitle")}</p>
                 </motion.header>
 
                 {tutors.length === 0 ? (

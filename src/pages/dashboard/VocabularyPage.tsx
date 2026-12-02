@@ -4,12 +4,14 @@ import { BookOpen, Search } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { VocabularySkeleton } from "@/components/dashboard/skeletons/VocabularySkeleton";
+import { CHROME_GLASS, CHROME_PANEL_RADIUS } from "@/components/shared/chromeSurface";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { useVocabulary, useVocabularyReview } from "@/hooks/useVocabulary";
 import { markWordReviewed } from "@/api/progress";
 import type { ReviewOutcome, VocabularyEntryDto } from "@/api/progress";
 import type { VocabularyWord } from "@/types/progress";
+import { cn } from "@/lib/utils";
 import { toast } from "@/store/toast";
 import { VocabularyEntryCard } from "./VocabularyEntryCard";
 import type { VocabularyCardModel } from "./VocabularyEntryCard";
@@ -86,7 +88,13 @@ export function VocabularyPage() {
     };
 
     return (
-        <div className="min-h-[calc(100dvh-4rem)] p-4 md:p-6">
+        <div
+            className={cn(
+                "min-h-[calc(100dvh-4rem)] p-4 md:p-6",
+                CHROME_GLASS,
+                CHROME_PANEL_RADIUS
+            )}
+        >
             <div className="mx-auto max-w-4xl">
                 <VocabularyHeader
                     total={models.length}

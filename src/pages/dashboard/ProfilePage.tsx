@@ -11,7 +11,9 @@ import { fetchProfileUser } from "@/api/profile";
 import { useMockQuery } from "@/hooks/useMockQuery";
 import { useProfile } from "@/hooks/useProfile";
 import { useProgress } from "@/hooks/useProgress";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
+import { CHROME_GLASS, CHROME_PANEL_RADIUS } from "@/components/shared/chromeSurface";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { StatusMarker } from "@/components/shared/StatusMarker";
 import { ProfileSkeleton } from "@/components/dashboard/skeletons/ProfileSkeleton";
@@ -84,7 +86,13 @@ export function ProfilePage() {
     ];
 
     return (
-        <div className="min-h-[calc(100dvh-4rem)] p-4 md:p-6">
+        <div
+            className={cn(
+                "min-h-[calc(100dvh-4rem)] p-4 md:p-6",
+                CHROME_GLASS,
+                CHROME_PANEL_RADIUS
+            )}
+        >
             <div className="mx-auto max-w-6xl">
                 <motion.header
                     initial={{ opacity: 0 }}

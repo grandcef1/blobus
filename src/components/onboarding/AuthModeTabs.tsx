@@ -22,11 +22,7 @@ export function AuthModeTabs({ mode, onChange }: AuthModeTabsProps) {
     const { t } = useTranslation("onboarding");
 
     return (
-        <div
-            className="flex w-full items-center justify-between gap-6"
-            role="tablist"
-            aria-label={t("auth.tabsLabel")}
-        >
+        <div className="flex w-full" role="tablist" aria-label={t("auth.tabsLabel")}>
             {TABS.map((tab) => {
                 const isActive = mode === tab.id;
 
@@ -38,14 +34,22 @@ export function AuthModeTabs({ mode, onChange }: AuthModeTabsProps) {
                         aria-selected={isActive}
                         onClick={() => onChange(tab.id)}
                         className={cn(
-                            "relative min-h-11 text-sm font-medium transition-colors after:absolute after:inset-x-0 after:-bottom-0.5 after:h-px after:content-['']",
+                            "flex min-h-11 flex-1 items-center justify-center text-sm font-medium transition-colors",
                             isActive
-                                ? "text-[#f0f0f5] after:bg-[#f0f0f5]"
-                                : "text-[#f0f0f5]/50 after:bg-transparent hover:text-[#f0f0f5]/80",
+                                ? "text-[#f0f0f5]"
+                                : "text-[#f0f0f5]/50 hover:text-[#f0f0f5]/80",
                             FOCUS_RING
                         )}
                     >
-                        {t(tab.labelKey)}
+                        <span
+                            className={cn(
+                                "relative",
+                                isActive &&
+                                    "after:absolute after:inset-x-0 after:-bottom-1 after:h-px after:bg-[#f0f0f5] after:content-['']"
+                            )}
+                        >
+                            {t(tab.labelKey)}
+                        </span>
                     </button>
                 );
             })}

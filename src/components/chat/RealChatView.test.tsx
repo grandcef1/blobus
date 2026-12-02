@@ -2,7 +2,8 @@
 // счётчики шапки. Хук useChat настоящий — мокается только сетевой слой, поэтому тест проверяет связку
 // «история сервера → состояние страницы», а не подменённый хук.
 
-import { act, cleanup, screen } from "@testing-library/react";
+import { useState } from "react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -92,7 +93,8 @@ function chat(extra: Partial<RealChatResult> = {}): RealChatResult {
         messagesRemaining: null,
         lessons: [],
         wrapOffer: false,
-        isLessonClosed: false,
+        // ARCHITECT: фикстура повторяет PLAN: закрытый урок — панель финала, а не композер.
+        isLessonClosed: true,
         startLesson: () => undefined,
         extendLesson: () => undefined,
         send: () => undefined,
@@ -130,17 +132,83 @@ describe("RealChatView", () => {
         expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     });
 
-    it("9.2 кнопка создаёт урок с текущими репетитором и режимом и ждёт ответа", async () => {
-        createSessionMock.mockReturnValue(new Promise(() => undefined));
-        renderWithProviders(<RealChatView />);
+    it("9.2 кнопка запускает урок и ждёт смены плана", async () => {
+        const startLesson = vi.fn();
+        const initial = chat({ startLesson });
+        const relieved = chat({ startLesson, plan: { ...PLAN, step: 5 } });
+        let relieve: () => void = () => undefined;
 
-        const button = await screen.findByRole("button");
+        // ARCHITECT: смена ответа хука — это новое состояние страницы: план приходит объектом, ссылка меняется.
+        function Harness() {
+            const [isRelieved, setIsRelieved] = useState(false);
+            relieve = () => setIsRelieved(true);
+            chatMock.mockReturnValue(isRelieved ? relieved : initial);
+
+            return <RealChatView />;
+        }
+
+        renderWithProviders(<Harness />);
+
+        const button = await screen.findByRole("button", { name: "Новый урок" });
 
         await userEvent.click(button);
 
-        expect(createSessionMock).toHaveBeenCalledWith({ tutorId: "miya", mode: "speaking" });
-        // ARCHITECT: пока запрос в пути, кнопка disabled: двойного создания сессии быть не должно.
+        expect(startLesson).toHaveBeenCalledTimes(1);
+        // ARCHITECT: до смены плана кнопка disabled: второго урока поверх идущего запроса быть не должно.
         expect(button).toBeDisabled();
+
+        await act(async () => relieve());
+
+        await waitFor(() =>
+            expect(screen.getByRole("button", { name: "Новый урок" })).toBeEnabled()
+        );
+    });
+
+    it("9.2.1 офер: подсказка, «Закрепить» и «Новый урок» без композера", async () => {
+        const extendLesson = vi.fn();
+        const initial = chat({
+            plan: { ...PLAN, closed: false, step: 5 },
+            wrapOffer: true,
+            isLessonClosed: false,
+            extendLesson,
+        });
+        const relieved = chat({
+            plan: { ...PLAN, closed: false, step: 4 },
+            wrapOffer: true,
+            isLessonClosed: false,
+            extendLesson,
+        });
+        let relieve: () => void = () => undefined;
+
+        function Harness() {
+            const [isRelieved, setIsRelieved] = useState(false);
+            relieve = () => setIsRelieved(true);
+            chatMock.mockReturnValue(isRelieved ? relieved : initial);
+
+            return <RealChatView />;
+        }
+
+        renderWithProviders(<Harness />);
+
+        expect(
+            await screen.findByText("Цель выполнена. Закрепи материал или начни новый урок.")
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+
+        const consolidate = screen.getByRole("button", { name: "Закрепить" });
+
+        await userEvent.click(consolidate);
+
+        expect(extendLesson).toHaveBeenCalledTimes(1);
+        expect(consolidate).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Новый урок" })).toBeDisabled();
+
+        // ARCHITECT: новый объект плана снимает блокировку: ответ урока и история обновляют состояние.
+        await act(async () => relieve());
+
+        await waitFor(() =>
+            expect(screen.getByRole("button", { name: "Закрепить" })).toBeEnabled()
+        );
     });
 
     it("9.3 пауза: композер скрыт, отсчёт идёт и разблокирует ввод без перезагрузки", async () => {
@@ -148,6 +216,7 @@ describe("RealChatView", () => {
         chatMock.mockReturnValue(
             chat({
                 plan: { ...PLAN, closed: false },
+                isLessonClosed: false,
                 cooldownUntil: new Date(Date.now() + 3000).toISOString(),
             })
         );
@@ -178,7 +247,7 @@ describe("RealChatView", () => {
         expect(screen.getByText("Сообщений: 7")).toBeInTheDocument();
         first.unmount();
 
-        chatMock.mockReturnValue(chat({ plan: { ...PLAN, closed: false } }));
+        chatMock.mockReturnValue(chat({ plan: { ...PLAN, closed: false }, isLessonClosed: false }));
         renderWithProviders(<RealChatView />);
 
         expect(await screen.findByRole("textbox")).toBeInTheDocument();

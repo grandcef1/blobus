@@ -5,12 +5,13 @@
 // в POST /api/sessions/:id/reset, удаление — в DELETE. Прогресс не показывается: его нет в сводке сессии.
 
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
+import type { ChatLessonPlan } from "@/api/chat";
 import { getBlobatarById } from "@/api/mocks/blobatars";
-import { createSessionSummary, fetchSessionSummaries } from "@/api/sessions";
+import { fetchSessionSummaries } from "@/api/sessions";
 import { fetchSettings } from "@/api/settings";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { ChatInput } from "@/components/chat/ChatInput";
@@ -24,7 +25,6 @@ import { useSessionActions } from "@/hooks/useSessionActions";
 import { getModeLabelKey } from "@/lib/sessionTitle";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
-import { toast } from "@/store/toast";
 import type { EnhancedChatSession } from "@/types/session";
 
 const CHAT_HEIGHT = "h-[calc(100dvh-3.5rem)] md:h-dvh";
@@ -33,6 +33,9 @@ const MAX_RETRIES = 1;
 /** Primary-кнопка терминальной панели: та же палитра, что у остальных действий приложения. */
 const NEW_LESSON_BUTTON =
     "flex min-h-11 items-center justify-center rounded-xl bg-[#f0f0f5] px-5 text-sm font-medium text-black transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5] focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#f0f0f5]/30";
+/** Второе действие панели финала: матовая кнопка рядом с primary — закрепить или начать урок. */
+const SECONDARY_BUTTON =
+    "flex min-h-11 items-center justify-center rounded-xl border border-white/10 px-5 text-sm font-medium text-[#f0f0f5] transition-colors hover:border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5] focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:cursor-not-allowed disabled:text-[#f0f0f5]/30";
 
 function isClientError(error: unknown): boolean {
     return error instanceof ApiError && error.statusCode >= 400 && error.statusCode < 500;
@@ -76,20 +79,14 @@ export function RealChatView() {
         onRemoved: () => navigate("/app/sessions"),
     });
 
-    const queryClient = useQueryClient();
-    // ARCHITECT: «Новый урок» создаёт сессию сразу, без мастера: репетитор и режим берутся из текущей сессии,
-    // владение и лимиты проверяет сервер. Кнопка disabled на время запроса, поэтому двойного создания нет.
-    const newLesson = useMutation({
-        mutationFn: (input: { readonly tutorId: string; readonly mode: string }) =>
-            createSessionSummary(input),
-        onSuccess: (created) => {
-            void queryClient.invalidateQueries({ queryKey: ["sessions", userId] });
-            navigate(`/app/chat/${created.id}`);
-        },
-        onError: () => {
-            toast.error(tChat("feed.error"));
-        },
-    });
+    // ARCHITECT: уроки живут внутри одного чата: «Закрепить» и «Новый урок» — действия хука, а не создание
+    // сессии. Блокировка снимается сменой ссылки плана: ответ урока и перечитывание истории дают новый объект,
+    // поэтому производного признака хватает без записи в эффекте, а серверный 409 остаётся второй защитой.
+    const [pendingPlan, setPendingPlan] = useState<{
+        readonly plan: ChatLessonPlan | null;
+    } | null>(null);
+    const lessonPlan = chat.kind === "real" ? chat.plan : null;
+    const busy = pendingPlan !== null && pendingPlan.plan === lessonPlan;
 
     // ARCHITECT: пауза серверная: клиент только тикает обратный отсчёт и снимает блокировку по истечении — без
     // перезагрузки. Хуки стоят до ранних выходов: порядок вызовов одинаков в каждом рендере (§ ТЗ-8).
@@ -132,9 +129,14 @@ export function RealChatView() {
         messages: [],
     };
 
-    // ARCHITECT: терминальное состояние приходит от сервера (plan.closed), а не выводится из блока слов:
-    // блок слов остаётся информационным содержимым итогового сообщения.
-    const isLessonClosed = chat.plan?.closed === true;
+    // ARCHITECT: панель финала показывает серверные факты: закрытый урок или офер закрепления. Клиент их не
+    // выводит из ленты, поэтому у панели ровно две формы.
+    const isTerminal = chat.isLessonClosed || chat.wrapOffer;
+
+    const runLessonAction = (action: () => void): void => {
+        setPendingPlan({ plan: lessonPlan });
+        action();
+    };
 
     return (
         <div className={cn("relative flex min-h-0 flex-col overflow-clip bg-black", CHAT_HEIGHT)}>
@@ -151,6 +153,7 @@ export function RealChatView() {
                 messages={chat.messages}
                 session={session}
                 plan={chat.plan}
+                lessons={chat.lessons}
                 isStreaming={chat.isStreaming}
                 isAwaitingFollowUp={chat.isAwaitingFollowUp}
                 error={chat.error}
@@ -163,24 +166,36 @@ export function RealChatView() {
                 onStop={chat.stop}
                 onQuizAnswered={chat.answerQuiz}
             />
-            {/* ARCHITECT: закрытый урок не принимает ходов: композер скрыт, вместо него терминальная панель —
-                строка состояния и primary-кнопка «Новый урок», которая сразу создаёт новую сессию. */}
-            {isLessonClosed ? (
+            {/* ARCHITECT: урок не принимает ходов в финале: композер скрыт. При офере ученик выбирает закрепление
+                или новый урок, при закрытом уроке — только новый; новой сессии при этом не создаётся. */}
+            {isTerminal ? (
                 <div className="shrink-0 border-t border-white/5 px-3 py-4 md:px-6">
                     <div className="mx-auto flex max-w-3xl flex-col items-center gap-3">
                         <p className="text-center text-xs text-[#f0f0f5]/40">
-                            {tChat("wrap.terminal")}
+                            {tChat(chat.wrapOffer ? "wrap.offerHint" : "wrap.terminal")}
                         </p>
-                        <button
-                            type="button"
-                            disabled={newLesson.isPending}
-                            onClick={() =>
-                                newLesson.mutate({ tutorId: summary.tutorId, mode: summary.mode })
-                            }
-                            className={NEW_LESSON_BUTTON}
-                        >
-                            {tChat("wrap.newLesson")}
-                        </button>
+                        <div className="flex flex-wrap items-center justify-center gap-3">
+                            {chat.wrapOffer && (
+                                <button
+                                    type="button"
+                                    aria-label={tChat("wrap.consolidate")}
+                                    disabled={busy}
+                                    onClick={() => runLessonAction(chat.extendLesson)}
+                                    className={NEW_LESSON_BUTTON}
+                                >
+                                    {tChat("wrap.consolidate")}
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                aria-label={tChat("wrap.newLesson")}
+                                disabled={busy}
+                                onClick={() => runLessonAction(chat.startLesson)}
+                                className={chat.wrapOffer ? SECONDARY_BUTTON : NEW_LESSON_BUTTON}
+                            >
+                                {tChat("wrap.newLesson")}
+                            </button>
+                        </div>
                     </div>
                 </div>
             ) : isPaused ? (

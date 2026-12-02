@@ -11,6 +11,7 @@ import type { EnhancedChatSession, EnhancedMessage } from "@/types/session";
 import { LessonWrapBlock } from "../LessonWrapBlock";
 import { CorrectionsRow } from "./CorrectionsRow";
 import type { ChatGroup, ChatGroupEntry } from "./grouping";
+import { formatFeedTime } from "./grouping";
 import { MessageBubble } from "./MessageBubble";
 import { QuizRow } from "./QuizRow";
 import { VocabRow } from "./VocabRow";
@@ -18,10 +19,7 @@ import { VocabRow } from "./VocabRow";
 /** Время группы: под последней репликой, часы и минуты в языке интерфейса. */
 function GroupTime({ at }: { readonly at: number }) {
     const { i18n } = useTranslation("chat");
-    const label = new Intl.DateTimeFormat(i18n.language, {
-        hour: "2-digit",
-        minute: "2-digit",
-    }).format(new Date(at));
+    const label = formatFeedTime(at, i18n.language);
 
     return (
         <time

@@ -9,6 +9,13 @@ import type { MessagePosition } from "./messageShape";
 /** Пауза, после которой реплики одного отправителя считаются разными группами. */
 export const GROUP_GAP_MS = 2 * 60 * 1000;
 
+/** Время в языке интерфейса: часы и минуты — один формат у групп ленты и границ уроков. */
+export function formatFeedTime(at: number, language: string): string {
+    return new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit" }).format(
+        new Date(at)
+    );
+}
+
 export interface ChatGroupEntry {
     readonly message: ChatFeedMessage;
     /** Предыдущая реплика: правки репетитора объясняют именно её текст. */

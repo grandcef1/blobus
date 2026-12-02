@@ -49,14 +49,19 @@ const PLAN: ChatLessonPlan = {
 
 const AT = Date.parse("2026-11-27T10:00:00.000Z");
 
-function message(role: "user" | "assistant", content: string, live: boolean): ChatFeedMessage {
+function message(
+    role: "user" | "assistant",
+    content: string,
+    live: boolean,
+    at: number = AT
+): ChatFeedMessage {
     return {
         id: `${role}-${content}`,
         role,
         content,
         cards: null,
         voiceId: null,
-        createdAt: AT,
+        createdAt: at,
         words: [],
         serverId: `${role}-${content}`,
         quizState: null,
@@ -70,6 +75,7 @@ const BASE: FeedProps = {
     messages: [],
     session: SESSION,
     plan: PLAN,
+    lessons: [],
     isLoading: false,
     isStreaming: false,
     isAwaitingFollowUp: false,
@@ -173,5 +179,52 @@ describe("RealChatFeed", () => {
         expect(scrollToSpy.mock.calls[0]?.[0]).toMatchObject({ behavior: "smooth" });
         // ARCHITECT: scrollIntoView увёл бы за край окна шапку и поле ввода — в ленте его нет.
         expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+    });
+
+    it("6.7 уроки дают разделители старта и финала, реплики держатся своих интервалов", () => {
+        const firstStart = Date.parse("2026-11-27T10:00:00.000Z");
+        const secondStart = Date.parse("2026-11-27T12:00:00.000Z");
+
+        renderWithProviders(
+            <RealChatFeed
+                {...BASE}
+                lessons={[
+                    {
+                        id: "l1",
+                        startedAt: new Date(firstStart).toISOString(),
+                        closed: true,
+                        wrapOffer: false,
+                        goal: "Goal one",
+                        rule: "Rule one",
+                    },
+                    {
+                        id: "l2",
+                        startedAt: new Date(secondStart).toISOString(),
+                        closed: false,
+                        wrapOffer: false,
+                        goal: "Goal two",
+                        rule: "Rule two",
+                    },
+                ]}
+                messages={[
+                    message("assistant", "First lesson", false, firstStart + 60_000),
+                    message("user", "Second lesson", false, secondStart + 60_000),
+                ]}
+            />
+        );
+
+        const end = screen.getByLabelText("Урок завершён");
+
+        expect(screen.getByLabelText("Урок: Goal one · Rule one")).toBeInTheDocument();
+        expect(screen.getByLabelText("Урок: Goal two · Rule two")).toBeInTheDocument();
+        // ARCHITECT: финал первого урока стоит между репликами разных уроков, а не в конце ленты.
+        expect(
+            screen.getByText("First lesson").compareDocumentPosition(end) &
+                Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        expect(
+            end.compareDocumentPosition(screen.getByText("Second lesson")) &
+                Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
     });
 });

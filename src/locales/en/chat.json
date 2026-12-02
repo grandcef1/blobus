@@ -61,6 +61,10 @@
     "remaining": "Messages left: {{count}}",
     "stop": "Stop"
   },
+  "lesson": {
+    "start": "Lesson",
+    "end": "Lesson finished"
+  },
   "voice": {
     "play": "Play the reply",
     "stop": "Stop playback",
@@ -123,6 +127,8 @@
     "nextTopic": "Next lesson: {{topic}}",
     "paused": "Chat is paused:",
     "newLesson": "New lesson",
+    "consolidate": "Consolidate",
+    "offerHint": "Goal reached. Consolidate the material or start a new lesson.",
     "terminal": "Lesson complete. No new messages.",
     "dictionary": "Every lesson word is already in your vocabulary",
     "status": {

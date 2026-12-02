@@ -61,6 +61,10 @@
     "remaining": "Mensajes restantes: {{count}}",
     "stop": "Detener"
   },
+  "lesson": {
+    "start": "Lección",
+    "end": "Lección terminada"
+  },
   "voice": {
     "play": "Escuchar la respuesta",
     "stop": "Detener la reproducción",
@@ -123,6 +127,8 @@
     "nextTopic": "Próxima lección: {{topic}}",
     "paused": "Chat en pausa:",
     "newLesson": "Nueva lección",
+    "consolidate": "Consolidar",
+    "offerHint": "Objetivo cumplido. Consolida el material o empieza una nueva lección.",
     "terminal": "Lección terminada. No hay mensajes nuevos.",
     "dictionary": "Todas las palabras de la lección ya están en tu vocabulario",
     "status": {

@@ -660,7 +660,7 @@ export async function startNextLesson(
 
     if (!lesson.success) throw lesson.error;
 
-    // ARCHITECT: приветствие и opening помечены так ж��, как в сессии: opening сортируется после приветствия,
+    // ARCHITECT: приветствие и opening помечены так же, как в сессии: opening сортируется после приветствия,
     // а canned-приветствие остаётся первым в ленте нового урока.
     const inserted = await client.from("messages").insert([
         {

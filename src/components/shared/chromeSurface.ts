@@ -6,8 +6,10 @@ export const CHROME_PANEL_RADIUS = "rounded-3xl";
 export const CHROME_BAR_RADIUS = "rounded-2xl";
 export const CHROME_INSET_PX = 8;
 
-// ARCHITECT: каркас панели раздела. Десктоп: mt-2 + (100dvh-16) + mb-2 = 100dvh — вертикаль рельсы.
-// Мобайл: топбар в потоке 64px + (100dvh-72) + mb-2 = 100dvh; верхние 8px даёт mb-2 топбара.
-// mx-2 + 8px лейна = 16px между рельсой и панелью.
+// ARCHITECT: каркас панели раздела — та же высота, что у острова сайдбара (100dvh − 16px): mt-2 + h + mb-2 =
+// 100dvh, поэтому страница не растёт и второй полосы прокрутки не появляется — содержимое листается внутри
+// панели. Шкала скролла скрыта (firefox: scrollbar-width, webkit: ::-webkit-scrollbar): панель — часть хрома.
+// Мобайл: топбар в потоке 64px + (100dvh-72) + mb-2 = 100dvh; острова там нет, поэтому высота по контенту.
+// mx-2 + 8px зазор острова = 16px между островом и панелью.
 export const CHROME_SECTION_FRAME =
-    "mx-2 mb-2 min-h-[calc(100dvh-4.5rem)] p-4 md:mt-2 md:min-h-[calc(100dvh-1rem)] md:p-6";
+    "mx-2 mb-2 min-h-[calc(100dvh-4.5rem)] overflow-y-auto overscroll-contain p-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:mt-2 md:h-[calc(100dvh-1rem)] md:min-h-0 md:p-6";

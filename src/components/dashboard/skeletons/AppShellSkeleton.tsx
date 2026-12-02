@@ -1,7 +1,7 @@
 // ARCHITECT: скелетон оболочки панели: левая рельса и правая колонка с топбаром и контентными блоками
 // — тот же каркас, что у AppLayout, поэтому после загрузки чанка сайдбар встаёт на место без скачка.
 // ARCHITECT: ширина рельсы и отступ main заданы произвольными значениями (72px): они зеркалят
-// SIDEBAR_WIDTH_COLLAPSED из Sidebar.tsx, а утилиты Tailwind такой размер не выражают (правило 3.3).
+// SIDEBAR_WIDTH_COLLAPSED из sidebarLayout.ts, а утилиты Tailwind такой размер не выражают (правило 3.3).
 
 import { Skeleton } from "@/components/ui/skeleton";
 

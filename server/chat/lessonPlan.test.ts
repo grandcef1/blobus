@@ -77,9 +77,9 @@ describe("advancePlan", () => {
         expect(next.usedWords).toEqual([first, second]);
         expect(next.step).toBe(1);
         // ARCHITECT: слово внутри другого слова счётчик не двигает: прогресс не растёт от случайных подстрок.
-        expect(advancePlan(plan, { studentMessage: `xx${first}xx`, hasError: false }).usedWords).toEqual(
-            []
-        );
+        expect(
+            advancePlan(plan, { studentMessage: `xx${first}xx`, hasError: false }).usedWords
+        ).toEqual([]);
     });
 
     it("сохраняет порядок слов плана и не повторяет уже употреблённые", () => {
@@ -149,13 +149,15 @@ describe("фишки хода", () => {
 describe("DTO плана", () => {
     it("не содержит целевых слов: наружу уходят только счётчики", () => {
         const plan = buildLessonPlan({ level: "C1", mode: "interview", locale: "ru" });
-        const dto = toLessonPlanDto(plan);
+        const dto = toLessonPlanDto(plan, null);
         const encoded = JSON.stringify(dto);
 
         expect(Object.keys(dto).sort()).toEqual([
+            "closed",
             "completed",
             "goal",
             "rule",
+            "stage",
             "step",
             "total",
             "wordsDone",

@@ -6,6 +6,8 @@
 // после каждого хода: шаг, использованные слова, серия верных ответов, признак завершения.
 import { z } from "zod";
 
+import type { LessonStage, LessonState } from "./lessonState.ts";
+
 export type LessonLevel = "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
 
 export type LessonMode = "interview" | "speaking" | "grammar" | "general";
@@ -151,9 +153,12 @@ export const FACT_EVERY_STEPS = 3;
 
 /** Инструкция активности для промпта: русский текст видит только модель, ученику он не уходит. */
 export const ACTIVITY_LINES: Record<LessonActivityId, string> = {
-    "quick-choice": "быстрый выбор: дай два-три варианта, ученик выбирает подходящий и объясняет выбор",
-    transform: "трансформация предложения: попроси переделать свою фразу — время, вопрос, отрицание",
-    "describe-word": "опиши слово без называния: ученик объясняет слово своими словами, не произнося его",
+    "quick-choice":
+        "быстрый выбор: дай два-три варианта, ученик выбирает подходящий и объясняет выбор",
+    transform:
+        "трансформация предложения: попроси переделать свою фразу — время, вопрос, отрицание",
+    "describe-word":
+        "опиши слово без называния: ученик объясняет слово своими словами, не произнося его",
     "find-error": "найди ошибку: одно предложение с одной ошибкой, ученик исправляет и объясняет",
     "mini-story": "мини-история: ученик отвечает двумя-тремя предложениями по заданной ситуации",
     "role-play": "ролевая сцена: ты играешь вторую роль и ведёшь реплику за неё",
@@ -276,7 +281,7 @@ export function revealWord(plan: LessonPlan): string {
     return plan.targetWords.find((word) => !plan.usedWords.includes(word)) ?? plan.targetWords[0];
 }
 
-/** То, что уходит клиенту: цель, правило и счётчики — без целевых слов. */
+/** То, что уходит клиенту: цель, правило, счётчики и состояние урока — без целевых слов. */
 export interface LessonPlanDto {
     readonly goal: string;
     readonly rule: string;
@@ -285,10 +290,17 @@ export interface LessonPlanDto {
     readonly wordsDone: number;
     readonly wordsTotal: number;
     readonly completed: boolean;
+    /** Урок закрыт: итоговый ход записан, новых ходов сервер не принимает. */
+    readonly closed: boolean;
+    /** Этап урока (S0..S6) из состояния движка, а не шаг плана C-10. */
+    readonly stage: LessonStage;
 }
 
-/** DTO карточки цели: тип не содержит целевых слов, поэтому утечь им неоткуда по конструкции. */
-export function toLessonPlanDto(plan: LessonPlan): LessonPlanDto {
+/**
+ * DTO карточки цели: тип не содержит целевых слов, поэтому утечь им неоткуда по конструкции. Состояние урока
+ * приходит вторым аргументом: старое состояние без полей читается как «урок открыт», а этап берётся из него.
+ */
+export function toLessonPlanDto(plan: LessonPlan, state: LessonState | null): LessonPlanDto {
     return {
         goal: plan.goal,
         rule: plan.rule,
@@ -297,5 +309,7 @@ export function toLessonPlanDto(plan: LessonPlan): LessonPlanDto {
         wordsDone: plan.usedWords.length,
         wordsTotal: plan.targetWords.length,
         completed: plan.completed,
+        closed: state?.closed ?? false,
+        stage: state?.stage ?? "S0",
     };
 }

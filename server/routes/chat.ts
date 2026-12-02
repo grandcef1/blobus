@@ -810,8 +810,9 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
 
         const lessonIds = (lessons.data ?? []).map((row) => row.id);
         // ARCHITECT: наружу уходит DTO плана: целевых слов в нём нет по конструкции (§16.6). Из документа
-        // берётся только план — состояние хода клиенту не нужно.
-        const plan = readLessonDocument(lessons.data?.[0]?.plan)?.plan ?? null;
+        // берётся и состояние: клиент показывает терминальную панель по closed, а не выводит его сам.
+        const document = readLessonDocument(lessons.data?.[0]?.plan);
+        const plan = document?.plan ?? null;
 
         if (lessonIds.length === 0) {
             res.status(200).json({ messages: [], plan: null });
@@ -843,8 +844,8 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 createdAt: row.created_at,
             })),
             // ARCHITECT: план урока отдаётся рядом с сообщениями: карточка цели восстанавливается после
-            // перезагрузки ленты без отдельного запроса, а прогресс считает сервер.
-            plan: plan === null ? null : toLessonPlanDto(plan),
+            // перезагрузки ленты без отдельного запроса, а прогресс и closed считает сервер.
+            plan: plan === null ? null : toLessonPlanDto(plan, document?.state ?? null),
         });
     });
 
@@ -1359,7 +1360,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 corrections: payloadCards.corrections,
                 quiz: payloadCards.quiz,
                 vocabWord: payloadCards.vocabWord,
-                plan: toLessonPlanDto(nextPlan),
+                plan: toLessonPlanDto(nextPlan, nextState),
                 // ARCHITECT: id ответа нужен клиенту, чтобы отправить ответ викторины отдельным вызовом.
                 messageId: replyId,
                 pending: pendingView(nextState.pendingTask),

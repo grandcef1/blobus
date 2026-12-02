@@ -158,6 +158,10 @@ export interface ChatLessonPlan {
     readonly wordsDone: number;
     readonly wordsTotal: number;
     readonly completed: boolean;
+    /** Урок закрыт: сервер новых ходов не принимает — клиент показывает терминальную панель. */
+    readonly closed: boolean;
+    /** Этап урока из состояния движка (S0..S6). */
+    readonly stage: string;
 }
 
 // ARCHITECT: ответ на задание уходит отдельным вызовом (/chat/quiz-answer), а не вместе со следующим
@@ -414,7 +418,19 @@ function readPlan(value: unknown): ChatLessonPlan | null {
     // ARCHITECT: этап за пределами плана и пустой план — испорченные данные: прогресс нельзя показать честно.
     if (total === 0 || step > total || wordsDone > wordsTotal) return null;
 
-    return { goal, rule, step, total, wordsDone, wordsTotal, completed: record.completed === true };
+    return {
+        goal,
+        rule,
+        step,
+        total,
+        wordsDone,
+        wordsTotal,
+        completed: record.completed === true,
+        // ARCHITECT: закрытие и этап приходят от сервера: старое DTO без полей читается как «урок открыт»,
+        // поэтому клиент не выводит терминальное состояние сам (§16.8).
+        closed: record.closed === true,
+        stage: readString(record.stage, 8) ?? "S0",
+    };
 }
 
 // ARCHITECT: задача хода — данные сервера: чужая форма значит «задачи нет», а не битый ответ (§16.8).

@@ -834,6 +834,72 @@ describe("POST /api/chat", () => {
         });
     }, 30_000);
 
+    describe("POST /api/chat: терминальное состояние", () => {
+        /** Помечает урок сессии закрытым: так выглядит строка после итогового хода S6. */
+        async function closeLesson(sessionId: string): Promise<void> {
+            const admin = createAdminClient();
+            const lesson = await admin
+                .from("lessons")
+                .select("id, plan")
+                .eq("session_id", sessionId)
+                .maybeSingle();
+
+            if (lesson.error !== null) throw lesson.error;
+
+            if (lesson.data === null) throw new Error("урок не найден");
+
+            const stored = lesson.data.plan as unknown as {
+                readonly plan: unknown;
+                readonly state: Record<string, unknown> | null;
+            };
+
+            if (stored.state === null) throw new Error("состояние урока не собрано");
+
+            const updated = await admin
+                .from("lessons")
+                .update({ plan: { ...stored, state: { ...stored.state, closed: true } } as never })
+                .eq("id", lesson.data.id);
+
+            if (updated.error !== null) throw updated.error;
+        }
+
+        it("14.1: ход в закрытый урок — 409 LESSON_CLOSED, модель не вызывается, пара не пишется", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                const first = await sendMessage(app, me.jar, me.sessionId);
+
+                expect(first.status).toBe(200);
+                await first.text();
+
+                await closeLesson(me.sessionId);
+
+                const before = sentBodies.length;
+                const response = await sendMessage(
+                    app,
+                    me.jar,
+                    me.sessionId,
+                    "Another sentence here."
+                );
+
+                // Guard стоит до резерва квоты и до заказа модели: закрытый урок ход не принимает.
+                expect(response.status).toBe(409);
+                expect(errorBody(await response.json()).error.code).toBe("LESSON_CLOSED");
+                expect(sentBodies.length).toBe(before);
+            });
+        });
+
+        it("14.2: сообщение сверх лимита длины — 400, до модели не доходит", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                const before = sentBodies.length;
+                const response = await sendMessage(app, me.jar, me.sessionId, "a".repeat(2001));
+
+                expect(response.status).toBe(400);
+                expect(sentBodies.length).toBe(before);
+            });
+        });
+    });
+
     describe("GET /api/chat/history", () => {
         /** Ссылка истории: единственный параметр, который читает роутер. */
         function historyPath(sessionId: string, extra = ""): string {

@@ -38,6 +38,8 @@ const SESSION: EnhancedChatSession = {
 const PLAN: ChatLessonPlan = {
     goal: "говорить свободнее в повседневном диалоге связными фразами на два-три предложения.",
     rule: "Present Simple для привычек и рутины",
+    closed: false,
+    stage: "S3",
     step: 3,
     total: 6,
     wordsDone: 2,

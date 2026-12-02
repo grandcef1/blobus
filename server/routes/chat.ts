@@ -39,12 +39,14 @@ import {
     applyTurn,
     buildLessonState,
     closeTask,
-    fallbackQuiz,
     fallbackWordCard,
     nextQuizType,
+    normalizeSentence,
     producedWordIn,
+    quizSentenceOf,
     quizWordIn,
     readLessonDocument,
+    resolveLessonQuiz,
     toWordViews,
     turnDirectives,
     turnsLeftFor,
@@ -1099,27 +1101,33 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             // не теряет слово урока (§спец. 7). Карточка модели на нерасписанном ходу отбрасывается: расписание
             // слов ведёт сервер, иначе словарь наполнялся бы каждый ход.
             const wordAllowed = wordGate && lessonWord !== null;
+            // ARCHITECT: карточку модели принимаем только на то слово урока, которое вводится этим ходом:
+            // чужое слово заменяет серверная карточка, поэтому статус introduced ставится ровно за показанную
+            // карточку, а не за упоминание слова в тексте (§5).
+            const modelWord = lessonWord === null ? null : (cards?.vocabWord ?? null);
+            const onTargetWord =
+                modelWord !== null &&
+                lessonWord !== null &&
+                normalizeSentence(modelWord.term) === normalizeSentence(lessonWord.word);
             const shownWord: VocabWord | null =
                 !wordAllowed || lessonWord === null
                     ? null
-                    : (cards?.vocabWord ?? fallbackWordCard(lessonWord));
-            // ARCHITECT: обязательную викторину так же собирает сервер, если модель её не отдала: проверка должна
-            // состояться, а верный ответ остаётся на сервере (§спец. 8).
-            const quizWord =
-                lessonWord ??
-                state.words.find((word) => word.status !== "hidden") ??
-                state.words[0];
+                    : onTargetWord && modelWord !== null
+                      ? modelWord
+                      : fallbackWordCard(lessonWord);
             const errorType = errorCorrection === null ? null : errorCorrection.errorType;
             const modelQuiz = cards === null ? null : cards.quiz;
             const requiredQuizType = nextQuizType(state, errorType);
-            // ARCHITECT: карточка модели важнее серверной: свой вопрос сервер собирает только когда карточки нет
-            // или ход её требует, а модель промолчала (§спец. 8). Тип сервер задаёт для собранных им карточек:
-            // карточка из его примеров выдала бы целевое слово урока, которое до WRAP наружу не уходит (§16.6).
+            // ARCHITECT: анти-спойлер викторины исполняет сервер, а не модель: карточка принимается только по
+            // уже показанному слову и с новым предложением (не примером карточки), иначе её собирает сервер, а
+            // если введённых слов нет — викторина снимается вовсе. Тип сервер задаёт для собранных им карточек:
+            // карточка из его примеров выдала бы целевое слово урока, которое до WRAP наружу не уходит (§6, §7).
             const quizWanted = !cyrillic && (directives.quizRequired || hasError);
             const requiredCard: Quiz | null = cyrillic
                 ? null
-                : (modelQuiz ??
-                  (quizWanted ? fallbackQuiz(state, quizWord, requiredQuizType) : null));
+                : modelQuiz !== null || quizWanted
+                  ? resolveLessonQuiz(state, modelQuiz, requiredQuizType)
+                  : null;
             // ARCHITECT: слово попадает в словарь в тот же момент, что и карточка: иначе карточка обещала бы
             // сохранение, которого не было. Частота карточек — расписание движка, а не шаг плана.
             const addedVocabWord =
@@ -1201,6 +1209,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                     quizCorrect === true ? quizWordIn(state.words, history.lastQuiz) : null,
                 producedWord: producedWordIn(state.words, message),
                 pattern: errorCorrection === null ? null : errorCorrection.rule,
+                quizSentence: shownQuiz === null ? null : quizSentenceOf(shownQuiz),
                 tokens,
                 turnsLeft: turnsLeftFor({
                     messagesRemaining: Math.max(0, reserve.data.messages_remaining - 1),

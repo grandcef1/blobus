@@ -4,10 +4,11 @@
 
 import { describe, expect, it } from "vitest";
 
-import { pickSeed } from "./lessonCatalog.ts";
+import { pickSeed, quizBank } from "./lessonCatalog.ts";
 import { buildLessonPlan } from "./lessonPlan.ts";
 import type { LessonPlan } from "./lessonPlan.ts";
 import { buildSystemPrompt } from "./prompt.ts";
+import type { Quiz } from "./contract.ts";
 import {
     MAX_LESSON_TURNS,
     MONTHLY_TOKEN_BUDGET,
@@ -17,7 +18,11 @@ import {
     fallbackQuiz,
     fallbackWordCard,
     pacingFor,
+    quizSentenceOf,
+    quizWordIn,
     readLessonDocument,
+    readLessonState,
+    resolveLessonQuiz,
     toWordViews,
     tokensPerTurn,
     turnDirectives,
@@ -57,6 +62,7 @@ function turn(overrides: Partial<LessonTurnInput> = {}): LessonTurnInput {
         recognizedWord: null,
         producedWord: null,
         pattern: null,
+        quizSentence: null,
         tokens: 800,
         turnsLeft: 12,
         ...overrides,
@@ -434,7 +440,7 @@ describe("fallback сервера", () => {
         });
     });
 
-    it("викторина собирается сама: пропуск, выбор и порядок слов, без эмодзи", () => {
+    it("викторина собирается сама: пропуск, выбор и порядок слов из банка, без эмодзи", () => {
         const state = { ...stateAt(20), turn_index: 1 };
         const word = state.words[0];
 
@@ -447,7 +453,12 @@ describe("fallback сервера", () => {
         const order = fallbackQuiz(state, word, "word-order");
 
         expect(gap).toMatchObject({ type: "gap-fill", answer: word.word });
-        expect(order).toMatchObject({ type: "word-order", answer: word.example });
+
+        // Предложение берётся из банка слова, а не из примера карточки: спойлера нет (§7).
+        if (order?.type !== "word-order") throw new Error("ожидалась сборка");
+
+        expect(order.answer).not.toBe(word.example);
+        expect(quizBank(word.word)).toContain(order.answer);
 
         if (choice?.type !== "choice") throw new Error("ожидался выбор");
 
@@ -458,6 +469,122 @@ describe("fallback сервера", () => {
             word.word
         );
         expect(EMOJI.test(JSON.stringify([gap, choice, order]))).toBe(false);
+    });
+});
+
+describe("анти-спойлер викторины и слов", () => {
+    /** Состояние, где карточкой показано только первое слово: остальные ещё скрыты. */
+    function introducedFirst(): LessonState {
+        const words = stateAt(20).words.map((word, index) =>
+            index === 0 ? { ...word, status: "introduced" as const } : word
+        );
+
+        return stateAt(20, { words });
+    }
+
+    it("модельная викторина по скрытому слову заменяется серверной по введённому", () => {
+        const state = introducedFirst();
+        const hidden = state.words[1];
+        const first = state.words[0];
+
+        if (hidden === undefined || first === undefined) throw new Error("нужны слова");
+
+        const modelQuiz: Quiz = {
+            type: "gap-fill",
+            prompt: "Fill in the gap: I ___ it every day.",
+            answer: hidden.word,
+        };
+        const resolved = resolveLessonQuiz(state, modelQuiz, "gap-fill");
+
+        // Викторина по скрытому слову не принимается: сервер собрал её по введённому слову.
+        expect(resolved).not.toEqual(modelQuiz);
+        expect(quizWordIn([first], resolved)).toBe(first.word);
+    });
+
+    it("предложение викторины не совпадает с примером карточки", () => {
+        const state = introducedFirst();
+        const word = state.words[0];
+
+        if (word === undefined) throw new Error("нужно слово");
+
+        const fromExample: Quiz = {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: word.example.split(" "),
+            answer: word.example,
+        };
+
+        // Сборка из примера карточки отклоняется: сервер собирает другое предложение из банка.
+        expect(resolveLessonQuiz(state, fromExample, "word-order")).not.toEqual(fromExample);
+    });
+
+    it("викторина снимается, когда введённых слов нет", () => {
+        expect(resolveLessonQuiz(stateAt(20), null, "choice")).toBeNull();
+    });
+
+    it("предложение викторины не повторяется дважды в уроке", () => {
+        const state = introducedFirst();
+        const word = state.words[0];
+
+        if (word === undefined) throw new Error("нужно слово");
+
+        const bank = quizBank(word.word);
+        const firstQuiz = fallbackQuiz(state, word, "gap-fill");
+
+        if (firstQuiz === null) throw new Error("нужна викторина");
+
+        const after = applyTurn(state, turn({ quizSentence: quizSentenceOf(firstQuiz) }));
+
+        expect(after.used_quiz_sentences).toContain(quizSentenceOf(firstQuiz));
+
+        const next = fallbackQuiz(after, word, "gap-fill");
+
+        // Второе предложение банка отличается от первого: повтора в уроке нет.
+        if (next === null) throw new Error("нужна викторина");
+        expect(quizSentenceOf(next)).not.toBe(quizSentenceOf(firstQuiz));
+        expect(bank.length).toBeGreaterThan(1);
+    });
+
+    it("упоминание слова в тексте не вводит его: статус двигает только карточка", () => {
+        const state = stateAt(20);
+        const term = state.words[0]?.word ?? "";
+
+        // Слово упомянуто в реплике, но карточки не было: статус остаётся hidden.
+        const mentioned = applyTurn(state, turn({ message: `I mention ${term} right here.` }));
+
+        expect(mentioned.words[0]?.status).toBe("hidden");
+
+        // Карточка слова переводит его в introduced.
+        const shown = applyTurn(state, turn({ introducedWord: term }));
+
+        expect(shown.words[0]?.status).toBe("introduced");
+    });
+
+    it("старое состояние без новых полей читается с дефолтами", () => {
+        const legacy: Record<string, unknown> = { ...stateAt(20) };
+
+        delete legacy.opening;
+        delete legacy.used_quiz_sentences;
+
+        const parsed = readLessonState(legacy);
+
+        expect(parsed?.opening).toBeNull();
+        expect(parsed?.used_quiz_sentences).toEqual([]);
+    });
+
+    it("fallback не просит повторить фразу", () => {
+        const state = stateAt(20);
+        const word = state.words[0];
+
+        if (word === undefined) throw new Error("нужно слово");
+
+        const types = ["gap-fill", "choice", "word-order"] as const;
+        const text = JSON.stringify(
+            types.map((type) => fallbackQuiz(state, word, type))
+        ).toLowerCase();
+
+        for (const ban of ["repeat", "copy", "say it again", "повтори"])
+            expect(text).not.toContain(ban);
     });
 });
 

@@ -88,7 +88,7 @@ function perkLine(perk: LessonPerk, plan: LessonPlan): string {
 /** Длина предложений по уровню: A1-A2 коротко и с переводом, B1 связно, B2 и выше свободно. */
 function sentenceRule(level: string): string {
     if (level === "A1" || level === "A2")
-        return "Предложения ученика и твои примеры — 3-8 слов, а под каждым примером давай перевод на язык объяснений.";
+        return "Предложения ученика и твои примеры — 3-8 слов; под каждым примером и под заданием followUp давай перевод на язык объяснений.";
 
     if (level === "B1") return "Предложения — 8-12 слов, перевод под примерами не давай.";
 
@@ -112,7 +112,7 @@ function turnLines(turn: PromptTurn): string[] {
 
     if (turn.start)
         lines.push(
-            "Это первый ход урока: одной строкой поздоровайся в своём характере и назови цель урока, а отдельным полем followUp задай первый вопрос — конкретный выбор из двух вариантов, подходящий режиму занятия."
+            "Это первый ответ ученика: открывающий вопрос урока уже задан сервером — не повторяй его и не здоровайся второй раз. Одной строкой отреагируй на ответ и дай ровно одно следующее задание отдельным полем followUp."
         );
 
     if (turn.cyrillic)
@@ -134,6 +134,10 @@ function turnLines(turn: PromptTurn): string[] {
         "Никогда не повторяй в тексте задание, которое уже выдано карточкой, и не пиши заданий с пропусками в прозе (Complete: ... ___): пропуск живёт только в карточке quiz типа gap-fill."
     );
 
+    lines.push(
+        "Запрещено просить ученика повторить или скопировать фразу (repeat, say it again, copy the sentence) и просить его вести урок или выбирать тему: следующее задание — новое предложение с тем же правилом в другом контексте или викторина."
+    );
+
     return lines;
 }
 
@@ -148,7 +152,7 @@ function lessonStateBlock(lesson: LessonDirectives): string[] {
         `LESSON_STATE: stage=${lesson.stage} turn=${lesson.turnIndex}/${MAX_LESSON_TURNS} pacing=${lesson.pacing} turns_left=${lesson.turnsLeft} words_not_introduced=${lesson.wordsNotIntroduced}`,
         `Сцена урока: ${lesson.seedSetting}. ${allows}`,
         `Рамка предложения этого хода: ${lesson.frame}`,
-        `Длина хода: первая часть (разбор) — до ${lesson.limits.first} слов, вторая (followUp) — до ${lesson.limits.follow} слов и с явной командой ученику в 2-6 слов в конце. Один вопрос на сообщение.`,
+        `Длина хода: первая часть (разбор) — до ${lesson.limits.first} слов, вторая (followUp) — до ${lesson.limits.follow} слов. Вторая часть — ровно одна явная команда ученику в 2-6 слов в конце, без повторов и без второго вопроса.`,
     ];
 
     if (lesson.twist !== null) lines.push(`Твист урока: ${lesson.twist}.`);
@@ -162,7 +166,7 @@ function lessonStateBlock(lesson: LessonDirectives): string[] {
         lines.push(`Слабые паттерны возвращаются в проверку: ${lesson.weakPatterns.join("; ")}.`);
     if (lesson.quizRequired)
         lines.push(
-            `Ход обязан нести викторину типа ${lesson.quizType}: верный ответ входит в карточку, потому что проверяет сервер. Если карточки не будет, сервер соберёт её сам с этим типом.`
+            `Ход обязан нести викторину типа ${lesson.quizType}: верный ответ входит в карточку, потому что проверяет сервер. Викторина допустима только по слову, карточка которого уже показана; её предложение не равно примеру карточки и не повторяет ранее звучавшее. Если карточки не будет, сервер соберёт её сам с этим типом.`
         );
     else if (lesson.activityType === "sentence")
         lines.push(

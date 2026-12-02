@@ -7,7 +7,9 @@
 // считается обрывом потока, а не данными для рендера.
 
 import { ApiError, apiFetch, apiStream } from "@/api/client";
+import { delayMock } from "@/api/mockDelay";
 import { appendMessage, getSessionById } from "@/api/sessions";
+import { USE_MOCKS } from "@/lib/env";
 import type { EnhancedChatSession } from "@/types/session";
 
 /** Мок-ветка: реплика пользователя попадает в общее мок-хранилище сессий, ответ рисует мок-лента. */
@@ -176,6 +178,20 @@ export interface ChatLessonPlan {
     readonly stage: string;
     /** Тема следующего урока: сервер присылает её только в итоговом блоке; иначе null или поля нет. */
     readonly nextTopic?: string | null;
+}
+
+/**
+ * Граница урока в одном чате: время начала, закрытие и офер закрепления. Это серверные факты: лента ставит по
+ * ним разделитель урока, а панель закрепления — по оферу, а не по догадке о прогрессе (§16.8).
+ */
+export interface ChatLessonBoundary {
+    readonly id: string;
+    readonly startedAt: string;
+    readonly closed: boolean;
+    /** Офер закрепления: урок достиг цели, но ещё ждёт ответа ученика — продлить или закрыть. */
+    readonly wrapOffer: boolean;
+    readonly goal: string;
+    readonly rule: string;
 }
 
 // ARCHITECT: ответ на задание уходит отдельным вызовом (/chat/quiz-answer), а не вместе со следующим
@@ -630,6 +646,42 @@ function readHistoryMessage(value: unknown): ChatHistoryMessage | null {
     };
 }
 
+/** Строка урока из конверта истории: чужая форма строки отбрасывается, остальные границы остаются. */
+function readLessonBoundary(value: unknown): ChatLessonBoundary | null {
+    const record = asRecord(value);
+
+    if (record === null) return null;
+
+    const id = readString(record.id, 64);
+    const startedAt = readString(record.startedAt, 64);
+
+    if (id === null || startedAt === null) return null;
+
+    return {
+        id,
+        startedAt,
+        closed: record.closed === true,
+        // ARCHITECT: офер — факт сервера: чужая форма читается как «офера нет», и клиент не выводит его сам.
+        wrapOffer: record.wrapOffer === true,
+        goal: readOptionalString(record.goal, 300) ?? "",
+        rule: readOptionalString(record.rule, 300) ?? "",
+    };
+}
+
+/** Уроки сессии: отсутствие поля (старый сервер) — пустой список, битые строки пропускаются. */
+function readLessons(value: unknown): ChatLessonBoundary[] {
+    if (value === undefined || value === null || !Array.isArray(value)) return [];
+
+    const lessons: ChatLessonBoundary[] = [];
+
+    for (const item of value) {
+        const lesson = readLessonBoundary(item);
+        if (lesson !== null) lessons.push(lesson);
+    }
+
+    return lessons;
+}
+
 /** История сессии: сообщения, план текущего урока и срок паузы за грубость. */
 export interface ChatHistory {
     readonly messages: readonly ChatHistoryMessage[];
@@ -644,12 +696,29 @@ export interface ChatHistory {
     readonly wordsTotal: number | null;
     /** Остаток сообщений дня: null — лимита нет, счётчик не показывается. */
     readonly messagesLeft: number | null;
+    /** Строки уроков по возрастанию времени: у старого сервера поля нет — читается как пустой список. */
+    readonly lessons: readonly ChatLessonBoundary[];
 }
 
 // ARCHITECT: история читается cookie-сессией через apiFetch (CSRF GET-у не нужен, 401 обновляется транспортом).
 // Чужая и несуществующая сессия отвечают 404: для ленты это «диалог не найден», и хук показывает полосу ошибки.
 export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> {
-    const { messages, plan, cooldownUntil, wordsIntroduced, wordsTotal, messagesLeft } =
+    // ARCHITECT: мок-ветка сети не касается: у мок-ленты границ уроков нет — офер и разделители не рисуются.
+    if (USE_MOCKS) {
+        await delayMock();
+
+        return {
+            messages: [],
+            plan: null,
+            cooldownUntil: null,
+            wordsIntroduced: null,
+            wordsTotal: null,
+            messagesLeft: null,
+            lessons: [],
+        };
+    }
+
+    const { messages, plan, cooldownUntil, wordsIntroduced, wordsTotal, messagesLeft, lessons } =
         await apiFetch<{
             readonly messages: readonly unknown[];
             readonly plan?: unknown;
@@ -657,6 +726,7 @@ export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> 
             readonly wordsIntroduced?: unknown;
             readonly wordsTotal?: unknown;
             readonly messagesLeft?: unknown;
+            readonly lessons?: unknown;
         }>(`/chat/history?sessionId=${encodeURIComponent(sessionId)}`);
 
     if (!Array.isArray(messages)) throw new ApiError(500, STREAM_FAILED);
@@ -679,6 +749,92 @@ export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> 
         wordsIntroduced: readCount(wordsIntroduced),
         wordsTotal: readCount(wordsTotal),
         messagesLeft: readCount(messagesLeft),
+        // ARCHITECT: строки уроков — аддитивное поле конверта: старый сервер его не прислал, и границ нет.
+        lessons: readLessons(lessons),
+    };
+}
+
+/** Мок-план старта и продления: сеть не поднимается, значения — как у первого урока. */
+const MOCK_LESSON_PLAN: ChatLessonPlan = {
+    goal: "speak about your day in three connected sentences",
+    rule: "Present Simple for habits and routines",
+    step: 0,
+    total: 6,
+    wordsDone: 0,
+    wordsTotal: 5,
+    completed: false,
+    closed: false,
+    stage: "S2",
+};
+
+/** Ответ старта урока: конверт {sessionId, lessonId, plan} не покидает модуль, наружу уходит DTO. */
+export interface ChatLessonStarted {
+    readonly lessonId: string;
+    readonly plan: ChatLessonPlan;
+}
+
+/** Ответ продления: план и счётчики шапки — их обновляют ответом, а не пересчётом на клиенте. */
+export interface ChatLessonExtended {
+    readonly plan: ChatLessonPlan;
+    readonly wordsIntroduced: number;
+    readonly wordsTotal: number;
+    readonly messagesLeft: number | null;
+}
+
+/**
+ * Новый урок в том же чате: можно ли его начать, решает сервер (закрытый урок или принятый офер), он же пишет
+ * приветствие и первое задание. Клиент присылает только id своей сессии (§16.2).
+ */
+export async function startLesson(sessionId: string): Promise<ChatLessonStarted> {
+    // ARCHITECT: мок-ветка не ходит в сеть: новый id и локальный план — поведение мока до сервера.
+    if (USE_MOCKS) {
+        await delayMock();
+
+        return { lessonId: crypto.randomUUID(), plan: MOCK_LESSON_PLAN };
+    }
+
+    const record = asRecord(
+        await apiFetch<unknown>("/chat/lesson", { method: "POST", body: { sessionId } })
+    );
+    const lessonId = record === null ? null : readString(record.lessonId, 64);
+    const plan = record === null ? null : readPlan(record.plan);
+
+    if (lessonId === null || plan === null) throw streamFailure();
+
+    return { lessonId, plan };
+}
+
+/**
+ * Продление по оферу закрепления: офер снимает сервер, а план и счётчики возвращает ответом. Отказ 409 значит,
+ * что офера уже нет: хук лечит это перечитыванием истории, а не повтором (§16.8).
+ */
+export async function extendLesson(sessionId: string): Promise<ChatLessonExtended> {
+    // ARCHITECT: мок-ветка отдаёт текущий мок-план и счётчики: сеть не поднимается, офер снимается локально.
+    if (USE_MOCKS) {
+        await delayMock();
+
+        return {
+            plan: MOCK_LESSON_PLAN,
+            wordsIntroduced: 0,
+            wordsTotal: MOCK_LESSON_PLAN.wordsTotal,
+            messagesLeft: null,
+        };
+    }
+
+    const record = asRecord(
+        await apiFetch<unknown>("/chat/lesson/extend", { method: "POST", body: { sessionId } })
+    );
+    const plan = record === null ? null : readPlan(record.plan);
+    const wordsIntroduced = record === null ? null : readCount(record.wordsIntroduced);
+    const wordsTotal = record === null ? null : readCount(record.wordsTotal);
+
+    if (plan === null || wordsIntroduced === null || wordsTotal === null) throw streamFailure();
+
+    return {
+        plan,
+        wordsIntroduced,
+        wordsTotal,
+        messagesLeft: record === null ? null : readCount(record.messagesLeft),
     };
 }
 

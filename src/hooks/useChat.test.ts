@@ -146,8 +146,8 @@ function mockOf(chat: ChatResult): Extract<ChatResult, { kind: "mock" }> {
 
 beforeEach(() => {
     fetchSessionByIdMock.mockResolvedValue(null);
-    // ARCHITECT: история приходит конвертом: сообщения и план урока.
-    fetchChatHistoryMock.mockResolvedValue({ messages: [], plan: null });
+    // ARCHITECT: история приходит конвертом: сообщения, план урока и границы уроков.
+    fetchChatHistoryMock.mockResolvedValue({ messages: [], plan: null, lessons: [] });
 });
 
 afterEach(() => {
@@ -370,6 +370,7 @@ describe("useChat", () => {
                 },
             ],
             plan: null,
+            lessons: [],
         });
         const { useChat } = await loadHook();
         const { result } = renderHook(() => useChat(SESSION_ID), { wrapper: Wrapper });
@@ -565,6 +566,7 @@ describe("useChat", () => {
                 },
             ],
             plan: PLAN,
+            lessons: [],
         });
         const { useChat } = await loadHook();
         const { result } = renderHook(() => useChat(SESSION_ID), { wrapper: Wrapper });
@@ -607,6 +609,7 @@ describe("useChat", () => {
                 },
             ],
             plan: null,
+            lessons: [],
         });
 
         act(() => {

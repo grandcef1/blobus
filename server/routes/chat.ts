@@ -1072,8 +1072,8 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         // берётся и состояние: клиент показывает терминальную панель по closed, а не выводит его сам.
         const document = readLessonDocument(lessons.data?.[0]?.plan);
         const plan = document?.plan ?? null;
-        // ARCHITECT: строки уроков сессии уходят аддитивным полем: по closed клиент решает, есть ли офер
-        // закрепления, а цель и правило показывает в списке уроков. Порядок — по возрастанию времени начала.
+        // ARCHITECT: строки уроков сессии уходят аддитивным полем: по closed и wrapOffer клиент решает, висит
+        // ли офер закрепления, а цель и правило показывает в списке уроков. Порядок — по возрастанию времени.
         const lessonRows = (lessons.data ?? [])
             .map((row) => {
                 const lesson = readLessonDocument(row.plan);
@@ -1082,6 +1082,8 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                     id: row.id,
                     startedAt: row.started_at,
                     closed: lesson?.state?.closed === true,
+                    // ARCHITECT: офер — факт состояния урока: без состояния он не висит, поэтому false.
+                    wrapOffer: lesson?.state?.wrap_offer === true,
                     goal: lesson?.plan.goal ?? "",
                     rule: lesson?.plan.rule ?? "",
                 };

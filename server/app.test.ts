@@ -714,4 +714,38 @@ describe("жизненный цикл урока внутри одного ча�
             await stopApp(app.server);
         }
     });
+
+    it("история отдаёт офер закрепления и сохраняет порядок уроков по возрастанию", async () => {
+        const app = await startApiApp();
+
+        try {
+            const me = seedUser();
+            const sessionId = seedSession(me.id);
+            const first = String(seedLesson(sessionId, { stage: "S3" }).id);
+            const second = String(
+                seedLesson(sessionId, { stage: "S6", closed: false, wrap_offer: true }).id
+            );
+
+            const response = await fetch(`${app.baseUrl}/api/chat/history?sessionId=${sessionId}`, {
+                headers: { cookie: `${COOKIE_NAMES.accessToken}=${me.token}` },
+            });
+            const body = (await response.json()) as {
+                readonly lessons: readonly {
+                    readonly id: string;
+                    readonly startedAt: string;
+                    readonly wrapOffer: boolean;
+                }[];
+            };
+            const times = body.lessons.map((lesson) => lesson.startedAt);
+
+            expect(response.status).toBe(200);
+            expect(body.lessons.map((lesson) => lesson.id)).toEqual([first, second]);
+            // ARCHITECT: офер — состояние урока: у открытого урока без офера false, у WRAP-урока true.
+            expect(body.lessons[0]?.wrapOffer).toBe(false);
+            expect(body.lessons[1]?.wrapOffer).toBe(true);
+            expect([...times].sort()).toEqual(times);
+        } finally {
+            await stopApp(app.server);
+        }
+    });
 });

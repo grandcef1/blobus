@@ -8,10 +8,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError } from "@/api/client";
-import { fetchChatHistory, sendMessage, sendQuizAnswer, streamChatReply } from "@/api/chat";
+import {
+    extendLesson as requestLessonExtend,
+    fetchChatHistory,
+    sendMessage,
+    sendQuizAnswer,
+    startLesson as requestLessonStart,
+    streamChatReply,
+} from "@/api/chat";
 import type {
     ChatCards,
     ChatHistory,
+    ChatLessonBoundary,
     ChatLessonPlan,
     ChatQuizState,
     ChatWordView,
@@ -63,6 +71,16 @@ interface ChatCommon {
     readonly retry: () => void;
     /** Остановка генерации: прерванный ответ не сохраняется, тот же текст остаётся доступен для повтора. */
     readonly stop: () => void;
+    /** Уроки сессии по возрастанию времени: по ним лента ставит разделители, а офер — панель закрепления. */
+    readonly lessons: readonly ChatLessonBoundary[];
+    /** Офер закрепления висит: последний урок достиг цели и ждёт ответа ученика. */
+    readonly wrapOffer: boolean;
+    /** Последний урок закрыт: сервер новых ходов не принимает, композер не показывается. */
+    readonly isLessonClosed: boolean;
+    /** Новый урок в том же чате: доступен после закрытия урока или принятого офера. */
+    readonly startLesson: () => void;
+    /** Продление по оферу: урок получает новые ходы, офер снимается. */
+    readonly extendLesson: () => void;
 }
 
 export interface MockChatResult extends ChatCommon {
@@ -172,6 +190,12 @@ function useMockChat(sessionId: string): MockChatResult {
         answerQuiz: NOOP,
         retry: NOOP,
         stop: NOOP,
+        // ARCHITECT: у мок-ленты нет ни границ уроков, ни офера: оба действия — NOOP, серверных фактов нет.
+        lessons: [],
+        wrapOffer: false,
+        isLessonClosed: false,
+        startLesson: NOOP,
+        extendLesson: NOOP,
         applySession: setPatch,
     };
 }
@@ -181,6 +205,10 @@ interface LiveChatState {
     readonly messages: readonly ChatFeedMessage[];
     /** План урока приходит из истории и из каждого ответа: карточка цели живёт вне сообщений. */
     readonly plan: ChatLessonPlan | null;
+    /** Уроки сессии по возрастанию времени: границы ленты и офер закрепления — серверные факты. */
+    readonly lessons: readonly ChatLessonBoundary[];
+    /** Офер закрепления: ставится ответом (итоговые слова) и снимается продлением или стартом урока. */
+    readonly wrapOffer: boolean;
     readonly isStreaming: boolean;
     /** Вторая часть хода в пути: индикатор набора встаёт в группу репетитора, но без аватара и имени. */
     readonly awaitingFollowUp: boolean;
@@ -199,6 +227,8 @@ function withSession(previous: LiveChatState, sessionId: string): LiveChatState 
               sessionId,
               messages: [],
               plan: null,
+              lessons: [],
+              wrapOffer: false,
               isStreaming: false,
               awaitingFollowUp: false,
               error: null,
@@ -212,6 +242,8 @@ function idleState(sessionId: string): LiveChatState {
         sessionId,
         messages: [],
         plan: null,
+        lessons: [],
+        wrapOffer: false,
         isStreaming: false,
         awaitingFollowUp: false,
         error: null,
@@ -244,6 +276,9 @@ function useRealChat(sessionId: string): RealChatResult {
                 wordsTotal: history.wordsTotal,
                 messagesLeft: history.messagesLeft,
             });
+            // ARCHITECT: офер берётся у последнего урока: история идёт по возрастанию времени, а офер висит
+            // только у текущего — клиент его не вычисляет сам (§16.8).
+            const latestLesson = history.lessons[history.lessons.length - 1];
             setState((previous) => ({
                 ...withSession(previous, sessionId),
                 messages: history.messages.map((message) => ({
@@ -261,6 +296,8 @@ function useRealChat(sessionId: string): RealChatResult {
                     live: false,
                 })),
                 plan: history.plan,
+                lessons: history.lessons,
+                wrapOffer: latestLesson?.wrapOffer === true,
                 historyLoaded: true,
                 // ARCHITECT: удачная загрузка снимает прошлую ошибку: кнопка повтора возвращает ленту, а не баннер.
                 error: null,
@@ -400,6 +437,9 @@ function useRealChat(sessionId: string): RealChatResult {
                             : message
                     ),
                     plan: reply.plan ?? previous.plan,
+                    // ARCHITECT: офер висит, когда ход принёс итоговый блок слов, а урок ещё открыт: сервер
+                    // отдаёт слова только на WRAP, поэтому условие повторяет его состояние (§16.8).
+                    wrapOffer: reply.words.length > 0 && reply.plan?.closed === false,
                     messagesRemaining: reply.usage.messagesRemaining,
                     error: null,
                 }));
@@ -577,6 +617,83 @@ function useRealChat(sessionId: string): RealChatResult {
         [run]
     );
 
+    // ARCHITECT: сбой действия урока: 401 — общий redirect, 409 — состояние урока уже другое (правду даёт
+    // история, тост не нужен), прочее — существующий тост отправки (§16.8).
+    const lessonFailure = useCallback(
+        async (failure: unknown): Promise<void> => {
+            if (failure instanceof ApiError && failure.statusCode === 401) {
+                setExpired(failure);
+                return;
+            }
+
+            // ARCHITECT: NO_OFFER, LESSON_CLOSED и LESSON_OPEN — не сбои сети, а разошедшееся состояние урока:
+            // перечитывание истории лечит его без тоста.
+            if (failure instanceof ApiError && failure.statusCode === 409) {
+                await reloadHistory();
+                return;
+            }
+
+            toast.error(t("feed.error"));
+        },
+        [reloadHistory, t]
+    );
+
+    // ARCHITECT: продление по оферу: ответ обновляет план и счётчики шапки, затем история перечитывается —
+    // офер уже снят, а новые ходы урока видны из его состояния.
+    const extendCurrentLesson = useCallback(async (): Promise<void> => {
+        const controller = new AbortController();
+        abortRef.current = controller;
+
+        try {
+            const extended = await requestLessonExtend(sessionId);
+
+            setState((previous) => ({ ...previous, plan: extended.plan, wrapOffer: false }));
+            setHeader((previous) => ({
+                ...previous,
+                wordsIntroduced: extended.wordsIntroduced,
+                wordsTotal: extended.wordsTotal,
+                messagesLeft: extended.messagesLeft,
+            }));
+            await reloadHistory();
+        } catch (failure) {
+            if (!controller.signal.aborted) await lessonFailure(failure);
+        } finally {
+            abortRef.current = null;
+        }
+    }, [lessonFailure, reloadHistory, sessionId]);
+
+    // ARCHITECT: новый урок: план берётся из ответа, офер снимается, история перечитывается — приветствие и
+    // первое задание нового урока встают в ленту без перезагрузки страницы.
+    const startNextLesson = useCallback(async (): Promise<void> => {
+        const controller = new AbortController();
+        abortRef.current = controller;
+
+        try {
+            const started = await requestLessonStart(sessionId);
+
+            setState((previous) => ({ ...previous, plan: started.plan, wrapOffer: false }));
+            await reloadHistory();
+        } catch (failure) {
+            if (!controller.signal.aborted) await lessonFailure(failure);
+        } finally {
+            abortRef.current = null;
+        }
+    }, [lessonFailure, reloadHistory, sessionId]);
+
+    // ARCHITECT: оба действия игнорируются при активном потоке: второй урок или повторное продление поверх
+    // идущего запроса создали бы дубль — сервер отказывает, а клиент лечит это историей.
+    const startLesson = useCallback(() => {
+        if (USE_MOCKS || abortRef.current !== null) return;
+
+        void startNextLesson();
+    }, [startNextLesson]);
+
+    const extendLesson = useCallback(() => {
+        if (USE_MOCKS || abortRef.current !== null) return;
+
+        void extendCurrentLesson();
+    }, [extendCurrentLesson]);
+
     // ARCHITECT: повтор возвращает диалог к жизни: есть неотправленное сообщение — отправляем его вместе с
     // выбором викторины, иначе перезагружаем историю: сбой загрузки ленты лечится тем же кнопочным повтором.
     const retry = useCallback(() => {
@@ -620,8 +737,14 @@ function useRealChat(sessionId: string): RealChatResult {
         error: live.error,
         messagesRemaining: live.messagesRemaining,
         plan: live.plan,
+        lessons: live.lessons,
+        wrapOffer: live.wrapOffer,
+        // ARCHITECT: закрытие урока — серверный признак плана: клиент не выводит его из последнего сообщения.
+        isLessonClosed: live.plan?.closed === true,
         messages: live.messages,
         send,
+        startLesson,
+        extendLesson,
         answerQuiz,
         retry,
         stop,

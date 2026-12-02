@@ -66,11 +66,14 @@ async function readReply(
 
 beforeEach(() => {
     vi.resetModules();
+    // ARCHITECT: транспортные тесты проверяют real-ветку: у мок-адаптеров истории и уроков свой путь без сети.
+    vi.stubEnv("VITE_USE_MOCKS", "false");
 });
 
 afterEach(() => {
     apiStreamMock.mockReset();
     apiFetchMock.mockReset();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
 });
 
@@ -452,5 +455,57 @@ describe("streamChatReply", () => {
 
         expect(legacy.reply.followUp).toBeNull();
         expect(legacy.reply.plan).toBeNull();
+    });
+});
+
+/** План урока из конверта старта и продления: ровно те поля, что сервер отдаёт карточке цели. */
+const LESSON_PLAN = {
+    goal: "speak about your day in three connected sentences",
+    rule: "Present Simple for habits and routines",
+    step: 0,
+    total: 6,
+    wordsDone: 0,
+    wordsTotal: 5,
+    completed: false,
+};
+
+describe("транспорт уроков", () => {
+    it("2.11 startLesson распаковывает конверт и отдаёт только DTO", async () => {
+        apiFetchMock.mockResolvedValue({
+            sessionId: SESSION_ID,
+            lessonId: MESSAGE_ID,
+            plan: LESSON_PLAN,
+        });
+
+        const { startLesson } = await import("@/api/chat");
+        const started = await startLesson(SESSION_ID);
+
+        expect(apiFetchMock).toHaveBeenCalledWith("/chat/lesson", {
+            method: "POST",
+            body: { sessionId: SESSION_ID },
+        });
+        expect(started.lessonId).toBe(MESSAGE_ID);
+        expect(started.plan.rule).toBe(LESSON_PLAN.rule);
+    });
+
+    it("2.12 extendLesson берёт план и счётчики из ответа", async () => {
+        apiFetchMock.mockResolvedValue({
+            plan: LESSON_PLAN,
+            wordsIntroduced: 2,
+            wordsTotal: 5,
+            messagesLeft: 4,
+        });
+
+        const { extendLesson } = await import("@/api/chat");
+        const extended = await extendLesson(SESSION_ID);
+
+        expect(apiFetchMock).toHaveBeenCalledWith("/chat/lesson/extend", {
+            method: "POST",
+            body: { sessionId: SESSION_ID },
+        });
+        expect(extended.plan.goal).toBe(LESSON_PLAN.goal);
+        expect(extended).toEqual(
+            expect.objectContaining({ wordsIntroduced: 2, wordsTotal: 5, messagesLeft: 4 })
+        );
     });
 });

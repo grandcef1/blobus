@@ -1,4 +1,4 @@
-export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+﻿export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type Database = {
     graphql_public: {
@@ -28,6 +28,36 @@ export type Database = {
     };
     public: {
         Tables: {
+            chat_moderation: {
+                Row: {
+                    cooldown_until: string | null;
+                    insult_streak: number;
+                    updated_at: string;
+                    user_id: string;
+                };
+                ComputedFields: never;
+                Insert: {
+                    cooldown_until?: string | null;
+                    insult_streak?: number;
+                    updated_at?: string;
+                    user_id: string;
+                };
+                Update: {
+                    cooldown_until?: string | null;
+                    insult_streak?: number;
+                    updated_at?: string;
+                    user_id?: string;
+                };
+                Relationships: [
+                    {
+                        foreignKeyName: "chat_moderation_user_id_fkey";
+                        columns: ["user_id"];
+                        isOneToOne: true;
+                        referencedRelation: "profiles";
+                        referencedColumns: ["id"];
+                    },
+                ];
+            };
             entitlements: {
                 Row: {
                     created_at: string;

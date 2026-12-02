@@ -10,6 +10,7 @@ export type ErrorCode =
     | "RATE_LIMITED"
     | "FORBIDDEN"
     | "LESSON_CLOSED"
+    | "CHAT_COOLDOWN"
     | "INTERNAL";
 
 export interface ErrorEnvelope {
@@ -34,6 +35,9 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
     // ARCHITECT: урок закрыт: ход не принимается, потому что итог уже записан. Отдельный код нужен клиенту,
     // чтобы показать терминальное состояние, а не общую ошибку.
     LESSON_CLOSED: "Lesson is closed",
+    // ARCHITECT: пауза за грубость: отдельный код нужен клиенту, чтобы показать отсчёт, а не общую ошибку
+    // лимита. Текст безопасный и без деталей сессии (§16.11).
+    CHAT_COOLDOWN: "Chat is paused",
     INTERNAL: "Internal server error",
 };
 

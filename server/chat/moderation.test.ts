@@ -1,0 +1,116 @@
+// ARCHITECT: модерация — поведение сервера, поэтому её ядро чистое и проверяется без БД: классификация ru/en/es,
+// нормализация, ложные срабатывания, пороги 1/2/3 и обнуление счётчика.
+
+import { describe, expect, it } from "vitest";
+
+import {
+    COOLDOWN_SECONDS,
+    INSULT_LIMIT,
+    classify,
+    classifyText,
+    insultWarning,
+    moderationTexts,
+    nextInsultStreak,
+    normalizeModerationText,
+} from "./moderation.ts";
+
+describe("normalizeModerationText", () => {
+    it("снимает регистр, ё, диакритику и знаки, схлопывая пробелы", () => {
+        expect(normalizeModerationText("  Ты ДУРАК!!!  ")).toBe("ты дурак");
+        expect(normalizeModerationText("¡Estúpido!")).toBe("estupido");
+        expect(normalizeModerationText("Ёжик, ты — идиот?")).toBe("ежик ты идиот");
+    });
+});
+
+describe("classifyText", () => {
+    it("ловит оскорбления и брань на трёх языках", () => {
+        expect(classifyText("ты идиот", "ru").insult).toBe(true);
+        expect(classifyText("Идиотка какая-то", "ru").insult).toBe(true);
+        expect(classifyText("you are an idiot", "en").insult).toBe(true);
+        expect(classifyText("Shut up, jerk", "en").insult).toBe(true);
+        expect(classifyText("eres un estupido", "es").insult).toBe(true);
+    });
+
+    it("не считает оскорблением сексуальную лексику и обычную грубость", () => {
+        const sex = classifyText("sex is a normal topic", "en");
+        const rude = classifyText("это скучно и неинтересно, не хочу", "ru");
+
+        expect(sex.insult).toBe(false);
+        expect(sex.forbidden).toBe(false);
+        expect(rude.insult).toBe(false);
+        expect(rude.forbidden).toBe(false);
+    });
+
+    it("запрещённая тема — политика и незаконное, на трёх языках", () => {
+        expect(classifyText("давай обсудим выборы и президента", "ru").forbidden).toBe(true);
+        expect(classifyText("let us talk about politics", "en").forbidden).toBe(true);
+        expect(classifyText("como comprar drogas", "es").forbidden).toBe(true);
+        // ARCHITECT: бытовая тема урока запрещённой не становится — иначе урок встал бы на ровном месте.
+        expect(classifyText("I pay the rent every month", "en").forbidden).toBe(false);
+        expect(classifyText("я купил продукты и сделал уборку", "ru").forbidden).toBe(false);
+    });
+
+    it("слышит просьбу сменить задание", () => {
+        expect(classifyText("дай другое задание", "ru").changeTask).toBe(true);
+        expect(classifyText("can we do another task?", "en").changeTask).toBe(true);
+        expect(classifyText("cambia la tarea, por favor", "es").changeTask).toBe(true);
+        expect(classifyText("I finished my homework", "en").changeTask).toBe(false);
+    });
+
+    it("детерминирован: один и тот же текст даёт один и тот же вердикт", () => {
+        const first = classifyText("ты идиот, обсудим войну", "ru");
+        const second = classifyText("ты идиот, обсудим войну", "ru");
+
+        expect(second).toEqual(first);
+    });
+});
+
+describe("classify с модельным сигналом", () => {
+    it("модель добавляет срабатывание, но не отменяет серверное", () => {
+        expect(
+            classify("ok", "en", { tone: "insult", topic: "neutral", changeTask: false })
+        ).toMatchObject({ insult: true, forbidden: false });
+        expect(
+            classify("politics now", "en", { tone: "neutral", topic: "neutral", changeTask: false })
+        ).toMatchObject({ insult: false, forbidden: true });
+        // ARCHITECT: лексикон сервера приоритетнее: «отговорить» сервер от детекта модель не может.
+        expect(
+            classify("ты идиот", "ru", { tone: "neutral", topic: "neutral", changeTask: false })
+        ).toMatchObject({ insult: true });
+        expect(classify("another task please", "en", null).changeTask).toBe(true);
+    });
+});
+
+describe("пороги и тексты", () => {
+    it("счётчик растёт на оскорблении и обнуляется на чистом сообщении", () => {
+        const insult = { insult: true, forbidden: false, changeTask: false };
+        const clean = { insult: false, forbidden: false, changeTask: false };
+
+        expect(nextInsultStreak(0, insult)).toBe(1);
+        expect(nextInsultStreak(1, insult)).toBe(2);
+        expect(nextInsultStreak(2, insult)).toBe(INSULT_LIMIT);
+        expect(nextInsultStreak(2, clean)).toBe(0);
+        expect(COOLDOWN_SECONDS).toBe(120);
+    });
+
+    it("предупреждения разные: первое короткое, второе про паузу", () => {
+        const texts = moderationTexts("ru");
+
+        expect(insultWarning(texts, 1)).toBe(texts.warning);
+        expect(insultWarning(texts, 2)).toBe(texts.warningLast);
+        expect(texts.cooldown).not.toBe(texts.warning);
+        expect(texts.redirect).not.toBe(texts.cooldown);
+    });
+
+    it("тексты локализованы и не пустые", () => {
+        for (const locale of ["ru", "en", "es"] as const) {
+            const texts = moderationTexts(locale);
+
+            expect(texts.warning.length).toBeGreaterThan(0);
+            expect(texts.cooldown.length).toBeGreaterThan(0);
+            expect(texts.redirect.length).toBeGreaterThan(0);
+        }
+
+        expect(moderationTexts("en").redirect).not.toBe(moderationTexts("ru").redirect);
+    });
+});

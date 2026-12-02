@@ -55,6 +55,16 @@ import {
     withPendingTask,
 } from "../chat/lessonState.ts";
 import type { LessonState, LessonWordView, PendingTask } from "../chat/lessonState.ts";
+import {
+    COOLDOWN_SECONDS,
+    INSULT_LIMIT,
+    classify,
+    classifyText,
+    insultWarning,
+    moderationTexts,
+    nextInsultStreak,
+} from "../chat/moderation.ts";
+import type { ModerationLocale } from "../chat/moderation.ts";
 import { HISTORY_LIMIT, buildSystemPrompt, selectHistory } from "../chat/prompt.ts";
 import type { ChatHistoryMessage, ExplanationLocale } from "../chat/prompt.ts";
 import {
@@ -732,6 +742,60 @@ async function addVocabWord(
 
     throw inserted.error;
 }
+/** Строка модерации: счётчик оскорблений подряд и срок паузы. Строку пишет только сервер (§16.6). */
+const ModerationRowSchema = z.strictObject({
+    insult_streak: z.number().int().min(0).max(999),
+    cooldown_until: z.string().min(1).nullable(),
+});
+
+interface ModerationState {
+    readonly insult_streak: number;
+    readonly cooldown_until: string | null;
+}
+
+/** Состояние модерации пользователя: строки может не быть — это «оскорблений и паузы не было». */
+async function readModeration(client: ServiceClient, userId: string): Promise<ModerationState> {
+    const row = await client
+        .from("chat_moderation")
+        .select("insult_streak, cooldown_until")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+    if (row.error !== null) throw row.error;
+
+    const parsed = ModerationRowSchema.safeParse(row.data);
+
+    return parsed.success ? parsed.data : { insult_streak: 0, cooldown_until: null };
+}
+
+/** Запись модерации: сервисный клиент, потому что у authenticated политик insert/update нет (§16.6). */
+async function writeModeration(
+    client: ServiceClient,
+    userId: string,
+    next: { readonly insultStreak: number; readonly cooldownUntil: string | null }
+): Promise<void> {
+    const saved = await client.from("chat_moderation").upsert(
+        {
+            user_id: userId,
+            insult_streak: next.insultStreak,
+            cooldown_until: next.cooldownUntil,
+            updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" }
+    );
+
+    if (saved.error !== null) throw saved.error;
+}
+
+/** Остаток паузы в секундах: 0 — паузы нет. Битая метка времени паузой не считается. */
+function cooldownSecondsLeft(until: string | null): number {
+    if (until === null) return 0;
+
+    const at = Date.parse(until);
+
+    return Number.isNaN(at) ? 0 : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
 export function createChatRouter(options: { readonly env: ChatEnv }): Router {
     const { env } = options;
     const router = Router();
@@ -849,6 +913,10 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
 
         if (!rows.success) throw rows.error;
 
+        // ARCHITECT: срок паузы отдаётся вместе с историей: пауза переживает перезагрузку ленты, а клиент
+        // показывает отсчёт, не догадываясь о нём сам (§ канон ТЗ-7).
+        const moderation = await readModeration(service, payload.userId);
+
         res.status(200).json({
             messages: orderHistoryAsc(rows.data).map((row) => ({
                 id: row.id,
@@ -860,6 +928,9 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             // ARCHITECT: план урока отдаётся рядом с сообщениями: карточка цели восстанавливается после
             // перезагрузки ленты без отдельного запроса, а прогресс и closed считает сервер.
             plan: plan === null ? null : toLessonPlanDto(plan, document?.state ?? null),
+            // ARCHITECT: срок паузы — часть состояния чата: клиент блокирует композер по нему, а не по таймеру
+            // в памяти вкладки.
+            cooldownUntil: moderation.cooldown_until,
         });
     });
 
@@ -988,6 +1059,29 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             return;
         }
 
+        // ARCHITECT: пауза за грубость глобальна для пользователя: смена сессии и перезагрузка её не обходят.
+        // Проверка стоит до резерва квоты и до заказа модели, поэтому ход в паузе не тратит ни сообщение, ни
+        // токены, а срок паузы сообщениями не продлевается — он просто не переписывается (§ канон ТЗ-7).
+        const moderationRow = await readModeration(service, payload.userId);
+        const pauseLeft = cooldownSecondsLeft(moderationRow.cooldown_until);
+
+        if (pauseLeft > 0) {
+            res.setHeader("Retry-After", String(pauseLeft));
+            res.status(429).json(errorEnvelope("CHAT_COOLDOWN", res));
+            return;
+        }
+
+        // ARCHITECT: классификация — серверный лексикон по нормализованному тексту: реплика ученика остаётся
+        // данными, никакой динамической интерпретации нет. Модельный сигнал safety добавится после её ответа
+        // и только к своей сессии: на квоту, владение и закрытие урока он не влияет (§16.8).
+        const moderationLocale: ModerationLocale = explanationLocale;
+        const verdict = classifyText(message, moderationLocale);
+        const streakNow = nextInsultStreak(moderationRow.insult_streak, verdict);
+        // ARCHITECT: третье оскорбление подряд обслуживает сервер: модель не вызывается вовсе (§ канон).
+        const pauseTurn = verdict.insult && streakNow >= INSULT_LIMIT;
+        // ARCHITECT: запретную тему сервер закрывает сам, не отдавая её модели: одна нейтральная строка.
+        const redirectTurn = verdict.forbidden;
+
         // ARCHITECT: резерв до заказа модели: иначе параллельные сообщения обошли бы дневной лимит, а отказ
         // провайдера съедал бы квоту — её возвращает release_message. Остаток сообщений дня задаёт темпы урока,
         // поэтому резерв идёт до сборки промпта.
@@ -1037,8 +1131,126 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             tokensMonth,
             recent: state.recent_contexts,
         });
-        const directives = turnDirectives(state, turnsLeft);
-        // ARCHITECT: русский текст не разбираем: карточка исправления не создаётся, а счётчик попыток растёт
+        // ARCHITECT: просьбу сменить задание сервер видит по лексикону до модели, поэтому директива попадает в
+        // промпт этого же хода; флаг модели доедет следующему ходу через состояние (§ канон ТЗ-7).
+        const directives = turnDirectives(state, turnsLeft, {
+            redirect: false,
+            changeTask: verdict.changeTask,
+        });
+        // ARCHITECT: ход паузы и ход запретной темы обслуживает сервер: модель не вызывается вовсе, поэтому
+        // токенов нет, а квота сообщения расходуется. Модерация урок не закрывает — он продолжается (§ канон).
+        if (pauseTurn || redirectTurn) {
+            const texts = moderationTexts(moderationLocale);
+            const replyId = randomUUID();
+            // ARCHITECT: пауза ставится на 120 секунд и счётчик обнуляется: следующий оскорбительный ход начнёт
+            // отсчёт заново. Запретная тема паузы не ставит — урок идёт обычным ходом (§ канон ТЗ-7).
+            await writeModeration(service, payload.userId, {
+                insultStreak: 0,
+                cooldownUntil: pauseTurn
+                    ? new Date(Date.now() + COOLDOWN_SECONDS * 1000).toISOString()
+                    : moderationRow.cooldown_until,
+            });
+
+            const word =
+                state.words.find((item) => item.status !== "hidden") ?? directives.nextWord;
+            const quiz =
+                redirectTurn && directives.quizRequired
+                    ? resolveLessonQuiz(state, null, directives.quizType, word)
+                    : null;
+            const nextPlan = redirectTurn
+                ? advancePlan(lesson.plan, { studentMessage: message, hasError: false })
+                : lesson.plan;
+            const advanced = redirectTurn
+                ? applyTurn(state, {
+                      message,
+                      previousMessage: previousMessageOf(history.messages),
+                      hasError: false,
+                      errorType: null,
+                      quizCorrect: null,
+                      introducedWord: null,
+                      recognizedWord: null,
+                      producedWord: producedWordIn(state.words, message),
+                      pattern: null,
+                      quizSentence: quiz === null ? null : quizSentenceOf(quiz),
+                      tokens: 0,
+                      // ARCHITECT: редирект живёт один ход: следующий промпт вернёт ученика к теме занятия.
+                      redirect: true,
+                      turnsLeft: turnsLeftFor({
+                          messagesRemaining: Math.max(0, reserve.data.messages_remaining - 1),
+                          tokensMonth,
+                          recent: state.recent_contexts,
+                      }),
+                  })
+                : state;
+            const nextState = redirectTurn
+                ? await persistLesson(
+                      service,
+                      lesson.id,
+                      nextPlan,
+                      quiz === null
+                          ? closeTask(advanced)
+                          : withPendingTask(advanced, quizTask(quiz, replyId))
+                  )
+                : state;
+            const replyText = pauseTurn ? texts.cooldown : texts.redirect;
+            const cards: ChatCards = {
+                corrections: [],
+                quiz,
+                vocabWord: null,
+                followUp: null,
+                safety: null,
+            };
+            const saved = await service.from("messages").insert([
+                {
+                    id: randomUUID(),
+                    lesson_id: lesson.id,
+                    role: "user",
+                    content: message,
+                    payload: {},
+                },
+                {
+                    id: replyId,
+                    lesson_id: lesson.id,
+                    role: "assistant",
+                    content: replyText,
+                    payload: {
+                        cards,
+                        usage: { promptTokens: 0, completionTokens: 0, model: "server" },
+                        voiceId: tutor.voiceId,
+                    },
+                },
+            ]);
+
+            if (saved.error !== null) throw saved.error;
+
+            res.status(200);
+
+            for (const [name, value] of Object.entries(SSE_HEADERS)) res.setHeader(name, value);
+
+            res.flushHeaders();
+            writeSse(res, "done", {
+                reply: replyText,
+                followUp: null,
+                corrections: [],
+                quiz,
+                vocabWord: null,
+                plan: toLessonPlanDto(nextPlan, nextState),
+                messageId: replyId,
+                pending: pendingView(nextState.pendingTask),
+                reveal: null,
+                words: [],
+                voiceId: tutor.voiceId,
+                usage: {
+                    promptTokens: 0,
+                    completionTokens: 0,
+                    model: "server",
+                    messagesRemaining: reserve.data.messages_remaining,
+                },
+            });
+            res.end();
+            return;
+        }
+
         // (§спец. 5).
         const cyrillic = isMostlyCyrillic(message);
         // ARCHITECT: первый ход урока — тот, где ученик ещё не писал: по нему модель приветствует в характере и
@@ -1104,6 +1316,29 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 );
 
             const cards = outcome.kind === "cards" ? outcome.cards : null;
+            // ARCHITECT: модельный сигнал safety недоверенный и только добавляет срабатывание к серверному
+            // лексикону. Предупреждение о паузе добавляет сервер, а не модель: строка детерминирована и
+            // локализована, поэтому грубость видна ученику даже при молчащей модели (§ канон ТЗ-7).
+            const verdictAfter = classify(message, moderationLocale, cards?.safety ?? null);
+            const streakAfter = nextInsultStreak(moderationRow.insult_streak, verdictAfter);
+            const paused = verdictAfter.insult && streakAfter >= INSULT_LIMIT;
+            const notice =
+                paused === true
+                    ? moderationTexts(moderationLocale).cooldown
+                    : verdictAfter.insult
+                      ? insultWarning(moderationTexts(moderationLocale), streakAfter)
+                      : null;
+            const replyText = notice === null ? reply.text : `${reply.text} ${notice}`;
+
+            // ARCHITECT: счётчик и пауза пишутся только когда состояние изменилось: лишних записей нет, а пауза
+            // ставится и тогда, когда оскорбление увидела модель (сервер уже вызвал её — вернуть ход нельзя).
+            if (paused || streakAfter !== moderationRow.insult_streak)
+                await writeModeration(service, payload.userId, {
+                    insultStreak: paused ? 0 : streakAfter,
+                    cooldownUntil: paused
+                        ? new Date(Date.now() + COOLDOWN_SECONDS * 1000).toISOString()
+                        : moderationRow.cooldown_until,
+                });
 
             const usage = {
                 promptTokens: reply.usage.promptTokens,
@@ -1268,6 +1503,10 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                     quizCorrect === true ? quizWordIn(state.words, history.lastQuiz) : null,
                 producedWord: producedWordIn(state.words, message),
                 pattern: errorCorrection === null ? null : errorCorrection.rule,
+                // ARCHITECT: флаги модерации достанутся следующему ходу: сигнал модели приходит после сборки её
+                // промпта, поэтому директива редиректа и смены задания применяется следующим ходом (§ канон).
+                changeTask: verdictAfter.changeTask,
+                redirect: verdictAfter.forbidden,
                 quizSentence: shownQuiz === null ? null : quizSentenceOf(shownQuiz),
                 tokens,
                 turnsLeft: turnsLeftFor({
@@ -1317,6 +1556,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 quiz: shownQuiz,
                 vocabWord: addedVocabWord ? shownWord : null,
                 followUp: followUpText,
+                safety: cards?.safety ?? null,
             };
             const wrappedWords = directives.wrap ? toWordViews(nextState) : [];
             // ARCHITECT: состав payload собирается заранее: jsonb принимает только объект Json, а условные поля
@@ -1349,7 +1589,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                     id: replyId,
                     lesson_id: lesson.id,
                     role: "assistant",
-                    content: reply.text.slice(0, MESSAGE_MAX_CHARS),
+                    content: replyText.slice(0, MESSAGE_MAX_CHARS),
                     // ARCHITECT: профиль голоса сохраняется вместе с карточками: после перезагрузки ленты
                     // кнопка озвучки восстанавливается по тому же значению каталога. Карточки — уже итоговые:
                     // в них входят собранные сервером слово и викторина.
@@ -1385,7 +1625,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             }
 
             const done: ChatDonePayload = {
-                reply: reply.text,
+                reply: replyText,
                 // ARCHITECT: вторая часть необязательна: без неё ход остаётся одним сообщением (§16.8).
                 followUp: followUpText,
                 // ARCHITECT: ответ без карточек отдаётся пустыми блоками: клиент рисует текст, а не ошибку.

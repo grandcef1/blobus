@@ -46,6 +46,34 @@ export type TaskKind = (typeof TASK_KINDS)[number];
 export const TURN_PHASES = ["awaiting_user", "awaiting_quiz"] as const;
 export type TurnPhase = (typeof TURN_PHASES)[number];
 
+/** Тональность сообщения ученика глазами модели: сигнал модерации, а не решение о наказании. */
+export const MODEL_SAFETY_TONES = ["neutral", "insult"] as const;
+/** Тема сообщения глазами модели: forbidden — политика и то, что карается законом. */
+export const MODEL_SAFETY_TOPICS = ["neutral", "forbidden"] as const;
+
+// ARCHITECT: сигнал модели — недоверенный вход (§16.8): strict-схема с дефолтами, а влияние только на модерацию
+// собственной сессии. На квоту, роль, владение и закрытие урока он не влияет — это решает сервер, и лексикон
+// сервера приоритетнее: «отговорить» сервер от детекта модель не может.
+/** Сигнал модерации в ответе модели: тональность, тема и просьба сменить задание. */
+export const ModelSafetySchema = z.strictObject({
+    tone: z.enum(MODEL_SAFETY_TONES).default("neutral"),
+    topic: z.enum(MODEL_SAFETY_TOPICS).default("neutral"),
+    changeTask: z.boolean().default(false),
+});
+
+export type ModelSafety = z.infer<typeof ModelSafetySchema>;
+
+// ARCHITECT: тип-алиас, а не интерфейс: неявную индексную подпись получают только объектные типы, поэтому
+// флаги модерации кладутся в jsonb без приведения типов (§5.3, §16.13).
+/** Модерация хода: редирект запретной темы и просьба сменить задание — считает сервер, а не модель. */
+export type LessonModeration = {
+    readonly redirect: boolean;
+    readonly changeTask: boolean;
+};
+
+/** Ход без модерации: обычный урок. */
+const NO_MODERATION: LessonModeration = { redirect: false, changeTask: false };
+
 /** Активная задача хода: одна за раз, её id — сообщение с карточкой викторины или с вопросом. */
 export type PendingTask = {
     readonly kind: TaskKind;
@@ -157,6 +185,11 @@ export type LessonState = {
     /** Сколько заданий прошло без выбора: выбор обязателен не реже каждого третьего (§спец. 8). */
     readonly tasks_since_choice: number;
     /**
+     * Модерация прошлого хода: редирект запретной темы и просьба сменить задание. Живёт один ход, поэтому
+     * промпт получает директиву и на следующем ходу — сигнал модели приходит после сборки её же промпта.
+     */
+    readonly moderation: LessonModeration;
+    /**
      * Открывающее задание урока: null — оно не выдавалось. Сервер пишет его вместе с приветствием, а поле
      * фиксирует факт, поэтому незавершённый урок продолжается без повторного приветствия и нового opening.
      */
@@ -226,6 +259,11 @@ const LessonStateSchema = z.strictObject({
     pendingTask: PendingTaskSchema.nullable().default(null),
     phase: z.enum(TURN_PHASES).default("awaiting_user"),
     tasks_since_choice: z.number().int().min(0).max(99).default(0),
+    // ARCHITECT: флаги модерации появились вместе с ТЗ-7 и потому с дефолтом: состояние, записанное до неё,
+    // читается как «модерации не было», поэтому прогресс урока не теряется.
+    moderation: z
+        .strictObject({ redirect: z.boolean(), changeTask: z.boolean() })
+        .default({ redirect: false, changeTask: false }),
     // ARCHITECT: поля открывающего задания и использованных предложений викторин появились позже остальных
     // и потому с дефолтами: старое состояние читается как «opening не выдавался, повторов не было».
     opening: z.string().min(1).max(600).nullable().default(null),
@@ -321,6 +359,7 @@ export function buildLessonState(input: LessonStateInput): LessonState {
         pendingTask: null,
         phase: "awaiting_user",
         tasks_since_choice: 0,
+        moderation: { redirect: false, changeTask: false },
         opening: null,
         used_quiz_sentences: [],
         goal_announced: false,
@@ -457,6 +496,10 @@ export interface LessonDirectives {
     readonly wrap: boolean;
     /** S5 — закрепление: проверочные и собственные предложения без новых слов. */
     readonly review: boolean;
+    /** Ученик затронул запретную тему: одна нейтральная строка-редирект к уроку, без морали (§ канон). */
+    readonly redirect: boolean;
+    /** Ученик просит другое задание: тип активности уже сменён сервером, модель только подтверждает. */
+    readonly changeTask: boolean;
     /** Закрепление объявляется в этом ходу ровно один раз: цель выполнена, дальше закрепляем. */
     readonly reviewAnnounce: boolean;
     readonly limits: { readonly first: number; readonly follow: number };
@@ -505,9 +548,12 @@ const QUIZ_BY_ERROR: Record<LessonErrorType, ActivityType> = {
 };
 
 /** Директивы хода по состоянию и остатку: этап, темп, слово, викторина, рамка и лимиты длины. */
-export function turnDirectives(state: LessonState, turnsLeft: number): LessonDirectives {
-    const turnIndex = state.turn_index + 1;
-    // ARCHITECT: жёсткий потолок в 18 ходов задаёт LAST: темпа ниже уже не бывает.
+export function turnDirectives(
+    state: LessonState,
+    turnsLeft: number,
+    moderation: LessonModeration = NO_MODERATION
+): LessonDirectives {
+    const turnIndex = state.turn_index + 1; // ARCHITECT: жёсткий потолок в 18 ходов задаёт LAST: темпа ниже уже не бывает.
     const pacing =
         turnIndex >= MAX_LESSON_TURNS
             ? "LAST"
@@ -550,6 +596,8 @@ export function turnDirectives(state: LessonState, turnsLeft: number): LessonDir
         wrap,
         review: state.stage === "S5" && !wrap,
         reviewAnnounce: state.stage === "S5" && !wrap && !state.goal_announced,
+        redirect: moderation.redirect,
+        changeTask: moderation.changeTask,
         limits: WORD_LIMITS[pacing],
         weakPatterns: state.weak_patterns,
         wordsPerTurn: pacing === "FINAL" ? FINAL_WORDS_PER_TURN : 1,
@@ -575,6 +623,10 @@ export interface LessonTurnInput {
     readonly pattern: string | null;
     /** Подпись показанной викторины (нормализованное предложение): оно больше не повторяется в уроке. */
     readonly quizSentence: string | null;
+    /** Ученик просит другое задание: тип активности берётся из ротации, а не из вида ошибки. */
+    readonly changeTask?: boolean;
+    /** Ученик затронул запретную тему: следующему ходу достаётся нейтральный редирект (§ канон). */
+    readonly redirect?: boolean;
     readonly tokens: number;
     readonly turnsLeft: number;
 }
@@ -700,11 +752,12 @@ export function applyTurn(state: LessonState, turn: LessonTurnInput): LessonStat
         state.stage === "S5" && turn.quizCorrect === true
             ? Math.min(state.checks_done + 1, CHECKS_IN_REVIEW)
             : state.checks_done;
-    const activity = nextActivityType(
-        turn.errorType,
-        rule.correct_streak,
-        state.last_activity_types
-    );
+    // ARCHITECT: просьба сменить задание — решение сервера: тип берётся из ротации, то есть не последний
+    // использованный, а следующий. Этапы урока и расписание слов это не двигает (§ канон).
+    const activity =
+        turn.changeTask === true
+            ? rotationAfter(state.last_activity_types)
+            : nextActivityType(turn.errorType, rule.correct_streak, state.last_activity_types);
     const remaining = words.filter((word) => word.status === "hidden").length;
     // ARCHITECT: жёсткий потолок урока задаёт LAST независимо от остатка квоты: дальше только итог.
     const pacing =
@@ -739,6 +792,9 @@ export function applyTurn(state: LessonState, turn: LessonTurnInput): LessonStat
         weak_patterns: withWeakPattern(state.weak_patterns, rule, turn.pattern),
         checks_done: checksDone,
         used_quiz_sentences: withUsedQuizSentence(state.used_quiz_sentences, turn.quizSentence),
+        // ARCHITECT: флаги модерации живут один ход: сигнал модели приходит после сборки её промпта, поэтому
+        // директива достаётся следующему ходу, а не теряется (§ канон).
+        moderation: { redirect: turn.redirect === true, changeTask: turn.changeTask === true },
         // ARCHITECT: закрепление объявляется один раз на входе в S5 с остатком ходов, а итоговый ход S6
         // закрывает урок навсегда — новых ходов сервер после этого не принимает.
         goal_announced:

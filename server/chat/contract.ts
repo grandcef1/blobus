@@ -5,6 +5,7 @@
 import { z } from "zod";
 
 import type { LessonWordView } from "./lessonState.ts";
+import { ModelSafetySchema } from "./lessonState.ts";
 import type { LessonPlanDto } from "./lessonPlan.ts";
 
 /** Маркер, с которого в ответе модели начинается JSON карточек: всё после него — данные, а не текст. */
@@ -114,6 +115,9 @@ export const ChatCardsSchema = z.strictObject({
     // сохраняет отдельным сообщением (routes/chat.ts) и отдаёт клиенту полем followUp. Отсутствие ключа —
     // ход из одной части, а не битый ответ: как и прочие карточки, вторая часть best-effort (§16.8).
     followUp: z.string().trim().max(600).nullable().default(null),
+    // ARCHITECT: сигнал модерации — недоверенный вход (§16.8): strict-схема с дефолтами живёт в движке
+    // (lessonState.ModelSafetySchema), а слушать его или нет решает сервер. Отсутствие ключа — «сигнала нет».
+    safety: ModelSafetySchema.nullable().default(null),
 });
 
 export type ChatCards = z.infer<typeof ChatCardsSchema>;
@@ -246,5 +250,14 @@ export function resolveCards(
     // ARCHITECT: пустая вторая часть равна её отсутствию: клиент не рисует пустой пузырь.
     const followUp = cards.followUp === null || cards.followUp === "" ? null : cards.followUp;
 
-    return { kind: "cards", cards: { corrections, quiz, vocabWord: cards.vocabWord, followUp } };
+    return {
+        kind: "cards",
+        cards: {
+            corrections,
+            quiz,
+            vocabWord: cards.vocabWord,
+            followUp,
+            safety: cards.safety,
+        },
+    };
 }

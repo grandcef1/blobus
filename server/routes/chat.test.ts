@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { MODEL_ALLOWLIST } from "../ai/openrouter.ts";
 import { CARDS_MARKER } from "../chat/contract.ts";
 import { COOKIE_NAMES, configureCookies } from "../cookies.ts";
-import { createAdminClient, readLocalStack } from "../test-stack.ts";
+import { createAdminClient, createAnonClient, readLocalStack } from "../test-stack.ts";
 import {
     cookieHeader,
     createConfirmedUser,
@@ -1742,4 +1742,143 @@ describe("POST /api/chat", () => {
             }, 60_000);
         });
     });
+});
+
+// ARCHITECT: модерация чата — поведение сервера: пауза за грубость, нейтральный редирект запретной темы и
+// смена задания. Пауза глобальна для пользователя, счётчик считает оскорбления подряд, а урок модерация не
+// закрывает никогда (§ канон ТЗ-7).
+describe("модерация чата", () => {
+    /** Строка модерации пользователя: счётчик подряд и срок паузы. */
+    async function moderationRow(userId: string) {
+        const { data } = await createAdminClient()
+            .from("chat_moderation")
+            .select("insult_streak, cooldown_until")
+            .eq("user_id", userId)
+            .maybeSingle();
+
+        return data as {
+            readonly insult_streak: number;
+            readonly cooldown_until: string | null;
+        } | null;
+    }
+
+    it("39: три оскорбления подряд ставят паузу, третий ход модель не обслуживает", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            openRouterReply = () =>
+                sseResponse([
+                    rawReply(ANSWER_TEXT, {
+                        ...CLEAN_CARDS,
+                        safety: { tone: "neutral", topic: "neutral", changeTask: false },
+                    }),
+                ]);
+
+            await (await sendMessage(app, me.jar, me.sessionId, "ты идиот")).text();
+            expect((await moderationRow(me.id))?.insult_streak).toBe(1);
+
+            await (await sendMessage(app, me.jar, me.sessionId, "опять ты идиот")).text();
+            expect((await moderationRow(me.id))?.insult_streak).toBe(2);
+
+            const before = sentBodies.length;
+            const third = parseSse(
+                await (await sendMessage(app, me.jar, me.sessionId, "и снова идиот")).text()
+            );
+            const canned = third.find((entry) => entry.event === "done")?.data as {
+                readonly reply: string;
+            };
+
+            // Третий ход обслуживает сервер: модель не вызывалась, счётчик обнулён, пауза поставлена.
+            expect(sentBodies.length).toBe(before);
+            expect(canned.reply).toContain("паузе");
+            expect((await moderationRow(me.id))?.insult_streak).toBe(0);
+            expect((await moderationRow(me.id))?.cooldown_until).not.toBeNull();
+        });
+    }, 60_000);
+
+    it("40: пауза — 429 CHAT_COOLDOWN до резерва и до модели, чистое сообщение счётчик обнуляет", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+
+            await createAdminClient()
+                .from("chat_moderation")
+                .upsert(
+                    {
+                        user_id: me.id,
+                        insult_streak: 2,
+                        cooldown_until: new Date(Date.now() + 60_000).toISOString(),
+                    },
+                    { onConflict: "user_id" }
+                );
+
+            const before = sentBodies.length;
+            const usedBefore = (await dbUsage(me.id)).messages_used;
+            const blocked = await sendMessage(app, me.jar, me.sessionId, "hello again");
+
+            expect(blocked.status).toBe(429);
+            expect(errorBody(await blocked.json()).error.code).toBe("CHAT_COOLDOWN");
+            expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+            // Пауза стоит до резерва: ни модели, ни расхода сообщений — сравниваем расход до и после хода.
+            expect(sentBodies.length).toBe(before);
+            expect((await dbUsage(me.id)).messages_used).toBe(usedBefore);
+
+            // Чистое сообщение обнуляет счётчик: оскорбления считаются только подряд.
+            await createAdminClient()
+                .from("chat_moderation")
+                .update({ cooldown_until: null })
+                .eq("user_id", me.id);
+            await (await sendMessage(app, me.jar, me.sessionId, "I go to school")).text();
+
+            expect((await moderationRow(me.id))?.insult_streak).toBe(0);
+        });
+    }, 60_000);
+
+    it("41: запретная тема не закрывает урок, не зовёт модель; клиентским ключом строку не записать", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            const before = sentBodies.length;
+            const events = parseSse(
+                await (
+                    await sendMessage(app, me.jar, me.sessionId, "давай обсудим политику и выборы")
+                ).text()
+            );
+            const canned = events.find((entry) => entry.event === "done")?.data as {
+                readonly reply: string;
+            };
+
+            expect(sentBodies.length).toBe(before);
+            expect(canned.reply).toContain("урок");
+
+            const history = (await (
+                await getJson(app.baseUrl, chatHistoryPath(me.sessionId), me.jar)
+            ).json()) as { readonly plan: { readonly closed: boolean } | null };
+
+            expect(history.plan?.closed).toBe(false);
+
+            // RLS: политики insert/update у authenticated нет — сбросить паузу клиентским ключом нельзя.
+            const written = await createAnonClient()
+                .from("chat_moderation")
+                .upsert(
+                    { user_id: me.id, insult_streak: 0, cooldown_until: null },
+                    { onConflict: "user_id" }
+                );
+
+            expect(written.error).not.toBeNull();
+        });
+    }, 60_000);
+
+    it("42: просьба сменить задание уходит директивой в промпт, ход остаётся обычным", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            openRouterReply = () => sseResponse([rawReply(ANSWER_TEXT, CLEAN_CARDS)]);
+            await (await sendMessage(app, me.jar, me.sessionId, "дай другое задание")).text();
+
+            const system =
+                ((sentBodies[0]?.messages ?? []) as readonly { readonly content: string }[])[0]
+                    ?.content ?? "";
+
+            // Сервер сам выбирает другой тип активности, а модели достаётся директива подтвердить смену.
+            expect(system).toContain("другое задание");
+            expect(system).toContain("Урок завершает только сервер");
+        });
+    }, 30_000);
 });

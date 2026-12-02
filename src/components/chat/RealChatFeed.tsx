@@ -41,6 +41,8 @@ interface RealChatFeedProps {
     readonly onStop: () => void;
     /** Ответ на задание: id сообщения с карточкой и выбор ученика — их сверяет сервер. */
     readonly onQuizAnswered: (serverId: string, answer: string) => void;
+    /** Создание новой сессии из итогового блока; без обработчика кнопки нет. */
+    readonly onNewLesson?: () => void;
 }
 
 const RETRY_BUTTON =
@@ -88,6 +90,7 @@ export function RealChatFeed({
     onRetry,
     onStop,
     onQuizAnswered,
+    onNewLesson,
 }: RealChatFeedProps) {
     const { t } = useTranslation("chat");
     const shouldReduceMotion = useReducedMotion();
@@ -151,7 +154,9 @@ export function RealChatFeed({
                             proPlan={proPlan}
                             animateLast={index === groups.length - 1}
                             streamingLast={isStreaming && index === groups.length - 1}
+                            plan={plan}
                             onQuizAnswered={onQuizAnswered}
+                            onNewLesson={onNewLesson}
                         />
                     </Fragment>
                 ))}

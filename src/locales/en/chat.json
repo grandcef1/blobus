@@ -118,7 +118,10 @@
     }
   },
   "wrap": {
-    "title": "Lesson words",
+    "doneTitle": "Lesson complete",
+    "progress": "Shown {{shown}} of {{total}} · used {{produced}}",
+    "newLesson": "New lesson",
+    "terminal": "Lesson complete. No new messages.",
     "dictionary": "Every lesson word is already in your vocabulary",
     "status": {
       "hidden": "not shown",

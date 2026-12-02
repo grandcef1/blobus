@@ -36,6 +36,7 @@ function isClientError(error: unknown): boolean {
 export function RealChatView() {
     const { sessionId = "" } = useParams<{ sessionId: string }>();
     const { t } = useTranslation("dashboard");
+    const { t: tChat } = useTranslation("chat");
     const navigate = useNavigate();
     const userId = useAuthStore((state) => state.user?.id ?? null);
     // ARCHITECT: ключ ["sessions", userId] тот же, что у списка сессий: переход из списка в чат не делает
@@ -93,6 +94,14 @@ export function RealChatView() {
         messages: [],
     };
 
+    // ARCHITECT: итоговый ход отдаёт блок слов один раз — по нему клиент понимает, что урок закрыт: сервер
+    // новых ходов не принимает, поэтому композер заменяется терминальной строкой, а «Новый урок» создаёт
+    // новую сессию через существующий вход мастера.
+    const isLessonClosed = chat.messages.some((message) => message.words.length > 0);
+    const handleNewLesson = (): void => {
+        void navigate("/session/new");
+    };
+
     return (
         <div className={cn("relative flex min-h-0 flex-col overflow-clip bg-black", CHAT_HEIGHT)}>
             <ChatHeader
@@ -116,8 +125,19 @@ export function RealChatView() {
                 onRetry={chat.retry}
                 onStop={chat.stop}
                 onQuizAnswered={chat.answerQuiz}
+                onNewLesson={handleNewLesson}
             />
-            <ChatInput disabled={chat.isStreaming} onSend={chat.send} />
+            {/* ARCHITECT: закрытый урок не принимает ходов: композер скрыт, вместо него терминальная строка.
+                Создание новой сессии переиспользует существующий вход мастера /session/new. */}
+            {isLessonClosed ? (
+                <div className="shrink-0 border-t border-white/5 px-3 py-4 md:px-6">
+                    <p className="mx-auto max-w-3xl text-center text-xs text-[#f0f0f5]/40">
+                        {tChat("wrap.terminal")}
+                    </p>
+                </div>
+            ) : (
+                <ChatInput disabled={chat.isStreaming} onSend={chat.send} />
+            )}
         </div>
     );
 }

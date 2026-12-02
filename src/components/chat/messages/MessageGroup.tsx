@@ -4,6 +4,7 @@
 // компонента экспортирует только компоненты (react-refresh/only-export-components).
 
 import { useTranslation } from "react-i18next";
+import type { ChatLessonPlan } from "@/api/chat";
 import type { ChatFeedMessage } from "@/hooks/useChat";
 import type { EnglishLevel } from "@/types/onboarding";
 import type { EnhancedChatSession, EnhancedMessage } from "@/types/session";
@@ -83,7 +84,11 @@ interface GroupEntryProps {
     readonly animate: boolean;
     readonly streaming: boolean;
     readonly isLast: boolean;
+    /** План урока: строка цели и правила в итоговом блоке; null — плана нет. */
+    readonly plan?: ChatLessonPlan | null;
     readonly onQuizAnswered: (serverId: string, answer: string) => void;
+    /** Создание новой сессии из итогового блока; без обработчика кнопки нет. */
+    readonly onNewLesson?: () => void;
 }
 
 /** Одна реплика группы: пузырь, карточки ответа, блок слов итогового хода и время у последней. */
@@ -96,7 +101,9 @@ function GroupEntry({
     animate,
     streaming,
     isLast,
+    plan = null,
     onQuizAnswered,
+    onNewLesson,
 }: GroupEntryProps) {
     const { message, prev, next, position } = entry;
     const corrections = next?.cards?.corrections ?? [];
@@ -158,7 +165,7 @@ function GroupEntry({
 
             {!isUser && message.words.length > 0 && (
                 <div className="pl-11">
-                    <LessonWrapBlock words={message.words} />
+                    <LessonWrapBlock words={message.words} plan={plan} onNewLesson={onNewLesson} />
                 </div>
             )}
 
@@ -181,7 +188,11 @@ interface MessageGroupProps {
     readonly animateLast: boolean;
     /** Последняя реплика ленты ещё печатается: кнопки озвучки у неё нет. */
     readonly streamingLast: boolean;
+    /** План урока: строка цели и правила в итоговом блоке; null — плана нет. */
+    readonly plan?: ChatLessonPlan | null;
     readonly onQuizAnswered: (serverId: string, answer: string) => void;
+    /** Создание новой сессии из итогового блока; без обработчика кнопки нет. */
+    readonly onNewLesson?: () => void;
 }
 
 /** Группа реплик одного отправителя: внутри группы тесно, между группами лента даёт паузу. */
@@ -193,7 +204,9 @@ export function MessageGroup({
     proPlan,
     animateLast,
     streamingLast,
+    plan,
     onQuizAnswered,
+    onNewLesson,
 }: MessageGroupProps) {
     const lastIndex = group.entries.length - 1;
 
@@ -210,7 +223,9 @@ export function MessageGroup({
                     animate={animateLast && index === lastIndex && entry.message.live}
                     streaming={streamingLast && index === lastIndex}
                     isLast={index === lastIndex}
+                    plan={plan ?? null}
                     onQuizAnswered={onQuizAnswered}
+                    onNewLesson={onNewLesson}
                 />
             ))}
         </div>

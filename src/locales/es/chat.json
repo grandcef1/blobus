@@ -118,7 +118,10 @@
     }
   },
   "wrap": {
-    "title": "Palabras de la lección",
+    "doneTitle": "Lección terminada",
+    "progress": "Mostradas {{shown}} de {{total}} · usadas {{produced}}",
+    "newLesson": "Nueva lección",
+    "terminal": "Lección terminada. No hay mensajes nuevos.",
     "dictionary": "Todas las palabras de la lección ya están en tu vocabulario",
     "status": {
       "hidden": "sin mostrar",

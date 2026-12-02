@@ -13,6 +13,11 @@ import { motion } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
+import {
+    CHROME_GLASS,
+    CHROME_INSET_PX,
+    CHROME_PANEL_RADIUS,
+} from "@/components/shared/chromeSurface";
 import { SidebarBody } from "./SidebarBody";
 import { SIDEBAR_FOCUS_RING } from "./navigation";
 
@@ -30,11 +35,24 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
     return (
         <motion.aside
             initial={false}
-            animate={{ width: isCollapsed ? SIDEBAR_WIDTH_COLLAPSED : SIDEBAR_WIDTH_EXPANDED }}
+            animate={{
+                width: isCollapsed
+                    ? SIDEBAR_WIDTH_COLLAPSED - CHROME_INSET_PX * 2
+                    : SIDEBAR_WIDTH_EXPANDED - CHROME_INSET_PX * 2,
+            }}
             transition={{ duration: 0.25, ease: "easeInOut" }}
-            className="fixed left-0 top-0 z-40 hidden h-dvh flex-col border-r border-white/5 bg-[#0d0d0d] md:flex"
+            className={cn(
+                "fixed left-2 top-2 bottom-2 z-40 hidden flex-col md:flex",
+                CHROME_GLASS,
+                CHROME_PANEL_RADIUS
+            )}
         >
-            <SidebarBody isCollapsed={isCollapsed} />
+            {/* ARCHITECT: клип по радиусу на обёртке, а не на aside, потому что ручка обязана выступать. */}
+            <div
+                className={cn("flex h-full min-h-0 flex-col overflow-hidden", CHROME_PANEL_RADIUS)}
+            >
+                <SidebarBody isCollapsed={isCollapsed} />
+            </div>
 
             {/* ARCHITECT: 32px вместо 24px и поднятый фон #141416 против #0d0d0d: ручка живёт
                 на кромке в чёрном поле контента и должна читаться как орган управления, а не как
@@ -57,4 +75,3 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
         </motion.aside>
     );
 }
-

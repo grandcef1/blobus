@@ -7,6 +7,8 @@
 // заголовок, но без меню и прогресса: пример урока не должен выглядеть управляемым.
 
 import { motion } from "framer-motion";
+import { cn } from "@/lib/utils";
+import { CHROME_BAR_RADIUS, CHROME_GLASS } from "@/components/shared/chromeSurface";
 import { getBlobatarById } from "@/api/mocks/blobatars";
 import { MOCK_LEARNING_MODES } from "@/api/mocks/repetitors";
 import { BlobatarAvatar } from "@/components/shared/BlobatarAvatar";
@@ -47,7 +49,11 @@ export function ChatHeader({
         <motion.header
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
-            className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/5 bg-[#0d0d0d] px-4 md:h-16 md:px-6"
+            className={cn(
+                "mx-2 mt-2 mb-2 flex h-14 shrink-0 items-center justify-between gap-3 px-4 md:h-16 md:px-6",
+                CHROME_GLASS,
+                CHROME_BAR_RADIUS
+            )}
         >
             <div className="flex min-w-0 items-center gap-3">
                 <BlobatarAvatar id={session.repetitorId} className="size-8" />

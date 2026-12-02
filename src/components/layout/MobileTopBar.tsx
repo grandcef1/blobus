@@ -10,6 +10,7 @@ import { UserAvatar } from "@/components/shared/UserAvatar";
 import { useProfile } from "@/hooks/useProfile";
 import { useAuthStore } from "@/store/auth";
 import { cn } from "@/lib/utils";
+import { CHROME_BAR_RADIUS, CHROME_GLASS } from "@/components/shared/chromeSurface";
 import { SIDEBAR_FOCUS_RING, findSectionTitle } from "./navigation";
 
 interface MobileTopBarProps {
@@ -29,7 +30,13 @@ export function MobileTopBar({ onOpenMenu }: MobileTopBarProps) {
     const displayName = profile?.displayName || user?.name || tCommon("profile.fallbackName");
 
     return (
-        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b border-white/5 bg-black/80 px-2 backdrop-blur-md md:hidden">
+        <header
+            className={cn(
+                "sticky top-2 z-30 mx-2 mb-2 flex h-14 shrink-0 items-center gap-2 px-2 md:hidden",
+                CHROME_GLASS,
+                CHROME_BAR_RADIUS
+            )}
+        >
             <button
                 type="button"
                 onClick={onOpenMenu}

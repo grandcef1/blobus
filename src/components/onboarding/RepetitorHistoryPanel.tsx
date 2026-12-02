@@ -1,14 +1,15 @@
 // ARCHITECT: полоса истории — вкладка для чтения, а не вторая карточка. Идентичность персонажа
 // живёт только в карточке, поэтому внутри нет ни аватара, ни заголовка-имени, ни строки черт.
-// Поверхность сплошная (#111113) вместо стекла: вкладка читается тише карточек и не спорит с
-// ними, а блюр на широкой полосе только размывал бы текст.
+// Поверхность — матовая карточка мастера (onboardingSurface): вкладка читается тише карточек
+// и не спорит с ними.
 
 import type { RefObject } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { PersonaStory } from "@/components/shared/PersonaStory";
-import { CARD_RADIUS, FOCUS_RING } from "@/lib/surfaces";
+import { FOCUS_RING } from "@/lib/surfaces";
+import { WIZARD_CARD, WIZARD_CARD_RADIUS } from "@/components/shared/onboardingSurface";
 import { cn } from "@/lib/utils";
 import type { Blobatar } from "@/types/blobatar";
 
@@ -61,7 +62,7 @@ export function RepetitorHistoryPanel({
                 className="absolute -top-1.5 z-10 block size-3"
                 style={{ left: pointerLeft }}
             >
-                <span className="block size-3 rotate-45 border-l border-t border-white/5 bg-[#111113]" />
+                <span className="block size-3 rotate-45 border-l border-t border-white/5 bg-white/[0.03]" />
             </motion.span>
 
             <motion.section
@@ -77,8 +78,9 @@ export function RepetitorHistoryPanel({
                 exit={{ height: 0, opacity: 0 }}
                 transition={{ duration: shouldReduceMotion ? 0 : 0.25, ease: "easeInOut" }}
                 className={cn(
-                    CARD_RADIUS,
-                    "relative overflow-hidden border border-white/5 bg-[#111113] p-5 md:p-6"
+                    WIZARD_CARD,
+                    WIZARD_CARD_RADIUS,
+                    "relative overflow-hidden p-5 md:p-6"
                 )}
             >
                 <button
@@ -110,4 +112,3 @@ export function RepetitorHistoryPanel({
         </div>
     );
 }
-

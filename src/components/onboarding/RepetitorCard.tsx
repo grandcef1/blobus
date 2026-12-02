@@ -10,7 +10,8 @@ import { Check, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BlobatarAvatar } from "@/components/shared/BlobatarAvatar";
 import { REPETITOR_HISTORY_PANEL_ID } from "@/components/onboarding/RepetitorHistoryPanel";
-import { FOCUS_RING, tileClasses } from "@/lib/surfaces";
+import { FOCUS_RING } from "@/lib/surfaces";
+import { WIZARD_CARD, WIZARD_CARD_RADIUS } from "@/components/shared/onboardingSurface";
 import { cn } from "@/lib/utils";
 import type { Blobatar, BlobatarId } from "@/types/blobatar";
 
@@ -61,7 +62,16 @@ function RepetitorCardBase({
                           layout: { duration: 0.25, ease: "easeOut" },
                       }
             }
-            className={tileClasses(isSelected, "relative flex flex-col")}
+            className={cn(
+                WIZARD_CARD,
+                WIZARD_CARD_RADIUS,
+                FOCUS_RING,
+                "transition-colors",
+                isSelected
+                    ? "border-white/20 bg-white/10"
+                    : "hover:border-white/15 hover:bg-white/[0.06]",
+                "relative flex flex-col"
+            )}
         >
             {isSelected && (
                 <motion.span
@@ -123,7 +133,9 @@ function RepetitorCardBase({
                     FOCUS_RING
                 )}
             >
-                <span>{isHistoryOpen ? t("repetitor.collapseHistory") : t("repetitor.history")}</span>
+                <span>
+                    {isHistoryOpen ? t("repetitor.collapseHistory") : t("repetitor.history")}
+                </span>
                 <ChevronDown
                     className={cn(
                         "size-4 shrink-0 transition-transform duration-200",
@@ -140,4 +152,3 @@ function RepetitorCardBase({
 // ARCHITECT: memo — переключение выбора не перерисовывает девять чужих карточек; все
 // обработчики приходят из шага стабильными.
 export const RepetitorCard = memo(RepetitorCardBase);
-

@@ -1,7 +1,6 @@
-// ARCHITECT: первый экран. Блок с текстом и кнопкой — стеклянная панель кастомной формы
+// ARCHITECT: первый экран. Блок с текстом и кнопкой — матовая панель кастомной формы
 // «лист»: асимметричные радиусы (2.5rem по диагонали, 1rem по другой) вместо скучного
-// прямоугольника. Поверхности берутся из lib/surfaces — это общий источник правды для
-// всех шагов, поэтому карточка welcome и карточки остальных шагов совпадают по токенам.
+// прямоугольника. Тело — поверхность мастера (onboardingSurface), форма листа — LEAF_RADIUS.
 // ARCHITECT: фон, верхняя шторка и прогресс переехали в OnboardingShell и монтируются
 // один раз на всю сессию. Здесь остаётся только контент шага и глобус.
 
@@ -10,7 +9,8 @@ import { ArrowRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { GLASS_SURFACE, LEAF_RADIUS, EYEBROW, META_LINE, PRIMARY_BUTTON } from "@/lib/surfaces";
+import { LEAF_RADIUS, EYEBROW, META_LINE, PRIMARY_BUTTON } from "@/lib/surfaces";
+import { WIZARD_CARD } from "@/components/shared/onboardingSurface";
 import { WelcomeGlobe } from "./WelcomeGlobe";
 
 interface WelcomeStepProps {
@@ -42,17 +42,13 @@ export function WelcomeStep({ onNext }: WelcomeStepProps) {
 
                 <motion.div
                     {...fadeUp(0.14)}
-                    className={cn(GLASS_SURFACE, LEAF_RADIUS, "mt-[16px] p-6")}
+                    className={cn(WIZARD_CARD, LEAF_RADIUS, "mt-[16px] p-6")}
                 >
                     <p className="mx-auto max-w-md text-base leading-relaxed text-[#f0f0f5]/70">
                         {t("welcome.description")}
                     </p>
                     <div className="mt-5 flex flex-wrap items-center justify-center gap-4">
-                        <Button
-                            type="button"
-                            onClick={onNext}
-                            className={PRIMARY_BUTTON}
-                        >
+                        <Button type="button" onClick={onNext} className={PRIMARY_BUTTON}>
                             {t("welcome.start")}
                             <ArrowRight className="size-4" />
                         </Button>

@@ -16,7 +16,7 @@ import { StepHeader } from "@/components/onboarding/StepHeader";
 import { AuthForm } from "@/components/auth/AuthForm";
 import type { AuthMode } from "@/components/onboarding/AuthModeTabs";
 import { ONBOARDING_STEP_TITLE_KEYS } from "@/types/onboarding";
-import { GHOST_BUTTON } from "@/lib/surfaces";
+import { WIZARD_SECONDARY_BUTTON } from "@/components/shared/onboardingSurface";
 import type { AuthUser } from "@/api/auth";
 
 interface AuthStepProps {
@@ -50,9 +50,7 @@ export function AuthStep({ onNext, onBack, step, totalSteps }: AuthStepProps) {
                 eyebrow={tCommon(ONBOARDING_STEP_TITLE_KEYS.intro)}
                 title={mode === "register" ? t("auth.titleRegister") : t("auth.titleLogin")}
                 subtitle={
-                    mode === "register"
-                        ? t("auth.subtitleRegister")
-                        : t("auth.subtitleLogin")
+                    mode === "register" ? t("auth.subtitleRegister") : t("auth.subtitleLogin")
                 }
                 step={step}
                 totalSteps={totalSteps}
@@ -67,7 +65,12 @@ export function AuthStep({ onNext, onBack, step, totalSteps }: AuthStepProps) {
             </StepCard>
 
             <div className="mt-4 flex">
-                <Button type="button" onClick={onBack} variant="ghost" className={GHOST_BUTTON}>
+                <Button
+                    type="button"
+                    onClick={onBack}
+                    variant="ghost"
+                    className={WIZARD_SECONDARY_BUTTON}
+                >
                     <ArrowLeft className="size-4" aria-hidden="true" />
                     {t("shell.back")}
                 </Button>

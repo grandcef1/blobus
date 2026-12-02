@@ -36,7 +36,7 @@ interface AmbientBackgroundProps {
 // фолбэк без WebGL не проваливался в чёрную дыру рядом с живым вариантом.
 const COMPOSITION_GRADIENTS = [
     "radial-gradient(58% 52% at 24% 22%, rgba(240,240,245,0.15) 0%, rgba(240,240,245,0) 68%)",
-    "radial-gradient(48% 42% at 60% 30%, rgba(215,213,233,0.11) 0%, rgba(215,213,233,0) 72%)",
+    "radial-gradient(48% 42% at 60% 30%, rgba(240,240,245,0.11) 0%, rgba(240,240,245,0) 72%)",
     "radial-gradient(72% 58% at 36% 86%, rgba(240,240,245,0.065) 0%, rgba(240,240,245,0) 78%)",
     "radial-gradient(120% 110% at 50% 45%, rgba(240,240,245,0.03) 0%, rgba(240,240,245,0) 100%)",
 ].join(", ");
@@ -92,14 +92,20 @@ export function AmbientBackground({ className, intensity = 1 }: AmbientBackgroun
 
     return (
         <div
-            className={cn("pointer-events-none absolute inset-0 overflow-hidden bg-black", className)}
+            className={cn(
+                "pointer-events-none absolute inset-0 overflow-hidden bg-black",
+                className
+            )}
             aria-hidden="true"
         >
             <div className="absolute inset-0" style={{ opacity: intensity }}>
                 <div className="absolute inset-0" style={{ background: COMPOSITION_GRADIENTS }} />
 
                 {budget !== null && (
-                    <motion.div className="absolute -inset-4" style={{ x: parallaxX, y: parallaxY }}>
+                    <motion.div
+                        className="absolute -inset-4"
+                        style={{ x: parallaxX, y: parallaxY }}
+                    >
                         <Suspense fallback={null}>
                             <AmbientMeshField
                                 maxPixelCount={budget.maxPixelCount}

@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { MODEL_ALLOWLIST } from "../ai/openrouter.ts";
 import { CARDS_MARKER } from "../chat/contract.ts";
 import { COOKIE_NAMES, configureCookies } from "../cookies.ts";
+import type { Json } from "../database.types.ts";
 import { createAdminClient, createAnonClient, readLocalStack } from "../test-stack.ts";
 import {
     cookieHeader,
@@ -1747,6 +1748,122 @@ describe("POST /api/chat", () => {
 // ARCHITECT: модерация чата — поведение сервера: пауза за грубость, нейтральный редирект запретной темы и
 // смена задания. Пауза глобальна для пользователя, счётчик считает оскорбления подряд, а урок модерация не
 // закрывает никогда (§ канон ТЗ-7).
+// ARCHITECT: два урока подряд — проверка карты по освоенности: освоенное правило уступает следующему, а
+// неосвоенное повторяется с другой сценой. История для карты готовится сервисным клиентом, как это делает
+// сервер по ходу урока: урок закрывается, освоенность правила выставляется в lessons.plan (§ ТЗ-11).
+describe("дорожная карта: два урока подряд", () => {
+    /** Документ урока сессии: план карточки цели и состояние движка. */
+    async function lessonDocument(sessionId: string): Promise<{
+        readonly id: string;
+        readonly plan: Record<string, unknown>;
+        readonly state: Record<string, unknown>;
+    } | null> {
+        const { data, error } = await createAdminClient()
+            .from("lessons")
+            .select("id, plan")
+            .eq("session_id", sessionId)
+            .order("started_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+        if (error !== null) throw error;
+        if (data === null) return null;
+
+        const document = data.plan as {
+            readonly plan?: Record<string, unknown>;
+            readonly state?: Record<string, unknown>;
+        } | null;
+
+        return { id: data.id, plan: document?.plan ?? {}, state: document?.state ?? {} };
+    }
+
+    /** Закрывает урок и выставляет освоенность правила: так выглядит история для карты. */
+    async function closeWithMastery(sessionId: string, mastered: boolean): Promise<void> {
+        const lesson = await lessonDocument(sessionId);
+
+        if (lesson === null) throw new Error("урок не найден");
+
+        const rule = (lesson.state.rule ?? {}) as Record<string, unknown>;
+        const updated = await createAdminClient()
+            .from("lessons")
+            .update({
+                plan: {
+                    plan: lesson.plan as Json,
+                    state: { ...lesson.state, closed: true, rule: { ...rule, mastered } } as Json,
+                },
+            })
+            .eq("id", lesson.id);
+
+        if (updated.error !== null) throw updated.error;
+    }
+
+    /** Вторая сессия того же ученика: план ей собирает роутер при первом сообщении. */
+    async function openSecondSession(
+        userId: string,
+        tutorId: string,
+        mode: string
+    ): Promise<string> {
+        const id = randomUUID();
+        const inserted = await createAdminClient()
+            .from("sessions")
+            .insert({ id, user_id: userId, tutor_id: tutorId, mode });
+
+        if (inserted.error !== null) throw inserted.error;
+
+        return id;
+    }
+
+    it("43: освоенное правило уступает следующему, сцена другая, тема итога консервативна", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            const first = await lessonDocument(me.sessionId);
+
+            await closeWithMastery(me.sessionId, true);
+
+            const second = await openSecondSession(me.id, "miya", "speaking");
+
+            await (await sendMessage(app, me.jar, second, MESSAGE)).text();
+
+            const next = await lessonDocument(second);
+
+            expect(next?.plan.rule).not.toBe(first?.plan.rule);
+            expect(next?.state.seed).not.toBe(first?.state.seed);
+            // ARCHITECT: итог урока 1 написан при его старте, когда исход ещё неизвестен: тема следующего урока
+            // консервативна и обещает закрепление того же правила (§ ТЗ-11).
+            expect(first?.plan.nextTopic).toBe(first?.plan.rule);
+        });
+    }, 60_000);
+
+    it("44: неосвоенное правило повторяется, сцена другая, слова закрепления — виденные", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            const first = await lessonDocument(me.sessionId);
+
+            await closeWithMastery(me.sessionId, false);
+
+            const second = await openSecondSession(me.id, "miya", "speaking");
+
+            await (await sendMessage(app, me.jar, second, MESSAGE)).text();
+
+            const next = await lessonDocument(second);
+            const words = (first?.state.words ?? []) as readonly {
+                readonly word: string;
+                readonly status: string;
+            }[];
+            const seen = words.find(
+                (item) => item.status !== "hidden" && item.status !== "produced"
+            );
+
+            expect(next?.plan.rule).toBe(first?.plan.rule);
+            expect(next?.state.seed).not.toBe(first?.state.seed);
+            // Тема итога урока 1 совпадает с правилом плана урока 2: закрепление.
+            expect(first?.plan.nextTopic).toBe(next?.plan.rule);
+            // Слова закрепления — те, что ученик видел карточкой, но сам не употребил.
+            if (seen !== undefined) expect(next?.plan.targetWords).toContain(seen.word);
+        });
+    }, 60_000);
+});
+
 describe("модерация чата", () => {
     /** Строка модерации пользователя: счётчик подряд и срок паузы. */
     async function moderationRow(userId: string) {

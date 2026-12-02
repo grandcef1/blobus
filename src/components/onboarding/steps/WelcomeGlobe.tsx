@@ -43,59 +43,67 @@ const GEOMETRY: GlobeElement[] = [
     // контур купола — рост справа налево
     {
         d: "M 40 480 A 760 460 0 0 1 1560 480",
-        strokeWidth: 2.2, opacity: 0.55,
+        strokeWidth: 2.2,
+        opacity: 0.28,
         draw: { from: -1, delay: 0, duration: 1600 },
         drawVars: "[--globe-offset:-1000] [--globe-delay:0ms] [--globe-duration:1600ms]",
     },
     // меридианы — встречные направления
     {
         d: "M 180 480 A 620 460 0 0 1 1420 480",
-        strokeWidth: 1.6, opacity: 0.3,
+        strokeWidth: 1.6,
+        opacity: 0.15,
         draw: { from: 1, delay: 200, duration: 1500 },
         drawVars: "[--globe-offset:1000] [--globe-delay:200ms] [--globe-duration:1500ms]",
     },
     {
         d: "M 400 480 A 400 460 0 0 1 1200 480",
-        strokeWidth: 1.6, opacity: 0.22,
+        strokeWidth: 1.6,
+        opacity: 0.11,
         draw: { from: -1, delay: 350, duration: 1300 },
         drawVars: "[--globe-offset:-1000] [--globe-delay:350ms] [--globe-duration:1300ms]",
     },
     // ось — поднимается снизу вверх
     {
         d: "M 800 20 L 800 480",
-        strokeWidth: 1.6, opacity: 0.25,
+        strokeWidth: 1.6,
+        opacity: 0.13,
         draw: { from: -1, delay: 450, duration: 1200 },
         drawVars: "[--globe-offset:-1000] [--globe-delay:450ms] [--globe-duration:1200ms]",
     },
     // параллели — чередование направлений
     {
         d: "M 76 340 L 1524 340",
-        strokeWidth: 1.6, opacity: 0.3,
+        strokeWidth: 1.6,
+        opacity: 0.15,
         draw: { from: 1, delay: 600, duration: 1200 },
         drawVars: "[--globe-offset:1000] [--globe-delay:600ms] [--globe-duration:1200ms]",
     },
     {
         d: "M 197 200 L 1403 200",
-        strokeWidth: 1.6, opacity: 0.24,
+        strokeWidth: 1.6,
+        opacity: 0.12,
         draw: { from: -1, delay: 750, duration: 1100 },
         drawVars: "[--globe-offset:-1000] [--globe-delay:750ms] [--globe-duration:1100ms]",
     },
     {
         d: "M 397 90 L 1203 90",
-        strokeWidth: 1.6, opacity: 0.18,
+        strokeWidth: 1.6,
+        opacity: 0.09,
         draw: { from: 1, delay: 850, duration: 900 },
         drawVars: "[--globe-offset:1000] [--globe-delay:850ms] [--globe-duration:900ms]",
     },
     // горизонт — завершает композицию
     {
         d: "M 0 479.5 L 1600 479.5",
-        strokeWidth: 2, opacity: 0.5,
+        strokeWidth: 2,
+        opacity: 0.25,
         draw: { from: -1, delay: 1000, duration: 1300 },
         drawVars: "[--globe-offset:-1000] [--globe-delay:1000ms] [--globe-duration:1300ms]",
     },
 ];
 
-const GLOW_FILTER = "[filter:drop-shadow(0_0_18px_rgba(240,240,245,0.35))]";
+const GLOW_FILTER = "[filter:drop-shadow(0_0_18px_rgba(240,240,245,0.18))]";
 
 export function WelcomeGlobe({ className }: WelcomeGlobeProps) {
     const reduceMotion = useReducedMotion();

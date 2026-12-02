@@ -126,8 +126,8 @@ export function ScheduleStep({
                                     FOCUS_RING,
                                     "transition-colors",
                                     frequency === option.id
-                                        ? "border-white/20 bg-white/10"
-                                        : "hover:border-white/15 hover:bg-white/[0.06]",
+                                        ? "border-white/20"
+                                        : "hover:border-white/15",
                                     "p-5 text-left"
                                 )}
                             >
@@ -159,8 +159,8 @@ export function ScheduleStep({
                                     FOCUS_RING,
                                     "transition-colors",
                                     duration === option.id
-                                        ? "border-white/20 bg-white/10"
-                                        : "hover:border-white/15 hover:bg-white/[0.06]",
+                                        ? "border-white/20"
+                                        : "hover:border-white/15",
                                     "p-5 text-center"
                                 )}
                             >

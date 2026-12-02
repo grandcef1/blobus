@@ -71,9 +71,7 @@ export function ModeSelectionStep({
                                 WIZARD_CARD_RADIUS,
                                 FOCUS_RING,
                                 "transition-colors",
-                                isSelected
-                                    ? "border-white/20 bg-white/10"
-                                    : "hover:border-white/15 hover:bg-white/[0.06]",
+                                isSelected ? "border-white/20" : "hover:border-white/15",
                                 "relative flex h-full items-start gap-4 p-5 text-left"
                             )}
                         >

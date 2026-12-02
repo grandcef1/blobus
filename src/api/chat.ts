@@ -603,18 +603,24 @@ function readHistoryMessage(value: unknown): ChatHistoryMessage | null {
     };
 }
 
-/** История сессии: сообщения и план текущего урока (карточка цели над лентой). */
+/** История сессии: сообщения, план текущего урока и срок паузы за грубость. */
 export interface ChatHistory {
     readonly messages: readonly ChatHistoryMessage[];
     readonly plan: ChatLessonPlan | null;
+    /**
+     * Пауза чата за грубость: ISO-время окончания, null — паузы нет (старый сервер или чистая история).
+     * Клиент не считает её сам: срок ставит сервер, поэтому пауза переживает перезагрузку ленты.
+     */
+    readonly cooldownUntil: string | null;
 }
 
 // ARCHITECT: история читается cookie-сессией через apiFetch (CSRF GET-у не нужен, 401 обновляется транспортом).
 // Чужая и несуществующая сессия отвечают 404: для ленты это «диалог не найден», и хук показывает полосу ошибки.
 export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> {
-    const { messages, plan } = await apiFetch<{
+    const { messages, plan, cooldownUntil } = await apiFetch<{
         readonly messages: readonly unknown[];
         readonly plan?: unknown;
+        readonly cooldownUntil?: unknown;
     }>(`/chat/history?sessionId=${encodeURIComponent(sessionId)}`);
 
     if (!Array.isArray(messages)) throw new ApiError(500, STREAM_FAILED);
@@ -628,7 +634,12 @@ export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> 
     }
 
     // ARCHITECT: план необязателен: сервер без плана (старая версия) просто не рисует карточку цели.
-    return { messages: history, plan: plan === undefined ? null : readPlan(plan) };
+    return {
+        messages: history,
+        plan: plan === undefined ? null : readPlan(plan),
+        // ARCHITECT: срок паузы — данные сервера: чужая форма (не строка) читается как «паузы нет» (§16.8).
+        cooldownUntil: readString(cooldownUntil, 64),
+    };
 }
 
 /**

@@ -43,7 +43,7 @@ export function AuthProviderButtons({ onGoogle }: AuthProviderButtonsProps) {
     if (!isGoogleEnabled(providers)) return null;
 
     return (
-        <div className="mb-6 flex flex-col gap-6">
+        <div className="flex flex-col gap-6">
             <GoogleAuthButton onAuthenticated={onGoogle} />
 
             <div className="flex items-center gap-3">
@@ -54,4 +54,3 @@ export function AuthProviderButtons({ onGoogle }: AuthProviderButtonsProps) {
         </div>
     );
 }
-

@@ -121,12 +121,12 @@ export function AuthForm({ mode, onModeChange, onAuthenticated, showTabs = true 
     };
 
     return (
-        <div>
-            {showTabs && onModeChange && <AuthModeTabs mode={mode} onChange={handleModeChange} />}
-
-            {/* ARCHITECT: провайдеры идут первыми — путь в один клик виден до полей, «или» отделяет
-                их от формы email/пароль. */}
+        <div className="flex flex-col gap-4">
+            {/* ARCHITECT: провайдеры идут первыми — путь в один клик виден до выбора режима и полей,
+                «или» отделяет их от формы email/пароль. */}
             <AuthProviderButtons onGoogle={handleGoogle} />
+
+            {showTabs && onModeChange && <AuthModeTabs mode={mode} onChange={handleModeChange} />}
 
             <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6">
                 {mode === "register" && (

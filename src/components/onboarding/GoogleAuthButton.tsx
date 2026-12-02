@@ -1,13 +1,11 @@
 // ARCHITECT: вход через Google — мок OAuth: реальный поток пойдёт через бэкенд
 // (/auth/google), здесь имитация ответа с loading-состоянием, чтобы кнопка давала фидбек.
-// ARCHITECT: поверхность вторичной кнопки — матовая (onboardingSurface: border-white/5,
-// на ховере border-white/15), без blur; она читается в одном ряду с плитками.
+// ARCHITECT: поверхность вторичной кнопки — матовая чёрная (border-white/10, на ховере
+// border-white/25), без blur: Google-кнопка стоит первым шагом входа, а не в ряду плиток.
 
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { cn } from "@/lib/utils";
-import { WIZARD_CARD } from "@/components/shared/onboardingSurface";
 import { GoogleIcon } from "./GoogleIcon";
 
 interface GoogleAuthButtonProps {
@@ -29,10 +27,7 @@ export function GoogleAuthButton({ onAuthenticated }: GoogleAuthButtonProps) {
             type="button"
             onClick={handleClick}
             disabled={isLoading}
-            className={cn(
-                "flex min-h-11 w-full items-center justify-center gap-2.5 rounded-full text-sm font-medium text-[#f0f0f5] transition-colors hover:border-white/15 hover:bg-white/[0.06] disabled:opacity-60",
-                WIZARD_CARD
-            )}
+            className="flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-white/10 bg-[#0d0d0d] text-sm font-medium text-[#f0f0f5] transition-colors hover:border-white/25 disabled:opacity-60"
         >
             {isLoading ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />

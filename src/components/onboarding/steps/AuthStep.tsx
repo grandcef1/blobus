@@ -16,7 +16,10 @@ import { StepHeader } from "@/components/onboarding/StepHeader";
 import { AuthForm } from "@/components/auth/AuthForm";
 import type { AuthMode } from "@/components/onboarding/AuthModeTabs";
 import { ONBOARDING_STEP_TITLE_KEYS } from "@/types/onboarding";
-import { WIZARD_SECONDARY_BUTTON } from "@/components/shared/onboardingSurface";
+import {
+    WIZARD_AUTH_CARD_RADIUS,
+    WIZARD_SECONDARY_BUTTON,
+} from "@/components/shared/onboardingSurface";
 import type { AuthUser } from "@/api/auth";
 
 interface AuthStepProps {
@@ -56,7 +59,7 @@ export function AuthStep({ onNext, onBack, step, totalSteps }: AuthStepProps) {
                 totalSteps={totalSteps}
             />
 
-            <StepCard>
+            <StepCard className={WIZARD_AUTH_CARD_RADIUS}>
                 <AuthForm
                     mode={mode}
                     onModeChange={setMode}

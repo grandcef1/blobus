@@ -1,12 +1,10 @@
-// ARCHITECT: табы вход/регистрация — вынесены из AuthStep,
-// чтобы компонент не превысил лимит 150 строк после добавления Google-входа.
-// ARCHITECT: поверхность таба — матовая (onboardingSurface, без blur), активный таб
-// использует общий токен заливки SELECTED_FILL.
+// ARCHITECT: табы вход/регистрация — минималистичный текстовый переключатель без коробочной
+// поверхности: активный #f0f0f5 с тонким подчёркиванием 1px, неактивный /50 hover /80. Вынесены
+// из AuthForm, чтобы не превышать лимит строк; семантика tablist/tab/aria-selected сохранена.
 
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
-import { SELECTED_FILL } from "@/lib/surfaces";
-import { WIZARD_CARD } from "@/components/shared/onboardingSurface";
+import { FOCUS_RING } from "@/lib/surfaces";
 
 export type AuthMode = "login" | "register";
 
@@ -24,28 +22,29 @@ export function AuthModeTabs({ mode, onChange }: AuthModeTabsProps) {
     const { t } = useTranslation("onboarding");
 
     return (
-        <div
-            className={cn("mb-6 flex rounded-xl p-1", WIZARD_CARD)}
-            role="tablist"
-            aria-label={t("auth.tabsLabel")}
-        >
-            {TABS.map((tab) => (
-                <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={mode === tab.id}
-                    onClick={() => onChange(tab.id)}
-                    className={cn(
-                        "min-h-11 flex-1 rounded-lg text-sm font-medium transition-colors",
-                        mode === tab.id
-                            ? cn(SELECTED_FILL, "text-[#f0f0f5]")
-                            : "text-[#f0f0f5]/50 hover:text-[#f0f0f5]/80"
-                    )}
-                >
-                    {t(tab.labelKey)}
-                </button>
-            ))}
+        <div className="flex gap-6" role="tablist" aria-label={t("auth.tabsLabel")}>
+            {TABS.map((tab) => {
+                const isActive = mode === tab.id;
+
+                return (
+                    <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => onChange(tab.id)}
+                        className={cn(
+                            "relative min-h-11 text-sm font-medium transition-colors after:absolute after:inset-x-0 after:-bottom-0.5 after:h-px after:content-['']",
+                            isActive
+                                ? "text-[#f0f0f5] after:bg-[#f0f0f5]"
+                                : "text-[#f0f0f5]/50 after:bg-transparent hover:text-[#f0f0f5]/80",
+                            FOCUS_RING
+                        )}
+                    >
+                        {t(tab.labelKey)}
+                    </button>
+                );
+            })}
         </div>
     );
 }

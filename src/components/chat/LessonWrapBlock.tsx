@@ -53,6 +53,13 @@ export function LessonWrapBlock({ words, plan = null }: LessonWrapBlockProps) {
                 {t("wrap.progress", { shown, total: words.length, produced })}
             </p>
 
+            {/* ARCHITECT: тему следующего урока присылает сервер только в итоговом ходу: клиент её не выводит. */}
+            {plan?.nextTopic ? (
+                <p className="mt-3 text-xs text-[#f0f0f5]/60">
+                    {t("wrap.nextTopic", { topic: plan.nextTopic })}
+                </p>
+            ) : null}
+
             <p className="mt-1 text-[11px] text-[#f0f0f5]/40">{t("wrap.dictionary")}</p>
         </section>
     );

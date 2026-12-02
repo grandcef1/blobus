@@ -231,6 +231,96 @@ export const WORD_BANK: Record<string, WordEntry> = {
         es: "restricción",
         example: "Time is the main constraint here.",
     },
+    laundry: {
+        ru: "стирка",
+        en: "clothes that need washing",
+        es: "colada",
+        example: "I do the laundry on Sunday.",
+    },
+    grocery: {
+        ru: "продукты",
+        en: "food you buy in a shop",
+        es: "comestibles",
+        example: "The grocery list is on the fridge.",
+    },
+    commute: {
+        ru: "дорога на работу",
+        en: "the trip to work and back",
+        es: "trayecto al trabajo",
+        example: "My commute takes forty minutes.",
+    },
+    hobby: {
+        ru: "хобби",
+        en: "something you enjoy in free time",
+        es: "afición",
+        example: "Reading is my main hobby.",
+    },
+    chore: {
+        ru: "домашнее дело",
+        en: "a small regular house task",
+        es: "tarea doméstica",
+        example: "Every chore takes ten minutes.",
+    },
+    insight: {
+        ru: "понимание",
+        en: "a clear understanding of something",
+        es: "perspectiva",
+        example: "The report gave me real insight.",
+    },
+    budget: {
+        ru: "бюджет",
+        en: "the money you plan to spend",
+        es: "presupuesto",
+        example: "We set the budget on Monday.",
+    },
+    concern: {
+        ru: "опасение",
+        en: "a worry about something",
+        es: "preocupación",
+        example: "That concern is worth checking.",
+    },
+    approach: {
+        ru: "подход",
+        en: "the way you deal with something",
+        es: "enfoque",
+        example: "Her approach saves a lot of time.",
+    },
+    handle: {
+        ru: "справляться",
+        en: "to deal with something",
+        es: "manejar",
+        example: "I can handle two tasks at once.",
+    },
+    inference: {
+        ru: "вывод",
+        en: "a conclusion from evidence",
+        es: "inferencia",
+        example: "That inference is too quick.",
+    },
+    threshold: {
+        ru: "порог",
+        en: "the point where something changes",
+        es: "umbral",
+        example: "We crossed the risk threshold.",
+    },
+    caveat: {
+        ru: "оговорка",
+        en: "a warning that limits a claim",
+        es: "advertencia",
+        example: "One caveat changes the result.",
+    },
+    robustness: {
+        ru: "устойчивость",
+        en: "the ability to keep working",
+        es: "robustez",
+        example: "Robustness matters more than speed.",
+    },
+    ambiguity: {
+        ru: "неоднозначность",
+        en: "the state of being unclear",
+        es: "ambigüedad",
+        example: "The ambiguity slowed the team down.",
+    },
 };
 
 /** Сцена по id: неизвестный id (старая строка) ведёт себя как первая сцена каталога. */
@@ -423,6 +513,21 @@ export const WORD_QUIZ_BANK: Record<string, readonly string[]> = {
     leverage: ["Money gives them leverage.", "He lost all the leverage."],
     nuance: ["I missed that nuance.", "This nuance matters a lot."],
     constraint: ["The budget is a constraint.", "We work under one constraint."],
+    laundry: ["The laundry is still wet.", "She finished the laundry early."],
+    grocery: ["The grocery bill went up.", "We shared the grocery bag."],
+    commute: ["His commute ends at nine.", "The commute is quiet in May."],
+    hobby: ["Music is a cheap hobby.", "My hobby takes one evening."],
+    chore: ["The last chore is the sink.", "He forgot one chore again."],
+    insight: ["That insight saved the week.", "Her insight was correct."],
+    budget: ["The budget is almost gone.", "We doubled the budget."],
+    concern: ["My main concern is time.", "The concern faded by Friday."],
+    approach: ["Their approach worked well.", "This approach needs a test."],
+    handle: ["She can handle the calls.", "I handle the reports myself."],
+    inference: ["The inference was too strong.", "His inference missed a fact."],
+    threshold: ["The threshold is quite low.", "We raised the threshold."],
+    caveat: ["He added one caveat.", "The caveat is easy to miss."],
+    robustness: ["Robustness comes from tests.", "We tested the robustness first."],
+    ambiguity: ["The ambiguity caused a delay.", "Remove the ambiguity early."],
 };
 
 /** Банк викторин слова: у незнакомого слова банка нет — пустой список. */

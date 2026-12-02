@@ -162,6 +162,8 @@ export interface ChatLessonPlan {
     readonly closed: boolean;
     /** Этап урока из состояния движка (S0..S6). */
     readonly stage: string;
+    /** Тема следующего урока: сервер присылает её только в итоговом блоке; иначе null или поля нет. */
+    readonly nextTopic?: string | null;
 }
 
 // ARCHITECT: ответ на задание уходит отдельным вызовом (/chat/quiz-answer), а не вместе со следующим
@@ -430,6 +432,9 @@ function readPlan(value: unknown): ChatLessonPlan | null {
         // поэтому клиент не выводит терминальное состояние сам (§16.8).
         closed: record.closed === true,
         stage: readString(record.stage, 8) ?? "S0",
+        // ARCHITECT: тема следующего урока приходит только в закрытом уроке: старое DTO без поля читается как
+        // «темы нет», поэтому клиент ничего не додумывает (§16.8).
+        nextTopic: readString(record.nextTopic, 300),
     };
 }
 

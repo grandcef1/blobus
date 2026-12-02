@@ -35,6 +35,7 @@ import {
     toLessonPlanDto,
 } from "../chat/lessonPlan.ts";
 import type { LessonLevel, LessonPlan, PlanLocale } from "../chat/lessonPlan.ts";
+import { loadRoadmap } from "../chat/roadmap.ts";
 import {
     applyTurn,
     buildLessonState,
@@ -489,6 +490,7 @@ async function resolveLesson(
     client: ServiceClient,
     input: {
         readonly sessionId: string;
+        readonly userId: string;
         readonly dailyMinutes: number;
         readonly level: LessonLevel;
         readonly mode: string;
@@ -496,6 +498,18 @@ async function resolveLesson(
     }
 ): Promise<ResolvedLesson> {
     const planInput = { level: input.level, mode: modeOf(input.mode), locale: input.locale };
+    // ARCHITECT: план собирается один раз на урок и ведёт его дальше пройденного: правило и слова приходят из
+    // дорожной карты ученика, поэтому карту читаем здесь же, а не на каждом ходу (§ дорожная карта).
+    const planWithRoadmap = async (): Promise<LessonPlan> =>
+        buildLessonPlan({
+            ...planInput,
+            roadmap: await loadRoadmap(client, {
+                userId: input.userId,
+                level: input.level,
+                mode: modeOf(input.mode),
+                locale: input.locale,
+            }),
+        });
     const existing = await client
         .from("lessons")
         .select("id, plan")
@@ -515,7 +529,7 @@ async function resolveLesson(
         if (document !== null)
             return { id: row.data.id, plan: document.plan, state: document.state };
 
-        const rebuilt = buildLessonPlan(planInput);
+        const rebuilt = await planWithRoadmap();
         const written = await client
             .from("lessons")
             .update({ plan: rebuilt })
@@ -531,7 +545,7 @@ async function resolveLesson(
         .insert({
             session_id: input.sessionId,
             daily_minutes: input.dailyMinutes,
-            plan: buildLessonPlan(planInput),
+            plan: await planWithRoadmap(),
         })
         .select("id, plan")
         .single();
@@ -546,7 +560,7 @@ async function resolveLesson(
 
     return {
         id: inserted.data.id,
-        plan: document?.plan ?? buildLessonPlan(planInput),
+        plan: document?.plan ?? (await planWithRoadmap()),
         state: document?.state ?? null,
     };
 }
@@ -997,6 +1011,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         // задаёт сервер, а не модель, поэтому урок идёт по одному плану от первого хода до итога.
         const lesson = await resolveLesson(service, {
             sessionId: sessionRow.data.id,
+            userId: payload.userId,
             dailyMinutes: profileRow.data.daily_minutes,
             level: placementRow.data.level,
             mode: sessionRow.data.mode,

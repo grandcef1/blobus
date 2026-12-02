@@ -8,6 +8,7 @@ import { z } from "zod";
 import { buildLessonPlan, modeOf, LESSON_LEVELS } from "./lessonPlan.ts";
 import type { LessonLevel, LessonPlan, PlanLocale } from "./lessonPlan.ts";
 import { sceneOpening } from "./lessonCatalog.ts";
+import { loadRoadmap } from "./roadmap.ts";
 import { buildLessonState } from "./lessonState.ts";
 import type { createServiceClient } from "../supabase.ts";
 import type { Tutor } from "../tutorCatalog.ts";
@@ -151,6 +152,14 @@ export async function writeSessionGreeting(
               level: placementRow.data.level,
               mode: modeOf(input.mode),
               locale: row.data.locale,
+              // ARCHITECT: план ведёт дорожная карта ученика: правило и слова берутся из его прошлых уроков и
+              // словаря, поэтому второй урок не повторяет первый (§ дорожная карта).
+              roadmap: await loadRoadmap(client, {
+                  userId: input.userId,
+                  level: placementRow.data.level,
+                  mode: modeOf(input.mode),
+                  locale: row.data.locale,
+              }),
           })
         : null;
     // ARCHITECT: открывающее задание сервер пишет сам, вместе с приветствием, поэтому сцену и состояние

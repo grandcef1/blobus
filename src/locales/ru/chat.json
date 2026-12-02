@@ -120,6 +120,7 @@
   "wrap": {
     "doneTitle": "Урок завершён",
     "progress": "Введено {{shown}} из {{total}} · употреблено {{produced}}",
+    "nextTopic": "Следующий урок: {{topic}}",
     "newLesson": "Новый урок",
     "terminal": "Урок завершён. Новых сообщений нет.",
     "dictionary": "Все слова урока уже в словаре",

@@ -120,6 +120,7 @@
   "wrap": {
     "doneTitle": "Lección terminada",
     "progress": "Mostradas {{shown}} de {{total}} · usadas {{produced}}",
+    "nextTopic": "Próxima lección: {{topic}}",
     "newLesson": "Nueva lección",
     "terminal": "Lección terminada. No hay mensajes nuevos.",
     "dictionary": "Todas las palabras de la lección ya están en tu vocabulario",

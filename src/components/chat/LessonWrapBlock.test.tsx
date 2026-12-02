@@ -57,4 +57,49 @@ describe("LessonWrapBlock", () => {
         // Терминальное действие живёт в панели RealChatView: у блока слов кнопки нет.
         expect(screen.queryByRole("button")).not.toBeInTheDocument();
     });
+
+    it("5.4 тему следующего урока показывает сервер, а не клиент", () => {
+        render(
+            <LessonWrapBlock
+                words={[{ word: "deadline", meaning: "срок", status: "introduced" }]}
+                plan={{
+                    goal: "Цель",
+                    rule: "Правило",
+                    step: 6,
+                    total: 6,
+                    wordsDone: 1,
+                    wordsTotal: 1,
+                    completed: true,
+                    closed: true,
+                    stage: "S6",
+                    nextTopic: "Past Simple для рассказа о прошлом",
+                }}
+            />
+        );
+
+        expect(
+            screen.getByText("Следующий урок: Past Simple для рассказа о прошлом")
+        ).toBeInTheDocument();
+    });
+
+    it("5.5 без темы строки о следующем уроке нет", () => {
+        render(
+            <LessonWrapBlock
+                words={[{ word: "deadline", meaning: "срок", status: "introduced" }]}
+                plan={{
+                    goal: "Цель",
+                    rule: "Правило",
+                    step: 6,
+                    total: 6,
+                    wordsDone: 1,
+                    wordsTotal: 1,
+                    completed: true,
+                    closed: true,
+                    stage: "S6",
+                }}
+            />
+        );
+
+        expect(screen.queryByText(/Следующий урок/)).not.toBeInTheDocument();
+    });
 });

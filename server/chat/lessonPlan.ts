@@ -52,6 +52,11 @@ export type LessonPlan = {
     /** Серия ходов без значимых ошибок. */
     readonly streak: number;
     readonly completed: boolean;
+    /**
+     * Тема следующего урока из дорожной карты: показывается в итоговом блоке, пока урок идёт — наружу не
+     * уходит. null — карты нет (старая запись), темы тоже нет.
+     */
+    readonly nextTopic: string | null;
 };
 
 const BAND_BY_LEVEL: Record<LessonLevel, LevelBand> = {
@@ -127,11 +132,59 @@ const MODE_RULES: Record<PlanLocale, Record<LessonMode, string>> = {
 };
 
 /** Целевые слова урока по полосе уровня: пять слов, ученику не показываются. */
-const BAND_WORDS: Record<LevelBand, readonly string[]> = {
-    basic: ["breakfast", "weekend", "neighbour", "tired", "shopping"],
-    middle: ["deadline", "improve", "decision", "reliable", "opportunity"],
-    advanced: ["trade-off", "assumption", "leverage", "nuance", "constraint"],
+// ARCHITECT: пул полосы — источник выбора для дорожной карты: урок берёт пять ещё не изученных слов, а без
+// карты (первый урок, старая запись) — первые пять, поэтому прежний план не меняется (§ дорожная карта).
+const BAND_WORD_POOL: Record<LevelBand, readonly string[]> = {
+    basic: [
+        "breakfast",
+        "weekend",
+        "neighbour",
+        "tired",
+        "shopping",
+        "laundry",
+        "grocery",
+        "commute",
+        "hobby",
+        "chore",
+    ],
+    middle: [
+        "deadline",
+        "improve",
+        "decision",
+        "reliable",
+        "opportunity",
+        "insight",
+        "budget",
+        "concern",
+        "approach",
+        "handle",
+    ],
+    advanced: [
+        "trade-off",
+        "assumption",
+        "leverage",
+        "nuance",
+        "constraint",
+        "inference",
+        "threshold",
+        "caveat",
+        "robustness",
+        "ambiguity",
+    ],
 };
+
+/** Пул слов полосы уровня: из него дорожная карта выбирает целевые слова урока. */
+export function bandWordPool(level: LessonLevel): readonly string[] {
+    return BAND_WORD_POOL[BAND_BY_LEVEL[level]];
+}
+
+/** Правило режима: первое правило круга дорожной карты. */
+export function modeRule(locale: PlanLocale, mode: LessonMode): string {
+    return MODE_RULES[locale][mode];
+}
+
+/** Сколько слов берёт один урок: пять слов — длина урока, а не размер пула полосы. */
+export const LESSON_WORD_COUNT = 5;
 
 /** Порядок активностей урока: ротация обходит этот круг, подряд ничего не повторяется. */
 export const ACTIVITY_CYCLE: readonly LessonActivityId[] = [
@@ -179,6 +232,9 @@ const LessonPlanSchema = z.strictObject({
     step: z.number().int().min(0).max(8),
     streak: z.number().int().min(0).max(999),
     completed: z.boolean(),
+    // ARCHITECT: тема следующего урока появилась вместе с дорожной картой и потому с дефолтом: план, записанный
+    // до неё, читается как «темы нет», а прогресс урока не теряется.
+    nextTopic: z.string().min(1).max(300).nullable().default(null),
 });
 
 /** План из jsonb: null — строка пуста, бита или записана другой версией; вызывающий строит новый план. */
@@ -188,10 +244,19 @@ export function readLessonPlan(value: unknown): LessonPlan | null {
     return parsed.success ? parsed.data : null;
 }
 
+/** Часть дорожной карты ученика, которую берёт план урока: правило, слова и тема следующего занятия. */
+export interface PlanRoadmap {
+    readonly rule: string;
+    readonly targetWords: readonly string[];
+    readonly nextTopic: string;
+}
+
 export interface LessonPlanInput {
     readonly level: LessonLevel;
     readonly mode: LessonMode;
     readonly locale: PlanLocale;
+    /** Дорожная карта ученика: ведёт правило и слова урока дальше пройденного (§ дорожная карта). */
+    readonly roadmap?: PlanRoadmap | null;
 }
 
 // ARCHITECT: вход в круг активностей зависит только от уровня и режима: у одинаковых уроков план один и тот
@@ -210,19 +275,25 @@ function activitiesFor(level: LessonLevel, mode: LessonMode): LessonActivityId[]
 /** План урока по уровню и режиму: то же сочетание всегда даёт тот же план. */
 export function buildLessonPlan(input: LessonPlanInput): LessonPlan {
     const band = BAND_BY_LEVEL[input.level];
+    // ARCHITECT: дорожная карта сильнее выбора по уровню: правило и слова берутся из пройденного, а без карты
+    // план собирается по уровню и режиму — как до карты (§ дорожная карта).
+    const roadmap = input.roadmap ?? null;
 
     return {
         version: 1,
         mode: input.mode,
         level: input.level,
         goal: `${MODE_GOALS[input.locale][input.mode]} ${BAND_FOCUS[input.locale][band]}`,
-        rule: MODE_RULES[input.locale][input.mode],
-        targetWords: [...BAND_WORDS[band]],
+        rule: roadmap?.rule ?? MODE_RULES[input.locale][input.mode],
+        targetWords: [
+            ...(roadmap?.targetWords ?? BAND_WORD_POOL[band].slice(0, LESSON_WORD_COUNT)),
+        ],
         usedWords: [],
         activities: activitiesFor(input.level, input.mode),
         step: 0,
         streak: 0,
         completed: false,
+        nextTopic: roadmap?.nextTopic ?? null,
     };
 }
 
@@ -294,6 +365,8 @@ export interface LessonPlanDto {
     readonly closed: boolean;
     /** Этап урока (S0..S6) из состояния движка, а не шаг плана C-10. */
     readonly stage: LessonStage;
+    /** Тема следующего урока: уходит клиенту только в закрытом уроке, иначе null. */
+    readonly nextTopic: string | null;
 }
 
 /**
@@ -311,5 +384,8 @@ export function toLessonPlanDto(plan: LessonPlan, state: LessonState | null): Le
         completed: plan.completed,
         closed: state?.closed ?? false,
         stage: state?.stage ?? "S0",
+        // ARCHITECT: тема следующего урока — часть итогового блока: пока урок идёт, наружу она не уходит,
+        // поэтому подсказкой по следующему занятию не становится (§16.6).
+        nextTopic: state?.closed === true ? plan.nextTopic : null,
     };
 }

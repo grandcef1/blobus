@@ -14,6 +14,7 @@ import {
     revealWord,
     toLessonPlanDto,
 } from "./lessonPlan.ts";
+import { buildLessonState } from "./lessonState.ts";
 
 const MODES = ["interview", "speaking", "grammar", "general"] as const;
 const LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;
@@ -156,6 +157,7 @@ describe("DTO плана", () => {
             "closed",
             "completed",
             "goal",
+            "nextTopic",
             "rule",
             "stage",
             "step",
@@ -173,5 +175,72 @@ describe("DTO плана", () => {
         expect(readLessonPlan(null)).toBeNull();
         expect(readLessonPlan({ version: 2 })).toBeNull();
         expect(readLessonPlan({ ...plan, extra: "лишнее поле" })).toBeNull();
+    });
+
+    it("старый план без темы следующего урока читается как «темы нет»", () => {
+        const plan = buildLessonPlan({ level: "B1", mode: "speaking", locale: "ru" });
+        const legacy: Record<string, unknown> = { ...plan };
+
+        delete legacy.nextTopic;
+
+        expect(readLessonPlan(legacy)?.nextTopic).toBeNull();
+    });
+
+    it("тема следующего урока уходит клиенту только в закрытом уроке", () => {
+        const plan = buildLessonPlan({
+            level: "B1",
+            mode: "speaking",
+            locale: "ru",
+            roadmap: {
+                rule: "Past Simple для рассказа о прошлом",
+                targetWords: ["insight", "budget", "concern", "approach", "handle"],
+                nextTopic: "вопросы и отрицания в Past Simple",
+            },
+        });
+        const state = buildLessonState({
+            level: "B1",
+            mode: "speaking",
+            locale: "ru",
+            plan,
+            turnsLeft: 3,
+        });
+
+        expect(toLessonPlanDto(plan, state).nextTopic).toBeNull();
+        expect(toLessonPlanDto(plan, { ...state, closed: true }).nextTopic).toBe(
+            "вопросы и отрицания в Past Simple"
+        );
+    });
+});
+
+describe("дорожная карта", () => {
+    it("задаёт правило, целевые слова и тему следующего урока", () => {
+        const plan = buildLessonPlan({
+            level: "B1",
+            mode: "speaking",
+            locale: "ru",
+            roadmap: {
+                rule: "Past Simple для рассказа о прошлом",
+                targetWords: ["insight", "budget", "concern", "approach", "handle"],
+                nextTopic: "вопросы и отрицания в Past Simple",
+            },
+        });
+
+        expect(plan.rule).toBe("Past Simple для рассказа о прошлом");
+        expect(plan.targetWords).toEqual(["insight", "budget", "concern", "approach", "handle"]);
+        expect(plan.nextTopic).toBe("вопросы и отрицания в Past Simple");
+    });
+
+    it("без карты план прежний: правило режима, первые пять слов пула, темы нет", () => {
+        const plan = buildLessonPlan({ level: "B1", mode: "speaking", locale: "ru" });
+
+        expect(plan.rule).toBe("Present Simple для привычек и рутины");
+        expect(plan.targetWords).toEqual([
+            "deadline",
+            "improve",
+            "decision",
+            "reliable",
+            "opportunity",
+        ]);
+        expect(plan.nextTopic).toBeNull();
     });
 });

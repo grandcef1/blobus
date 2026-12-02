@@ -41,8 +41,7 @@
     "title": "Использование",
     "lessons": "Уроки",
     "messages": "Сообщения с репетитором",
-    "counter": "{{used}} из {{limit}}",
-    "unlimited": "Без ограничений"
+    "counter": "{{used}} из {{limit}}"
   },
   "invoices": {
     "title": "Платежи",

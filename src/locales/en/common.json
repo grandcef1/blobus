@@ -13,8 +13,7 @@
     "startFree": "Start free",
     "login": "Log in",
     "details": "Read more",
-    "close": "Close",
-    "continue": "Continue"
+    "close": "Close"
   },
   "a11y": {
     "openMenu": "Open menu",

@@ -1124,36 +1124,53 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             // слово уже некуда (§спец. 5).
             const wordGate = !hasError || directives.pacing === "FINAL";
             const lessonWord = directives.nextWord;
-            // ARCHITECT: карточку слова модель может не отдать — тогда её собирает сервер из своих данных, и ход
-            // не теряет слово урока (§спец. 7). Карточка модели на нерасписанном ходу отбрасывается: расписание
-            // слов ведёт сервер, иначе словарь наполнялся бы каждый ход.
-            const wordAllowed = wordGate && lessonWord !== null;
-            // ARCHITECT: карточку модели принимаем только на то слово урока, которое вводится этим ходом:
-            // чужое слово заменяет серверная карточка, поэтому статус introduced ставится ровно за показанную
-            // карточку, а не за упоминание слова в тексте (§5).
-            const modelWord = lessonWord === null ? null : (cards?.vocabWord ?? null);
-            const onTargetWord =
-                modelWord !== null &&
-                lessonWord !== null &&
-                normalizeSentence(modelWord.term) === normalizeSentence(lessonWord.word);
-            const shownWord: VocabWord | null =
-                !wordAllowed || lessonWord === null
-                    ? null
-                    : onTargetWord && modelWord !== null
-                      ? modelWord
-                      : fallbackWordCard(lessonWord);
             const errorType = errorCorrection === null ? null : errorCorrection.errorType;
             const modelQuiz = cards === null ? null : cards.quiz;
             const requiredQuizType = nextQuizType(state, errorType);
-            // ARCHITECT: анти-спойлер викторины исполняет сервер, а не модель: карточка принимается только по
-            // уже показанному слову и с новым предложением (не примером карточки), иначе её собирает сервер, а
-            // если введённых слов нет — викторина снимается вовсе. Тип сервер задаёт для собранных им карточек:
-            // карточка из его примеров выдала бы целевое слово урока, которое до WRAP наружу не уходит (§6, §7).
             const quizWanted = !cyrillic && (directives.quizRequired || hasError);
+            // ARCHITECT: обязательная викторина не исчезает на ранних ходах: если серверный квиз без введённого
+            // слова не собрать (модельного нет или он небезопасен), СНАЧАЛА вводим очередное слово карточкой
+            // (осознанное исключение мягкого гейта §5), затем строим банк-квиз по нему. Если модельный квиз
+            // безопасен сам, карточку не навязываем — на ходу с ошибкой слова урока не вводятся (§5).
+            const safeWithoutWord =
+                modelQuiz !== null || quizWanted
+                    ? resolveLessonQuiz(state, modelQuiz, requiredQuizType, null)
+                    : null;
+            // ARCHITECT: обязательная викторина не исчезает и когда банк введённых слов исчерпан: тогда сервер
+            // вводит очередное скрытое слово карточкой, а викторина строится из его банка. Это осознанное
+            // исключение мягкого гейта ошибки (§5): без слова викторину собирать не из чего (§6, §8).
+            const quizWord =
+                lessonWord ??
+                (quizWanted && safeWithoutWord === null
+                    ? (state.words.find((word) => word.status === "hidden") ?? null)
+                    : null);
+            const quizNeedsWord = quizWanted && safeWithoutWord === null && quizWord !== null;
+            // ARCHITECT: карточку слова модель может не отдать — тогда её собирает сервер из своих данных, и ход
+            // не теряет слово урока (§спец. 7). Карточка модели на нерасписанном ходу отбрасывается: расписание
+            // слов ведёт сервер, иначе словарь наполнялся бы каждый ход.
+            const wordAllowed = (wordGate || quizNeedsWord) && quizWord !== null;
+            // ARCHITECT: карточку модели принимаем только на то слово урока, которое вводится этим ходом:
+            // чужое слово заменяет серверная карточка, поэтому статус introduced ставится ровно за показанную
+            // карточку, а не за упоминание слова в тексте (§5).
+            const modelWord = quizWord === null ? null : (cards?.vocabWord ?? null);
+            const onTargetWord =
+                modelWord !== null &&
+                quizWord !== null &&
+                normalizeSentence(modelWord.term) === normalizeSentence(quizWord.word);
+            const shownWord: VocabWord | null =
+                !wordAllowed || quizWord === null
+                    ? null
+                    : onTargetWord && modelWord !== null
+                      ? modelWord
+                      : fallbackWordCard(quizWord);
+            // ARCHITECT: викторину сервер строит по введённому слову, а если его ещё нет — по слову этого хода:
+            // карточка показана выше, поэтому спойлера нет.
+            const quizFallbackWord = quizWord;
             const requiredCard: Quiz | null = cyrillic
                 ? null
                 : modelQuiz !== null || quizWanted
-                  ? resolveLessonQuiz(state, modelQuiz, requiredQuizType)
+                  ? (safeWithoutWord ??
+                    resolveLessonQuiz(state, modelQuiz, requiredQuizType, quizFallbackWord))
                   : null;
             // ARCHITECT: слово попадает в словарь в тот же момент, что и карточка: иначе карточка обещала бы
             // сохранение, которого не было. Частота карточек — расписание движка, а не шаг плана.
@@ -1231,7 +1248,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 hasError,
                 errorType,
                 quizCorrect,
-                introducedWord: wordAllowed ? (lessonWord?.word ?? null) : null,
+                introducedWord: wordAllowed ? (quizWord?.word ?? null) : null,
                 recognizedWord:
                     quizCorrect === true ? quizWordIn(state.words, history.lastQuiz) : null,
                 producedWord: producedWordIn(state.words, message),

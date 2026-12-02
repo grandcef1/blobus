@@ -659,15 +659,15 @@ interface StageInput {
 
 /** Этап следующего хода: переходы заданы спецификацией, а не моделью. */
 function nextStage(input: StageInput): LessonStage {
-    // ARCHITECT: итог наступает на последних 1-2 ходах, а не по освоенному правилу: досрочная цель переводит
-    // урок в закрепление S5, и он идёт до остатка turns_left <= 1 или потолка ходов (§3).
-    if (input.turnsLeft <= 1 || input.turnIndex >= MAX_LESSON_TURNS) return "S6";
+    // ARCHITECT: последний ход (остаток 0) или потолок ходов отправляют урок в итог; S5 — закрепление, и он
+    // держит урок до последних 1-2 ходов, а не завершает его по освоенному правилу (§3).
+    if (input.turnsLeft <= 0 || input.turnIndex >= MAX_LESSON_TURNS) return "S6";
     if (input.previous === "S6") return "S6";
     if (input.rule.open_error !== null && input.rule.open_error.count >= WEAK_PATTERN_LIMIT)
         return "S4";
     if (input.previous === "S4") return "S3";
-    // ARCHITECT: S5 — закрепление: два верных ответа больше не завершают урок сами по себе.
-    if (input.previous === "S5") return "S5";
+    // ARCHITECT: S5 — закрепление: два верных ответа больше не завершают урок; итог — на последних 1-2 ходах.
+    if (input.previous === "S5") return input.turnsLeft <= 1 ? "S6" : "S5";
     // ARCHITECT: этап считается для предстоящего хода: после хода 1 идёт разминка S2, с хода 4 — практика.
     const upcoming = input.turnIndex + 1;
 
@@ -856,25 +856,33 @@ export function fallbackQuiz(
     return { type: "gap-fill", prompt: `Fill in the gap: ${gap}`, answer: word.word };
 }
 
-/** Модельная викторина допустима, только если её слово уже введено, предложение новое и не равно примеру. */
-function isSafeModelQuiz(state: LessonState, quiz: Quiz): boolean {
-    const term = quizWordIn(state.words, quiz);
-    const word =
-        term === null
-            ? null
-            : (state.words.find(
-                  (item) => normalizeSentence(item.word) === normalizeSentence(term)
-              ) ?? null);
-
-    if (word === null || word.status === "hidden") return false;
-
+/**
+ * Модельная викторина безопасна, если она не спойлерит и не повторяется: слово квиза не hidden (введено
+ * ранее или карточкой этого хода), предложение новое и не равно примеру карточки. Квиз, не задевающий целевые
+ * слова, спойлерить нечего — принимается как есть, а тип модели не перетирается маппингом (§6).
+ */
+function isSafeModelQuiz(state: LessonState, quiz: Quiz, currentWord: LessonWord | null): boolean {
     const signature = quizSentenceOf(quiz);
+
+    if (state.used_quiz_sentences.includes(signature)) return false;
+
+    const term = quizWordIn(state.words, quiz);
+
+    if (term === null) return true;
+
+    const word =
+        state.words.find((item) => normalizeSentence(item.word) === normalizeSentence(term)) ??
+        null;
+    const introducedThisTurn =
+        currentWord !== null && normalizeSentence(currentWord.word) === normalizeSentence(term);
+
+    if (word === null) return false;
+    if (word.status === "hidden" && !introducedThisTurn) return false;
+
     const exampleFull = normalizeSentence(word.example);
     const exampleGap = normalizeSentence(gapOf(word.example, word.word));
 
-    if (signature === exampleFull || signature === exampleGap) return false;
-
-    return !state.used_quiz_sentences.includes(signature);
+    return signature !== exampleFull && signature !== exampleGap;
 }
 
 /**
@@ -885,14 +893,27 @@ function isSafeModelQuiz(state: LessonState, quiz: Quiz): boolean {
 export function resolveLessonQuiz(
     state: LessonState,
     modelQuiz: Quiz | null,
-    type: ActivityType
+    type: ActivityType,
+    fallbackWord: LessonWord | null = null
 ): Quiz | null {
-    const introduced = state.words.find((word) => word.status !== "hidden") ?? null;
+    if (modelQuiz !== null && isSafeModelQuiz(state, modelQuiz, fallbackWord)) return modelQuiz;
 
-    if (modelQuiz !== null && introduced !== null && isSafeModelQuiz(state, modelQuiz))
-        return modelQuiz;
+    // ARCHITECT: обязательная викторина не исчезает на ранних ходах: если введённых слов ещё нет, берём слово,
+    // которое сервер вводит этим ходом (карточка показана выше), поэтому викторина строится из его банка.
+    // Банк слова мог быть исчерпан показанными предложениями: тогда викторину собирает следующее введённое
+    // слово, а не снимается вовсе — спойлера нет, все кандидаты уже показаны карточкой (§6, §7).
+    const candidates = [
+        ...state.words.filter((word) => word.status !== "hidden"),
+        ...(fallbackWord === null ? [] : [fallbackWord]),
+    ];
 
-    return introduced === null ? null : fallbackQuiz(state, introduced, type);
+    for (const word of candidates) {
+        const quiz = fallbackQuiz(state, word, type);
+
+        if (quiz !== null) return quiz;
+    }
+
+    return null;
 }
 
 /**

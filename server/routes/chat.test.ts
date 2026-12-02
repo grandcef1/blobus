@@ -529,20 +529,20 @@ describe("POST /api/chat", () => {
         });
     }, 60_000);
 
-    it("7: исчерпанная квота — 429, второе сообщение до модели не доходит", async () => {
+    it("7: исчерпанная квота — 429, ход до модели не доходит", async () => {
         await withApp(async (app) => {
             const me = await userWithSession(app.baseUrl);
-            // ARCHITECT: лимит 1: первое сообщение расходует квоту, второе получает отказ — так проверяется
-            // ветка QUOTA_EXHAUSTED счётчика, а не пустая строка usage_counters.
-            await setMessageLimit(me.id, 1);
-            await (await sendMessage(app, me.jar, me.sessionId)).text();
+            // ARCHITECT: лимит 0 — квота исчерпана до хода: отказ приходит из reserve_message (ветка
+            // QUOTA_EXHAUSTED), а не из пустой строки usage_counters. Меньший ненулевой лимит не годится:
+            // ход при остатке 1 уже завершает урок итогом, и следующий запрос отсекается 409, а не квотой.
+            await setMessageLimit(me.id, 0);
             const sentBefore = sentBodies.length;
             const response = await sendMessage(app, me.jar, me.sessionId);
 
             expect(response.status).toBe(429);
             expect(errorBody(await response.json()).error.code).toBe("RATE_LIMITED");
             expect(sentBodies).toHaveLength(sentBefore);
-            // ARCHITECT: canned-приветствие заменяется модельным, поэтому в сессии только пара хода (§спец. 7).
+            // ARCHITECT: canned-приветствие и opening на месте: отвергнутый ход ничего не записал.
             expect(await dbMessages(me.sessionId)).toHaveLength(2);
         });
     }, 30_000);
@@ -577,8 +577,12 @@ describe("POST /api/chat", () => {
             const messages = await dbMessages(me.sessionId);
 
             // ARCHITECT: первая реплика ассистента — модельное приветствие: canned-приветствие C-6 удалено на
-            // первом ходу, поэтому в сессии остаётся пара хода (§спец. 7).
-            expect(messages.map((row) => row.role).sort()).toEqual(["assistant", "user"]);
+            // первом ходу, а открывающее задание (opening) остаётся, поэтому в сессии три сообщения хода.
+            expect(messages.map((row) => row.role).sort()).toEqual([
+                "assistant",
+                "assistant",
+                "user",
+            ]);
             expect(answerPayloads(messages)[0]).toMatchObject({
                 usage: { model: MODEL_ALLOWLIST[0] },
             });
@@ -596,9 +600,9 @@ describe("POST /api/chat", () => {
                     rawReply(ANSWER_TEXT, {
                         ...CLEAN_CARDS,
                         vocabWord: {
-                            term: "cinema",
-                            translation: "кино",
-                            context: "I went to the cinema.",
+                            term: "deadline",
+                            translation: "срок",
+                            context: "The deadline is Friday at noon.",
                         },
                     }),
                 ]);
@@ -609,11 +613,11 @@ describe("POST /api/chat", () => {
                 readonly vocabWord: unknown;
             };
 
-            expect(payload.vocabWord).toEqual(VALID_CARDS.vocabWord);
+            expect(payload.vocabWord).toMatchObject({ term: "deadline" });
             // Викторина без ошибки и без требования викторины не показывается: проверка не обязательна.
             expect(payload.quiz).toBeNull();
             // ARCHITECT: карточка и запись в словаре — одно событие: слово попадает в словарь в тот же момент.
-            expect(await dbVocabulary(me.id)).toEqual(["cinema"]);
+            expect(await dbVocabulary(me.id)).toEqual(["deadline"]);
         });
     }, 30_000);
 
@@ -640,7 +644,7 @@ describe("POST /api/chat", () => {
 
             const messages = await dbMessages(me.sessionId);
 
-            expect(messages).toHaveLength(2);
+            expect(messages).toHaveLength(3);
             expect(answerPayloads(messages)[0]).toMatchObject({ cards: { corrections: [] } });
             expect((await dbUsage(me.id)).messages_used).toBe(1);
             expect(await dbVocabulary(me.id)).toEqual(["deadline"]);
@@ -657,7 +661,7 @@ describe("POST /api/chat", () => {
             expect(deltaText(events)).toBe(ANSWER_TEXT);
             expect(
                 (await dbMessages(me.sessionId)).filter((row) => row.role === "assistant")
-            ).toHaveLength(1);
+            ).toHaveLength(2);
         });
     }, 30_000);
 
@@ -668,8 +672,8 @@ describe("POST /api/chat", () => {
             const events = parseSse(await (await sendMessage(app, me.jar, me.sessionId)).text());
 
             expect(events.find((entry) => entry.event === "error")).toBeDefined();
-            // ARCHITECT: в сессии остаётся только приветствие: незавершённая пара не сохраняется.
-            expect(await dbMessages(me.sessionId)).toHaveLength(1);
+            // ARCHITECT: в сессии остаются приветствие и opening: незавершённая пара не сохраняется.
+            expect(await dbMessages(me.sessionId)).toHaveLength(2);
             expect((await dbUsage(me.id)).messages_used).toBe(0);
         });
     }, 30_000);
@@ -686,10 +690,10 @@ describe("POST /api/chat", () => {
             await (await sendMessage(app, me.jar, me.sessionId)).text();
             await (await sendMessage(app, me.jar, me.sessionId)).text();
 
-            expect(await dbVocabulary(me.id)).toEqual(["cinema"]);
+            expect(await dbVocabulary(me.id)).toEqual(["deadline"]);
             expect((await dbUsage(me.id)).messages_used).toBe(2);
-            // ARCHITECT: две пары хода без canned-приветствия: его заменило модельное (§спец. 7).
-            expect(await dbMessages(me.sessionId)).toHaveLength(4);
+            // ARCHITECT: две пары хода без canned-приветствия: его заменило модельное, opening остаётся (§спец. 7).
+            expect(await dbMessages(me.sessionId)).toHaveLength(5);
         });
     }, 30_000);
 
@@ -970,16 +974,21 @@ describe("POST /api/chat", () => {
                 };
 
                 expect(response.status).toBe(200);
-                expect(body.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
-                // ARCHITECT: canned-приветствие C-6 заменено модельным: первое сообщение сессии — ответ
-                // репетитора на первую реплику ученика, и профиль голоса лежит в его payload (§спец. 7).
-                expect(body.messages[0]?.content).toBe(MESSAGE);
-                expect(body.messages[0]?.payload).toEqual({});
-                expect(body.messages[1]?.content).toBe(ANSWER_TEXT);
-                expect(body.messages[1]?.payload).toMatchObject({ voiceId: "en-US-female" });
+                // ARCHITECT: первым идёт открывающее задание (opening), затем пара хода: canned-приветствие C-6
+                // заменено модельным, поэтому реплика ученика стоит второй (§спец. 7, ТЗ-4).
+                expect(body.messages.map((message) => message.role)).toEqual([
+                    "assistant",
+                    "user",
+                    "assistant",
+                ]);
+                expect(body.messages[0]?.payload).toMatchObject({ voiceId: "en-US-female" });
+                expect(body.messages[1]?.content).toBe(MESSAGE);
+                expect(body.messages[1]?.payload).toEqual({});
+                expect(body.messages[2]?.content).toBe(ANSWER_TEXT);
+                expect(body.messages[2]?.payload).toMatchObject({ voiceId: "en-US-female" });
                 // ARCHITECT: карточки и usage — те же данные, что ушли событием done: история отдаёт их как payload.
-                expect(body.messages[1]?.payload.cards).toMatchObject({ quiz: { type: "choice" } });
-                expect(body.messages[1]?.payload.usage).toMatchObject({
+                expect(body.messages[2]?.payload.cards).toMatchObject({ quiz: { type: "choice" } });
+                expect(body.messages[2]?.payload.usage).toMatchObject({
                     model: MODEL_ALLOWLIST[0],
                 });
             });
@@ -1050,7 +1059,7 @@ describe("POST /api/chat", () => {
                       }
                     | undefined;
 
-                expect(rows).toHaveLength(2);
+                expect(rows).toHaveLength(3);
                 expect(reply?.held).toBe(FOLLOW_UP);
                 expect(reply?.cards?.quiz).toMatchObject({ type: "choice" });
 
@@ -1060,7 +1069,8 @@ describe("POST /api/chat", () => {
                     readonly plan: { readonly step: number } | null;
                 };
 
-                expect(body.messages.map((message) => message.content)).toEqual([
+                // ARCHITECT: opening идёт первым, за ним пара хода: отложенной второй части в ленте нет.
+                expect(body.messages.map((message) => message.content).slice(-2)).toEqual([
                     MESSAGE,
                     ANSWER_TEXT,
                 ]);
@@ -1085,7 +1095,7 @@ describe("POST /api/chat", () => {
                 // или в явном вопросе, а пропуск в прозе запрещён (§спец. 1, 2, 6).
                 expect(system).toContain("Активной задачи нет");
                 expect(system).toContain("Никогда не повторяй в тексте задание");
-                expect(system).toContain("первый ход урока");
+                expect(system).toContain("первый ответ ученика");
                 // ARCHITECT: основа ответа — английский, объяснения ограничены одним-двумя предложениями.
                 expect(system).toContain("одного-двух предложений");
                 expect(system).toContain("многословные разборы запрещены");
@@ -1204,21 +1214,25 @@ describe("POST /api/chat", () => {
                 // Слово урока приходит на чистом ходу, поэтому карточка действительно показывается.
                 openRouterReply = () =>
                     sseResponse([
-                        rawReply(ANSWER_TEXT, { ...CLEAN_CARDS, vocabWord: VALID_CARDS.vocabWord }),
+                        rawReply(ANSWER_TEXT, {
+                            ...CLEAN_CARDS,
+                            vocabWord: {
+                                term: "deadline",
+                                translation: "срок",
+                                context: "The deadline is Friday at noon.",
+                            },
+                        }),
                     ]);
 
                 const first = await sendAndReadWord(app, me.jar, me.sessionId);
 
                 expect(first).not.toBeNull();
-                expect(await dbVocabulary(me.id)).toEqual(["cinema"]);
+                expect(await dbVocabulary(me.id)).toEqual(["deadline"]);
 
-                // Три хода до следующей попытки слова: на четвёртом ходу модель предлагает то же «cinema».
-                for (let turn = 0; turn < 3; turn += 1)
-                    await (await sendMessage(app, me.jar, me.sessionId)).text();
-
-                // ARCHITECT: слово уже в словаре — это не ошибка, но и не повод рисовать карточку заново.
+                // ARCHITECT: расписание слов ведёт сервер: модель повторяет то же слово, но следующий ход идёт
+                // без вводимого слова — карточки нет и второй строки в словаре не появляется (спец. 5).
                 expect(await sendAndReadWord(app, me.jar, me.sessionId)).toBeNull();
-                expect(await dbVocabulary(me.id)).toEqual(["cinema"]);
+                expect(await dbVocabulary(me.id)).toEqual(["deadline"]);
             });
         }, 90_000);
 
@@ -1234,8 +1248,12 @@ describe("POST /api/chat", () => {
                         }),
                     ]);
 
-                expect(await sendAndReadWord(app, me.jar, me.sessionId)).toBeNull();
-                expect(await dbVocabulary(me.id)).toEqual([]);
+                // ARCHITECT: служебное слово не карточится и в словарь не попадает; сервер вводит вводимое
+                // слово урока своим fallbackWordCard, поэтому карточка есть, а «the» в словаре нет.
+                expect(await sendAndReadWord(app, me.jar, me.sessionId)).toMatchObject({
+                    term: "deadline",
+                });
+                expect(await dbVocabulary(me.id)).toEqual(["deadline"]);
             });
         }, 30_000);
     });

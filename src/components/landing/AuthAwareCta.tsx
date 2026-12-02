@@ -1,15 +1,17 @@
 // ARCHITECT: у гостя children возвращаются без контейнера, поэтому панель и мобильное меню выглядят
 // в точности как раньше; у вошедшего вариант решает вид узла: chip — плашка аккаунта, text — кнопка
 // перехода. Вариант влияет только на ветку вошедшего, гость его не замечает.
-// ARCHITECT: аватар берётся из того же источника, что карточка профиля в сайдбаре (MOCK_PROFILE_USER),
-// иначе в шапке и в сайдбаре были бы разные лица.
+// ARCHITECT: идентичность чипа — тот же источник, что у карточки профиля в сайдбаре (useProfile):
+// имя, аватар и тариф совпадают. enabled гасит запрос /profile у гостя, поэтому на лендинге
+// не срабатывает 401-редирект.
 
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowRight } from "lucide-react";
 import { MOCK_PROFILE_USER } from "@/api/mocks/profile";
-import { BlobatarAvatar } from "@/components/shared/BlobatarAvatar";
+import { UserAvatar } from "@/components/shared/UserAvatar";
+import { useProfile } from "@/hooks/useProfile";
 import { AccountLogoutButton } from "@/components/shared/AccountLogoutButton";
 import { APP_HOME_PATH } from "@/components/layout/navigation";
 import { useAuthStore } from "@/store/auth";
@@ -35,6 +37,10 @@ export function AuthAwareCta({ children, className, variant = "chip" }: AuthAwar
     const { t } = useTranslation("common");
     const { t: tLanding } = useTranslation("landing");
     const user = useAuthStore((state) => state.user);
+    // ARCHITECT: идентичность чипа — тот же источник, что у карточки профиля сайдбара (useProfile);
+    // у гостя запрос погашен, поэтому лендинг не ходит в /profile и не ловит 401-редирект.
+    const { profile } = useProfile({ silent: true, enabled: user !== null });
+    const displayName = profile?.displayName || user?.name || t("profile.fallbackName");
 
     // ARCHITECT: гость получает children как есть независимо от варианта — обёртка сдвинула бы flex/gap.
     if (user === null) return <>{children}</>;
@@ -58,9 +64,14 @@ export function AuthAwareCta({ children, className, variant = "chip" }: AuthAwar
                 to={APP_HOME_PATH}
                 className="flex h-9 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-2.5 text-[#f0f0f5] transition-colors hover:border-white/15 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]/60"
             >
-                <BlobatarAvatar id={MOCK_PROFILE_USER.blobatarId} className="size-6 bg-white/5" />
-                <span className="max-w-28 truncate text-sm">{user.name}</span>
-                <span className="text-xs text-[#f0f0f5]/70">{t("actions.continue")}</span>
+                <UserAvatar
+                    avatarUrl={profile?.avatarUrl ?? null}
+                    providerAvatarUrl={profile?.providerAvatarUrl ?? null}
+                    displayName={displayName}
+                    className="size-6 bg-white/5"
+                />
+                <span className="max-w-28 truncate text-sm">{displayName}</span>
+                <span className="text-xs text-[#f0f0f5]/70">{MOCK_PROFILE_USER.planLabel}</span>
                 <ArrowRight className="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             </Link>
             <AccountLogoutButton />

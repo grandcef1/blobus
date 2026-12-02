@@ -70,12 +70,15 @@ export function AppLayout() {
             <div className="flex min-w-0 flex-1 flex-col">
                 {!isDesktop && <MobileTopBar onOpenMenu={() => setIsDrawerOpen(true)} />}
 
+                {/* ARCHITECT: отступ = 8px зазор острова + ширина рельсы + 16px воздух до контента:
+                    8+72+16=96 (свёрнуто), 8+300+16=324 (развёрнуто). Ширины зеркалят
+                    SIDEBAR_WIDTH_COLLAPSED/EXPANDED из Sidebar.tsx; горбик (12px наружу) в окно не заходит. */}
                 <main
                     id="main"
                     tabIndex={-1}
                     className={cn(
                         "min-w-0 flex-1 transition-[margin] duration-[250ms] ease-in-out",
-                        isSidebarCollapsed ? "md:ml-[72px]" : "md:ml-[280px]"
+                        isSidebarCollapsed ? "md:ml-[96px]" : "md:ml-[324px]"
                     )}
                 >
                     {/* ARCHITECT: граница обёрнута вокруг Outlet, а не вокруг каждой страницы: один
@@ -89,4 +92,3 @@ export function AppLayout() {
         </div>
     );
 }
-

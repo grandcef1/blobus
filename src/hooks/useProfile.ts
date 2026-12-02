@@ -28,6 +28,8 @@ export interface ProfileQueryResult {
 export interface ProfileQueryOptions {
     /** Тихий режим: фоновая карточка пользователя не поднимает тост об ошибке — его покажет страница. */
     readonly silent?: boolean;
+    /** false — запрос не стартует: у гостя на лендинге профиля нет, и 401-редирект не нужен. По умолчанию включено. */
+    readonly enabled?: boolean;
 }
 
 /** Метка даты регистрации: формат локале-зависимый («месяц год»), первая буква — заглавная. */
@@ -53,6 +55,8 @@ export function useProfile(options: ProfileQueryOptions = {}): ProfileQueryResul
         retry: (failureCount, error) =>
             error instanceof ApiError && error.statusCode === 404 && failureCount < 2,
         retryDelay: RETRY_DELAY_MS,
+        // ARCHITECT: гард лендинга: пока гость не вошёл, /profile не запрашивается — иначе поймали бы 401-редирект.
+        enabled: options.enabled !== false,
     });
 
     const { error, isSuccess } = query;

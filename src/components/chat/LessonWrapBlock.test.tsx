@@ -1,8 +1,8 @@
 // ARCHITECT: блок итогового хода рисует клиент по данным сервера: слово, значение и статус. Список слов
 // появляется только здесь, поэтому тест держит и статусы, и пустое состояние.
 
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
 import { LessonWrapBlock } from "@/components/chat/LessonWrapBlock";
 
@@ -31,9 +31,7 @@ describe("LessonWrapBlock", () => {
         expect(container.firstChild).toBeNull();
     });
 
-    it("5.3 итог объявляет заголовок, метрику прогресса и кнопку «Новый урок»", () => {
-        const onNewLesson = vi.fn();
-
+    it("5.3 итоговый блок информационный: заголовок и метрика есть, кнопки нет", () => {
         render(
             <LessonWrapBlock
                 words={[
@@ -48,16 +46,15 @@ describe("LessonWrapBlock", () => {
                     wordsDone: 2,
                     wordsTotal: 2,
                     completed: true,
+                    closed: true,
+                    stage: "S6",
                 }}
-                onNewLesson={onNewLesson}
             />
         );
 
         expect(screen.getByText("Урок завершён")).toBeInTheDocument();
         expect(screen.getByText("Введено 2 из 2 · употреблено 1")).toBeInTheDocument();
-
-        fireEvent.click(screen.getByRole("button", { name: "Новый урок" }));
-
-        expect(onNewLesson).toHaveBeenCalledTimes(1);
+        // Терминальное действие живёт в панели RealChatView: у блока слов кнопки нет.
+        expect(screen.queryByRole("button")).not.toBeInTheDocument();
     });
 });

@@ -87,8 +87,6 @@ interface GroupEntryProps {
     /** План урока: строка цели и правила в итоговом блоке; null — плана нет. */
     readonly plan?: ChatLessonPlan | null;
     readonly onQuizAnswered: (serverId: string, answer: string) => void;
-    /** Создание новой сессии из итогового блока; без обработчика кнопки нет. */
-    readonly onNewLesson?: () => void;
 }
 
 /** Одна реплика группы: пузырь, карточки ответа, блок слов итогового хода и время у последней. */
@@ -103,7 +101,6 @@ function GroupEntry({
     isLast,
     plan = null,
     onQuizAnswered,
-    onNewLesson,
 }: GroupEntryProps) {
     const { message, prev, next, position } = entry;
     const corrections = next?.cards?.corrections ?? [];
@@ -165,7 +162,7 @@ function GroupEntry({
 
             {!isUser && message.words.length > 0 && (
                 <div className="pl-11">
-                    <LessonWrapBlock words={message.words} plan={plan} onNewLesson={onNewLesson} />
+                    <LessonWrapBlock words={message.words} plan={plan} />
                 </div>
             )}
 
@@ -191,8 +188,6 @@ interface MessageGroupProps {
     /** План урока: строка цели и правила в итоговом блоке; null — плана нет. */
     readonly plan?: ChatLessonPlan | null;
     readonly onQuizAnswered: (serverId: string, answer: string) => void;
-    /** Создание новой сессии из итогового блока; без обработчика кнопки нет. */
-    readonly onNewLesson?: () => void;
 }
 
 /** Группа реплик одного отправителя: внутри группы тесно, между группами лента даёт паузу. */
@@ -206,7 +201,6 @@ export function MessageGroup({
     streamingLast,
     plan,
     onQuizAnswered,
-    onNewLesson,
 }: MessageGroupProps) {
     const lastIndex = group.entries.length - 1;
 
@@ -225,7 +219,6 @@ export function MessageGroup({
                     isLast={index === lastIndex}
                     plan={plan ?? null}
                     onQuizAnswered={onQuizAnswered}
-                    onNewLesson={onNewLesson}
                 />
             ))}
         </div>

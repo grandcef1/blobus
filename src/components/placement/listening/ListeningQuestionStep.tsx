@@ -9,7 +9,8 @@ import type { PlacementItem } from "@/types/placement";
 import { ListeningQuestion } from "@/components/placement/ListeningQuestion";
 import { Button } from "@/components/ui/button";
 import { StepCard } from "@/components/onboarding/StepCard";
-import { GHOST_BUTTON, PRIMARY_BUTTON } from "@/lib/surfaces";
+import { PRIMARY_BUTTON } from "@/lib/surfaces";
+import { WIZARD_SECONDARY_BUTTON } from "@/components/shared/onboardingSurface";
 
 interface ListeningQuestionStepProps {
     item: PlacementItem;
@@ -56,7 +57,12 @@ export function ListeningQuestionStep({
 
             <div className="mt-5 flex items-center justify-between gap-3">
                 {onExit ? (
-                    <Button type="button" variant="ghost" onClick={onExit} className={GHOST_BUTTON}>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={onExit}
+                        className={WIZARD_SECONDARY_BUTTON}
+                    >
                         {t("shell.exit")}
                     </Button>
                 ) : (

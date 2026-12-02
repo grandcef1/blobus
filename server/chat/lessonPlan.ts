@@ -57,6 +57,11 @@ export type LessonPlan = {
      * уходит. null — карты нет (старая запись), темы тоже нет.
      */
     readonly nextTopic: string | null;
+    /**
+     * Слабые паттерны, пришедшие из прошлых уроков: урок возвращает их в проверку с самого старта. Внутри
+     * урока список растёт как раньше (state.weak_patterns).
+     */
+    readonly weakPatterns: string[];
 };
 
 const BAND_BY_LEVEL: Record<LessonLevel, LevelBand> = {
@@ -235,6 +240,9 @@ const LessonPlanSchema = z.strictObject({
     // ARCHITECT: тема следующего урока появилась вместе с дорожной картой и потому с дефолтом: план, записанный
     // до неё, читается как «темы нет», а прогресс урока не теряется.
     nextTopic: z.string().min(1).max(300).nullable().default(null),
+    // ARCHITECT: стартовые слабые паттерны появились вместе с картой по освоенности и потому с дефолтом: план,
+    // записанный до неё, читается как «паттернов нет», поэтому прогресс урока не теряется.
+    weakPatterns: z.array(z.string().min(1).max(120)).max(3).default([]),
 });
 
 /** План из jsonb: null — строка пуста, бита или записана другой версией; вызывающий строит новый план. */
@@ -244,11 +252,12 @@ export function readLessonPlan(value: unknown): LessonPlan | null {
     return parsed.success ? parsed.data : null;
 }
 
-/** Часть дорожной карты ученика, которую берёт план урока: правило, слова и тема следующего занятия. */
+/** Часть дорожной карты ученика, которую берёт план урока: правило, слова, тема и слабые паттерны. */
 export interface PlanRoadmap {
     readonly rule: string;
     readonly targetWords: readonly string[];
     readonly nextTopic: string;
+    readonly weakPatterns: readonly string[];
 }
 
 export interface LessonPlanInput {
@@ -294,6 +303,7 @@ export function buildLessonPlan(input: LessonPlanInput): LessonPlan {
         streak: 0,
         completed: false,
         nextTopic: roadmap?.nextTopic ?? null,
+        weakPatterns: [...(roadmap?.weakPatterns ?? [])],
     };
 }
 

@@ -195,6 +195,7 @@ describe("DTO плана", () => {
                 rule: "Past Simple для рассказа о прошлом",
                 targetWords: ["insight", "budget", "concern", "approach", "handle"],
                 nextTopic: "вопросы и отрицания в Past Simple",
+                weakPatterns: [],
             },
         });
         const state = buildLessonState({
@@ -222,6 +223,7 @@ describe("дорожная карта", () => {
                 rule: "Past Simple для рассказа о прошлом",
                 targetWords: ["insight", "budget", "concern", "approach", "handle"],
                 nextTopic: "вопросы и отрицания в Past Simple",
+                weakPatterns: [],
             },
         });
 

@@ -34,8 +34,8 @@ export type PacingMode = (typeof PACING_MODES)[number];
 export const LESSON_WORD_STATUSES = ["hidden", "introduced", "recognized", "produced"] as const;
 export type LessonWordStatus = (typeof LESSON_WORD_STATUSES)[number];
 
-/** Вид ошибки: время, форма, порядок слов — по нему выбирается тип викторины. */
-export const LESSON_ERROR_TYPES = ["tense", "form", "order"] as const;
+/** Вид ошибки: время, форма, порядок слов, выбор слова — по нему выбирается тип викторины. */
+export const LESSON_ERROR_TYPES = ["tense", "form", "order", "lexis"] as const;
 export type LessonErrorType = (typeof LESSON_ERROR_TYPES)[number];
 
 /** Вид активной задачи: викторина с проверкой или открытый вопрос своими словами. */
@@ -354,7 +354,9 @@ export function buildLessonState(input: LessonStateInput): LessonState {
         recent_contexts: [],
         seed: scene.id,
         twist: null,
-        weak_patterns: [],
+        // ARCHITECT: стартовые слабые паттерны приходят из дорожной карты: урок возвращает их в проверку с
+        // самого начала, а дальше список растёт как раньше (§ канон ТЗ-10).
+        weak_patterns: [...input.plan.weakPatterns],
         checks_done: 0,
         pendingTask: null,
         phase: "awaiting_user",
@@ -540,11 +542,13 @@ export function nextActivityType(
     return mapped;
 }
 
-/** Викторина по виду ошибки: неверное время — выбор, форма — пропуск, порядок — сборка предложения. */
+/** Викторина по виду ошибки: время — выбор, форма — пропуск, порядок — сборка, слово — выбор варианта. */
 const QUIZ_BY_ERROR: Record<LessonErrorType, ActivityType> = {
     tense: "choice",
     form: "gap-fill",
     order: "word-order",
+    // ARCHITECT: неверный выбор слова проверяется вариантами: пропуск и сборка здесь не проверяют лексику.
+    lexis: "choice",
 };
 
 /** Директивы хода по состоянию и остатку: этап, темп, слово, викторина, рамка и лимиты длины. */

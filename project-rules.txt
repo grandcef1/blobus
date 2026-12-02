@@ -71,11 +71,13 @@ Principle: every element must carry meaning. If removing an element changes noth
 3.4 Borders, radii, shadows
 - Borders are subtle: border-white/5, on hover border-white/15.
 - One radius value per element type, taken from existing components.
+- Chrome containers may use an asymmetric corner scheme: one large radius (up to 24px) on selected corners, the rest from the existing scale. One scheme per element type.
 - Shadows are almost not used. Depth comes from layered backgrounds and borders.
 
 3.5 Effects
 - backdrop-blur is used only for overlays: modals, dropdowns, toasts.
 - Ordinary cards do not use blur.
+- Exception - app chrome: the sidebar rail, mobile top bar, chat header and top-level section panels may use a restrained liquid-glass surface: translucent near-black fill (white/2 to white/6 over the page background), backdrop-blur up to 12px, border-white/5 (hover border-white/15). No glow, no colored spots, no gradients on the surface. Content cards (messages, quizzes, corrections, word cards, list rows, form fields) stay matte. Provide a matte fallback when backdrop-filter is unsupported.
 - One very faint radial gradient on the page background is allowed (4-6% opacity, project palette). No gradients elsewhere.
 - No glow, neon shadows, colored blurred spots or blur orbs.
 
@@ -294,7 +296,7 @@ Visual:
 - Emoji and smiley faces anywhere: headings, buttons, toasts, empty states, statuses, placeholders, alt text, aria-label, comments, mock data, file and section titles.
 - Gradient text, gradient buttons or borders, purple-blue and pink-purple gradients.
 - Glow, neon shadows, colored blurred spots, blur orbs.
-- Glassmorphism on ordinary cards.
+- Glassmorphism on ordinary content cards (chrome exception in 3.5).
 - Cards inside cards, each with its own border, shadow and radius.
 - A row of three identical cards: icon in a colored circle, title, description.
 - Colored left stripe on cards, colored badges on every element, bright status fills.

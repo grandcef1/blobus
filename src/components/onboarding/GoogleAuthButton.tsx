@@ -27,7 +27,7 @@ export function GoogleAuthButton({ onAuthenticated }: GoogleAuthButtonProps) {
             type="button"
             onClick={handleClick}
             disabled={isLoading}
-            className="flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-white/10 bg-[#0d0d0d] text-sm font-medium text-[#f0f0f5] transition-colors hover:border-white/25 disabled:opacity-60"
+            className="flex min-h-11 w-full items-center justify-center gap-2.5 rounded-2xl border border-white/10 bg-[#0d0d0d] text-sm font-medium text-[#f0f0f5] transition-colors hover:border-white/25 disabled:opacity-60"
         >
             {isLoading ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />

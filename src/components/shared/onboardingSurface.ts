@@ -10,8 +10,8 @@ export const WIZARD_CARD =
 /** Радиус карточки шага. */
 export const WIZARD_CARD_RADIUS = "rounded-2xl";
 
-/** Радиус карточки шага входа — единственная панель с крупным радиусом (24px). */
-export const WIZARD_AUTH_CARD_RADIUS = "rounded-3xl";
+/** Радиус карточки шага входа — крупнее прочих карточек (32px). */
+export const WIZARD_AUTH_CARD_RADIUS = "rounded-[2rem]";
 
 /** Поле ввода: матовое, тёмное; 16px не зумит iOS; focus усиливает границу и кольцо. */
 export const WIZARD_INPUT =

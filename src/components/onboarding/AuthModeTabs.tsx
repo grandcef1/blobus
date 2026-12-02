@@ -22,7 +22,11 @@ export function AuthModeTabs({ mode, onChange }: AuthModeTabsProps) {
     const { t } = useTranslation("onboarding");
 
     return (
-        <div className="flex gap-6" role="tablist" aria-label={t("auth.tabsLabel")}>
+        <div
+            className="flex w-full items-center justify-between gap-6"
+            role="tablist"
+            aria-label={t("auth.tabsLabel")}
+        >
             {TABS.map((tab) => {
                 const isActive = mode === tab.id;
 

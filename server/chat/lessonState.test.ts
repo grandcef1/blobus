@@ -222,7 +222,7 @@ describe("этапы урока", () => {
         expect(next.stage).toBe("S5");
     });
 
-    it("S5 уходит в итог после двух верных проверок, а нулевой остаток отправляет в итог сразу", () => {
+    it("S5 не завершает урок сам: закрепление идёт до последних ходов, итог — на последнем", () => {
         const review = stateAt(2, {
             stage: "S5",
             words: stateAt(2).words.map((word) => ({ ...word, status: "introduced" as const })),
@@ -234,7 +234,15 @@ describe("этапы урока", () => {
 
         const two = applyTurn(one, turn({ quizCorrect: true, turnsLeft: 2 }));
 
-        expect(two.stage).toBe("S6");
+        // Два верных ответа больше не завершают урок: пока есть ходы, идёт закрепление.
+        expect(two.checks_done).toBe(2);
+        expect(two.stage).toBe("S5");
+
+        // Итог наступает на последних 1-2 ходах и закрывает урок.
+        const last = applyTurn(two, turn({ quizCorrect: true, turnsLeft: 1 }));
+
+        expect(last.stage).toBe("S6");
+        expect(last.closed).toBe(true);
         expect(applyTurn(stateAt(20), turn({ turnsLeft: 0 })).stage).toBe("S6");
     });
 
@@ -585,6 +593,57 @@ describe("анти-спойлер викторины и слов", () => {
 
         for (const ban of ["repeat", "copy", "say it again", "повтори"])
             expect(text).not.toContain(ban);
+    });
+});
+
+describe("консолидация и терминальное состояние", () => {
+    /** Урок, где правило почти освоено и все слова введены: ещё один верный ход даёт досрочную цель. */
+    function nearGoal(): LessonState {
+        return stateAt(20, {
+            stage: "S3",
+            turn_index: 5,
+            words: stateAt(20).words.map((word) => ({ ...word, status: "introduced" as const })),
+            rule: { correct_total: 3, correct_streak: 1, mastered: false, open_error: null },
+        });
+    }
+
+    it("досрочная цель переводит урок в закрепление, а не в итог, и объявляется один раз", () => {
+        const next = applyTurn(
+            nearGoal(),
+            turn({ message: "Another sentence is here.", turnsLeft: 19 })
+        );
+
+        expect(next.rule.mastered).toBe(true);
+        expect(next.stage).toBe("S5");
+        expect(next.closed).toBe(false);
+        // Закрепление объявляется на входе в S5 — и больше не повторяется.
+        expect(next.goal_announced).toBe(true);
+
+        const after = applyTurn(next, turn({ message: "Next sentence is here.", turnsLeft: 18 }));
+
+        expect(after.stage).toBe("S5");
+        expect(after.goal_announced).toBe(true);
+    });
+
+    it("итоговый ход отдаёт слова один раз и закрывает урок навсегда", () => {
+        const wrap = applyTurn(stateAt(1), turn({ turnsLeft: 0 }));
+
+        expect(wrap.stage).toBe("S6");
+        expect(wrap.closed).toBe(true);
+        // Состояние закрыто: роутер отклоняет новые ходы до резерва квоты и до модели.
+        expect(readLessonState({ ...wrap })?.closed).toBe(true);
+    });
+
+    it("старое состояние без closed и goal_announced читается с дефолтами", () => {
+        const legacy: Record<string, unknown> = { ...stateAt(20) };
+
+        delete legacy.closed;
+        delete legacy.goal_announced;
+
+        const parsed = readLessonState(legacy);
+
+        expect(parsed?.closed).toBe(false);
+        expect(parsed?.goal_announced).toBe(false);
     });
 });
 

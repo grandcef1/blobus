@@ -9,6 +9,7 @@ export type ErrorCode =
     | "PAYLOAD_TOO_LARGE"
     | "RATE_LIMITED"
     | "FORBIDDEN"
+    | "LESSON_CLOSED"
     | "INTERNAL";
 
 export interface ErrorEnvelope {
@@ -30,6 +31,9 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
     PAYLOAD_TOO_LARGE: "Request payload is too large",
     RATE_LIMITED: "Too many requests",
     FORBIDDEN: "Request forbidden",
+    // ARCHITECT: урок закрыт: ход не принимается, потому что итог уже записан. Отдельный код нужен клиенту,
+    // чтобы показать терминальное состояние, а не общую ошибку.
+    LESSON_CLOSED: "Lesson is closed",
     INTERNAL: "Internal server error",
 };
 

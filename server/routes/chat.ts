@@ -655,6 +655,25 @@ const AUTO_WORD_STOP_LIST = new Set([
 // ARCHITECT: расписание слов ведёт движок урока (next_word_due), поэтому частота карточек больше не считается
 // шагом плана: ход сам знает, пора ли вводить слово (server/chat/lessonState.ts).
 
+/**
+ * Урок сессии закрыт: читается последняя строка lessons и её состояние. Проверка идёт до резерва квоты и до
+ * вызова модели, поэтому закрытый урок не тратит ни сообщение, ни токены (§ терминальное состояние).
+ */
+async function sessionLessonClosed(client: ServiceClient, sessionId: string): Promise<boolean> {
+    const row = await client
+        .from("lessons")
+        .select("plan")
+        .eq("session_id", sessionId)
+        .order("started_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+    if (row.error !== null) throw row.error;
+
+    return readLessonDocument(row.data?.plan)?.state?.closed === true;
+}
+
 /** Кандидат в словарь: не служебное слово и не короче трёх букв — «it» и «of» словарём не считаются. */
 function isAutoWordCandidate(term: string): boolean {
     const value = term.trim().toLowerCase();
@@ -944,6 +963,13 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             // ARCHITECT: сообщение из одного маркера после вырезания пустое: сохранять нечего, и квоту оно не
             // расходует — проверка стоит до резерва (§16.6).
             res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+            return;
+        }
+
+        // ARCHITECT: закрытый урок не принимает ходов: отказ идёт до резерва квоты и до заказа модели, поэтому
+        // ученик не платит за ход в завершённом уроке, а клиент получает терминальное состояние.
+        if (await sessionLessonClosed(service, sessionRow.data.id)) {
+            res.status(409).json(errorEnvelope("LESSON_CLOSED", res));
             return;
         }
 

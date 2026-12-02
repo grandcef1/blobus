@@ -163,6 +163,13 @@ export type LessonState = {
     readonly opening: string | null;
     /** Нормализованные предложения викторин, уже показанные в уроке: одно предложение не повторяется. */
     readonly used_quiz_sentences: string[];
+    /**
+     * Закрепление объявлено: на входе в S5 с остатком ходов цель объявляется один раз, дальше репетитор
+     * молчит об этом. Защищает от повтора фразы «цель выполнена, закрепим».
+     */
+    readonly goal_announced: boolean;
+    /** Урок закрыт: итоговый ход записан, новых ходов сервер не принимает. */
+    readonly closed: boolean;
 };
 
 /** То, что видит клиент в блоке слов итогового хода: слово, значение и статус. */
@@ -223,6 +230,10 @@ const LessonStateSchema = z.strictObject({
     // и потому с дефолтами: старое состояние читается как «opening не выдавался, повторов не было».
     opening: z.string().min(1).max(600).nullable().default(null),
     used_quiz_sentences: z.array(z.string().min(1).max(300)).max(USED_QUIZ_LIMIT).default([]),
+    // ARCHITECT: поля консолидации и терминального состояния тоже с дефолтами: старое состояние читается как
+    // «закрепление не объявлено, урок открыт», поэтому прогресс и незавершённый урок не теряются.
+    goal_announced: z.boolean().default(false),
+    closed: z.boolean().default(false),
 });
 
 /** Состояние из jsonb: null — строка пуста, бита или записана другой версией движка. */
@@ -312,6 +323,8 @@ export function buildLessonState(input: LessonStateInput): LessonState {
         tasks_since_choice: 0,
         opening: null,
         used_quiz_sentences: [],
+        goal_announced: false,
+        closed: false,
     };
 }
 
@@ -442,6 +455,10 @@ export interface LessonDirectives {
     readonly warning: boolean;
     /** Итоговый ход: подводка строкой, блок слов и ни одного вопроса. */
     readonly wrap: boolean;
+    /** S5 — закрепление: проверочные и собственные предложения без новых слов. */
+    readonly review: boolean;
+    /** Закрепление объявляется в этом ходу ровно один раз: цель выполнена, дальше закрепляем. */
+    readonly reviewAnnounce: boolean;
     readonly limits: { readonly first: number; readonly follow: number };
     readonly weakPatterns: readonly string[];
     /** Сколько слов допустимо ввести за этот ход. */
@@ -531,6 +548,8 @@ export function turnDirectives(state: LessonState, turnsLeft: number): LessonDir
         // ARCHITECT: вход в режим отличается от прошлого хода: предупреждение звучит один раз, а не каждый ход.
         warning: (pacing === "TIGHT" || pacing === "FINAL") && pacing !== state.pacing_mode,
         wrap,
+        review: state.stage === "S5" && !wrap,
+        reviewAnnounce: state.stage === "S5" && !wrap && !state.goal_announced,
         limits: WORD_LIMITS[pacing],
         weakPatterns: state.weak_patterns,
         wordsPerTurn: pacing === "FINAL" ? FINAL_WORDS_PER_TURN : 1,
@@ -636,17 +655,19 @@ interface StageInput {
     readonly turnsLeft: number;
     readonly rule: LessonRuleState;
     readonly allIntroduced: boolean;
-    readonly checksDone: number;
 }
 
 /** Этап следующего хода: переходы заданы спецификацией, а не моделью. */
 function nextStage(input: StageInput): LessonStage {
-    if (input.turnsLeft <= 0 || input.turnIndex >= MAX_LESSON_TURNS) return "S6";
+    // ARCHITECT: итог наступает на последних 1-2 ходах, а не по освоенному правилу: досрочная цель переводит
+    // урок в закрепление S5, и он идёт до остатка turns_left <= 1 или потолка ходов (§3).
+    if (input.turnsLeft <= 1 || input.turnIndex >= MAX_LESSON_TURNS) return "S6";
     if (input.previous === "S6") return "S6";
     if (input.rule.open_error !== null && input.rule.open_error.count >= WEAK_PATTERN_LIMIT)
         return "S4";
     if (input.previous === "S4") return "S3";
-    if (input.previous === "S5") return input.checksDone >= CHECKS_IN_REVIEW ? "S6" : "S5";
+    // ARCHITECT: S5 — закрепление: два верных ответа больше не завершают урок сами по себе.
+    if (input.previous === "S5") return "S5";
     // ARCHITECT: этап считается для предстоящего хода: после хода 1 идёт разминка S2, с хода 4 — практика.
     const upcoming = input.turnIndex + 1;
 
@@ -690,17 +711,18 @@ export function applyTurn(state: LessonState, turn: LessonTurnInput): LessonStat
         turnIndex >= MAX_LESSON_TURNS
             ? "LAST"
             : pacingFor(turn.turnsLeft, remaining, rule.mastered);
+    // ARCHITECT: этап считается до записи состояния: от него зависят объявление закрепления и признак closed.
+    const stage = nextStage({
+        previous: state.stage,
+        turnIndex,
+        turnsLeft: turn.turnsLeft,
+        rule,
+        allIntroduced,
+    });
 
     return {
         ...state,
-        stage: nextStage({
-            previous: state.stage,
-            turnIndex,
-            turnsLeft: turn.turnsLeft,
-            rule,
-            allIntroduced,
-            checksDone,
-        }),
+        stage,
         turn_index: turnIndex,
         turns_left: turn.turnsLeft,
         pacing_mode: pacing,
@@ -717,6 +739,11 @@ export function applyTurn(state: LessonState, turn: LessonTurnInput): LessonStat
         weak_patterns: withWeakPattern(state.weak_patterns, rule, turn.pattern),
         checks_done: checksDone,
         used_quiz_sentences: withUsedQuizSentence(state.used_quiz_sentences, turn.quizSentence),
+        // ARCHITECT: закрепление объявляется один раз на входе в S5 с остатком ходов, а итоговый ход S6
+        // закрывает урок навсегда — новых ходов сервер после этого не принимает.
+        goal_announced:
+            state.goal_announced || (stage === "S5" && state.stage !== "S5" && turn.turnsLeft >= 2),
+        closed: stage === "S6",
     };
 }
 

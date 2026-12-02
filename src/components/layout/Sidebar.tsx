@@ -17,8 +17,8 @@ import { SidebarBody } from "./SidebarBody";
 import { SIDEBAR_MOTION, SIDEBAR_WIDTH_COLLAPSED, SIDEBAR_WIDTH_EXPANDED } from "./sidebarLayout";
 import { SIDEBAR_FOCUS_RING } from "./navigation";
 
-/** Пружина нажатия на выступ: короткая, чуть живее общей — отклик кнопки, а не движение оболочки. */
-const PRESS_MOTION = { type: "spring", stiffness: 520, damping: 26 } as const;
+/** Пружина выступа: отклик наведения и нажатия — движение самой кнопки, а не оболочки. */
+const TAB_MOTION = { type: "spring", stiffness: 420, damping: 30 } as const;
 
 interface SidebarProps {
     isCollapsed: boolean;
@@ -51,29 +51,32 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
             </div>
 
             {/* ARCHITECT: горбик-трапеция: выступ выступает на ~11px за кромку и не достаёт до контента —
-                зазор задаёт отступ main в AppLayout (SIDEBAR_CONTENT_GAP_PX). whileTap даёт отклик нажатия,
-                а position/scale разведены по двум узлам, чтобы трансформы не спорили (§7.3). */}
+                зазор задаёт отступ main в AppLayout (SIDEBAR_CONTENT_GAP_PX). Наведение и нажатие — только
+                масштаб от левой кромки заливки, без смены цвета: выступ растёт вправо и сайдбар не задевает.
+                Position и scale разведены по двум узлам, чтобы трансформы не спорили (§7.3). */}
             <button
                 type="button"
                 onClick={onToggle}
                 aria-label={isCollapsed ? t("nav.expandMenu") : t("nav.collapseMenu")}
                 className={cn(
-                    "group absolute -right-3 top-1/2 flex h-16 w-8 -translate-y-1/2 items-center justify-end pr-[3px] text-[#f0f0f5]/60 transition-colors hover:text-[#f0f0f5]",
+                    "absolute -right-3 top-1/2 flex h-20 w-8 -translate-y-1/2 items-center justify-end pr-[1px] text-[#f0f0f5]/60",
                     SIDEBAR_FOCUS_RING
                 )}
             >
                 <motion.span
-                    whileTap={{ scale: 0.92 }}
-                    transition={{ ...PRESS_MOTION }}
-                    className="relative flex h-full w-full items-center justify-end pr-[3px]"
+                    whileHover={{ scale: 1.06 }}
+                    whileTap={{ scale: 0.94 }}
+                    transition={{ ...TAB_MOTION }}
+                    style={{ transformOrigin: "19px center" }}
+                    className="relative flex h-full w-full items-center justify-end pr-[1px]"
                 >
                     <svg
-                        viewBox="0 0 32 64"
-                        className="absolute inset-0 h-full w-full fill-[#0d0d0d] stroke-white/5 transition-colors group-hover:fill-[#141416] group-hover:stroke-white/15"
+                        viewBox="0 0 32 80"
+                        className="absolute inset-0 h-full w-full fill-[#0d0d0d] stroke-white/5"
                         aria-hidden="true"
                     >
                         <path
-                            d="M 19 4 L 26 13 Q 32 18 32 24 L 32 40 Q 32 46 26 51 L 19 60"
+                            d="M 19 6 L 27 14 Q 32 19 32 27 L 32 53 Q 32 61 27 66 L 19 74"
                             strokeWidth="1"
                             strokeLinejoin="round"
                         />

@@ -11,6 +11,7 @@ import {
     ACTIVITY_TYPES,
     frameFor,
     pickSeed,
+    quizBank,
     sceneById,
     seedPosition,
     twistFor,
@@ -85,6 +86,8 @@ export const CHECKS_IN_REVIEW = 2;
 export const QUIZ_EVERY_TURNS = 3;
 /** В состояние складываются три последних контекста: разные предложения и оценка расхода. */
 export const RECENT_CONTEXT_LIMIT = 3;
+/** Сколько предложений викторин запоминается в уроке: одно предложение не звучит дважды. */
+export const USED_QUIZ_LIMIT = 12;
 /** Сколько паттернов можно пометить слабыми за урок. */
 export const WEAK_PATTERN_LIMIT = 3;
 /** Оценка расхода на ход, пока истории нет. */
@@ -153,6 +156,13 @@ export type LessonState = {
     readonly phase: TurnPhase;
     /** Сколько заданий прошло без выбора: выбор обязателен не реже каждого третьего (§спец. 8). */
     readonly tasks_since_choice: number;
+    /**
+     * Открывающее задание урока: null — оно не выдавалось. Сервер пишет его вместе с приветствием, а поле
+     * фиксирует факт, поэтому незавершённый урок продолжается без повторного приветствия и нового opening.
+     */
+    readonly opening: string | null;
+    /** Нормализованные предложения викторин, уже показанные в уроке: одно предложение не повторяется. */
+    readonly used_quiz_sentences: string[];
 };
 
 /** То, что видит клиент в блоке слов итогового хода: слово, значение и статус. */
@@ -209,6 +219,10 @@ const LessonStateSchema = z.strictObject({
     pendingTask: PendingTaskSchema.nullable().default(null),
     phase: z.enum(TURN_PHASES).default("awaiting_user"),
     tasks_since_choice: z.number().int().min(0).max(99).default(0),
+    // ARCHITECT: поля открывающего задания и использованных предложений викторин появились позже остальных
+    // и потому с дефолтами: старое состояние читается как «opening не выдавался, повторов не было».
+    opening: z.string().min(1).max(600).nullable().default(null),
+    used_quiz_sentences: z.array(z.string().min(1).max(300)).max(USED_QUIZ_LIMIT).default([]),
 });
 
 /** Состояние из jsonb: null — строка пуста, бита или записана другой версией движка. */
@@ -296,6 +310,8 @@ export function buildLessonState(input: LessonStateInput): LessonState {
         pendingTask: null,
         phase: "awaiting_user",
         tasks_since_choice: 0,
+        opening: null,
+        used_quiz_sentences: [],
     };
 }
 
@@ -538,6 +554,8 @@ export interface LessonTurnInput {
     readonly producedWord: string | null;
     /** Текст правила: на третьей повторной ошибке он помечается слабым. */
     readonly pattern: string | null;
+    /** Подпись показанной викторины (нормализованное предложение): оно больше не повторяется в уроке. */
+    readonly quizSentence: string | null;
     readonly tokens: number;
     readonly turnsLeft: number;
 }
@@ -585,6 +603,17 @@ function withWordStatus(
 
         return { ...word, status };
     });
+}
+
+/** Подпись показанной викторины добавляется в список использованных (FIFO, не больше лимита). */
+function withUsedQuizSentence(used: readonly string[], sentence: string | null): string[] {
+    if (sentence === null) return [...used];
+
+    const normalized = normalizeSentence(sentence);
+
+    if (normalized === "" || used.includes(normalized)) return [...used];
+
+    return [...used, normalized].slice(-USED_QUIZ_LIMIT);
 }
 
 /** Паттерн помечается слабым на третьей повторной ошибке и возвращается в проверку. */
@@ -687,6 +716,7 @@ export function applyTurn(state: LessonState, turn: LessonTurnInput): LessonStat
         twist: state.twist ?? twistFor(seedPosition(state.seed), turnIndex),
         weak_patterns: withWeakPattern(state.weak_patterns, rule, turn.pattern),
         checks_done: checksDone,
+        used_quiz_sentences: withUsedQuizSentence(state.used_quiz_sentences, turn.quizSentence),
     };
 }
 
@@ -703,20 +733,61 @@ function escapeRegExp(value: string): string {
     return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** Предложение викторины с вырезанным словом: по этой форме ловится повтор примера карточки. */
+function gapOf(sentence: string, word: string): string {
+    return sentence.replace(new RegExp(`\\b${escapeRegExp(word)}\\b`, "i"), "___");
+}
+
 /**
- * Викторина, собранная сервером: пропуск, выбор или сборка предложения из примера слова урока. Вопросы
- * на английском, верный ответ входит в карточку и сохраняется, поэтому проверка остаётся серверной.
+ * Подпись предложения викторины для запрета повторов: у сборки — само предложение, у пропуска и выбора —
+ * предложение с вырезанным словом (в этой же форме его хранит состояние).
+ */
+export function quizSentenceOf(quiz: Quiz): string {
+    if (quiz.type === "word-order") return normalizeSentence(quiz.answer);
+
+    return normalizeSentence(quiz.prompt.replace(/^[^:]*:\s*/, ""));
+}
+
+/** Подпись предложения под данный тип: форма та же, что у quizSentenceOf, поэтому повторы ловятся. */
+function signatureFor(sentence: string, word: string, type: ActivityType): string {
+    return type === "word-order"
+        ? normalizeSentence(sentence)
+        : normalizeSentence(gapOf(sentence, word));
+}
+
+/**
+ * Предложение викторины из банка слова: не пример карточки и не показанное ранее в уроке. null — банк пуст
+ * или все его предложения исчерпаны: лучше без викторины, чем повтор или спойлер примера (§7).
+ */
+function pickQuizSentence(state: LessonState, word: LessonWord, type: ActivityType): string | null {
+    const used = new Set(state.used_quiz_sentences);
+    const example = signatureFor(word.example, word.word, type);
+    const candidates = quizBank(word.word).filter((sentence) => {
+        const signature = signatureFor(sentence, word.word, type);
+
+        return signature !== example && !used.has(signature);
+    });
+
+    if (candidates.length === 0) return null;
+
+    return candidates[state.turn_index % candidates.length] ?? candidates[0];
+}
+
+/**
+ * Викторина, собранная сервером: пропуск, выбор или сборка предложения из банка слова, а не из примера
+ * карточки. Вопросы на английском, верный ответ входит в карточку, поэтому проверка остаётся серверной.
  */
 export function fallbackQuiz(
     state: LessonState,
     word: LessonWord,
     type: ActivityType
 ): Quiz | null {
-    const gap = word.example.replace(new RegExp(`\\b${escapeRegExp(word.word)}\\b`, "i"), "___");
-    const sentence = `Choose the right option: ${gap}`;
+    const sentence = pickQuizSentence(state, word, type);
+
+    if (sentence === null) return null;
 
     if (type === "word-order") {
-        const parts = word.example.split(/\s+/).slice(0, 12);
+        const parts = sentence.split(/\s+/).slice(0, 12);
 
         if (parts.length < 2) return null;
 
@@ -724,9 +795,11 @@ export function fallbackQuiz(
             type: "word-order",
             prompt: "Put the words in the right order.",
             words: parts,
-            answer: word.example,
+            answer: sentence,
         };
     }
+
+    const gap = gapOf(sentence, word.word);
 
     if (type === "choice") {
         const others = state.words
@@ -744,7 +817,7 @@ export function fallbackQuiz(
 
         return {
             type: "choice",
-            prompt: sentence,
+            prompt: `Choose the right option: ${gap}`,
             options: texts.map((text, index) => ({
                 id: OPTION_IDS[index] ?? "d",
                 text,
@@ -754,6 +827,45 @@ export function fallbackQuiz(
     }
 
     return { type: "gap-fill", prompt: `Fill in the gap: ${gap}`, answer: word.word };
+}
+
+/** Модельная викторина допустима, только если её слово уже введено, предложение новое и не равно примеру. */
+function isSafeModelQuiz(state: LessonState, quiz: Quiz): boolean {
+    const term = quizWordIn(state.words, quiz);
+    const word =
+        term === null
+            ? null
+            : (state.words.find(
+                  (item) => normalizeSentence(item.word) === normalizeSentence(term)
+              ) ?? null);
+
+    if (word === null || word.status === "hidden") return false;
+
+    const signature = quizSentenceOf(quiz);
+    const exampleFull = normalizeSentence(word.example);
+    const exampleGap = normalizeSentence(gapOf(word.example, word.word));
+
+    if (signature === exampleFull || signature === exampleGap) return false;
+
+    return !state.used_quiz_sentences.includes(signature);
+}
+
+/**
+ * Викторина хода с анти-спойлером: модельная карточка принимается, только если её слово уже показано
+ * карточкой, предложение новое и не совпадает с примером. Иначе сервер собирает fallback по введённому слову,
+ * а если введённых слов нет — викторина снимается вовсе (§6, §7).
+ */
+export function resolveLessonQuiz(
+    state: LessonState,
+    modelQuiz: Quiz | null,
+    type: ActivityType
+): Quiz | null {
+    const introduced = state.words.find((word) => word.status !== "hidden") ?? null;
+
+    if (modelQuiz !== null && introduced !== null && isSafeModelQuiz(state, modelQuiz))
+        return modelQuiz;
+
+    return introduced === null ? null : fallbackQuiz(state, introduced, type);
 }
 
 /**

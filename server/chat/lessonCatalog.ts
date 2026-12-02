@@ -286,3 +286,146 @@ export function wordMeaning(term: string, locale: PlanLocale): string {
 export function wordExample(term: string): string {
     return WORD_BANK[term]?.example ?? `I use the word ${term} in a sentence.`;
 }
+
+/** Переводы открывающего вопроса сцены: en — сам вопрос, ru/es — перевод по языку объяснений. */
+export interface SceneOpening {
+    readonly en: string;
+    readonly ru: string;
+    readonly es: string;
+}
+
+// ARCHITECT: opening — первое задание урока, которое сервер пишет сам (ноль токенов модели): короткий
+// открытый вопрос по сцене, 3-8 слов на английском. Это не викторина и не повтор за образцом.
+export const SCENE_OPENINGS: Record<string, SceneOpening> = {
+    airport: {
+        en: "Where are you flying today?",
+        ru: "Куда вы летите сегодня?",
+        es: "¿A dónde viajas hoy?",
+    },
+    "call-centre": {
+        en: "What is the problem?",
+        ru: "В чём проблема?",
+        es: "¿Cuál es el problema?",
+    },
+    "rush-cafe": {
+        en: "What would you like to order?",
+        ru: "Что будете заказывать?",
+        es: "¿Qué te gustaría pedir?",
+    },
+    stadium: {
+        en: "Who is winning the match?",
+        ru: "Кто побеждает в матче?",
+        es: "¿Quién va ganando el partido?",
+    },
+    "moving-day": {
+        en: "Where are the boxes going?",
+        ru: "Куда нести коробки?",
+        es: "¿A dónde van las cajas?",
+    },
+    "space-station": {
+        en: "Can you hear the control centre?",
+        ru: "Слышно центр управления?",
+        es: "¿Escuchas el centro de control?",
+    },
+    museum: {
+        en: "Why is nobody looking at it?",
+        ru: "Почему никто на это не смотрит?",
+        es: "¿Por qué nadie lo mira?",
+    },
+    "cooking-show": {
+        en: "What is missing on the plate?",
+        ru: "Чего не хватает на тарелке?",
+        es: "¿Qué falta en el plato?",
+    },
+    "tail-job": {
+        en: "Which car is following us?",
+        ru: "Какая машина едет за нами?",
+        es: "¿Qué coche nos sigue?",
+    },
+    "zoo-webcam": {
+        en: "What is the animal doing?",
+        ru: "Что делает животное?",
+        es: "¿Qué hace el animal?",
+    },
+    festival: {
+        en: "Where is the musician now?",
+        ru: "Где сейчас музыкант?",
+        es: "¿Dónde está el músico ahora?",
+    },
+    "broken-call": {
+        en: "Can you hear me now?",
+        ru: "Теперь меня слышно?",
+        es: "¿Me escuchas ahora?",
+    },
+    "film-set": {
+        en: "Was that the last take?",
+        ru: "Это был последний дубль?",
+        es: "¿Fue la última toma?",
+    },
+    "holiday-post": {
+        en: "Is my parcel here?",
+        ru: "Моя посылка здесь?",
+        es: "¿Está aquí mi paquete?",
+    },
+    "mountain-hut": {
+        en: "Where is the path on the map?",
+        ru: "Где тропа на карте?",
+        es: "¿Dónde está el sendero en el mapa?",
+    },
+    newsroom: {
+        en: "Who can write the headline?",
+        ru: "Кто напишет заголовок?",
+        es: "¿Quién puede escribir el titular?",
+    },
+    warehouse: {
+        en: "Where is the missing box?",
+        ru: "Где недостающая коробка?",
+        es: "¿Dónde está la caja que falta?",
+    },
+    "dance-school": {
+        en: "Do you remember the first step?",
+        ru: "Ты помнишь первый шаг?",
+        es: "¿Recuerdas el primer paso?",
+    },
+    "beach-patrol": {
+        en: "What did you find this morning?",
+        ru: "Что вы нашли утром?",
+        es: "¿Qué encontraste esta mañana?",
+    },
+    "night-shift": {
+        en: "What was that noise?",
+        ru: "Что это был за звук?",
+        es: "¿Qué fue ese ruido?",
+    },
+};
+
+/** Открывающий вопрос сцены: null — сцены нет в каталоге (движок тогда берёт первую сцену). */
+export function sceneOpening(id: string): SceneOpening | null {
+    return SCENE_OPENINGS[id] ?? null;
+}
+
+// ARCHITECT: банк викторин слова — по два предложения на слово, каждое отлично от примера карточки
+// (нормализованное сравнение). FallbackQuiz собирается из этого банка, а не из example, поэтому викторина
+// никогда не повторяет пример карточки (анти-спойлер §7).
+export const WORD_QUIZ_BANK: Record<string, readonly string[]> = {
+    breakfast: ["We have breakfast at seven.", "Breakfast is ready on the table."],
+    weekend: ["The weekend starts on Saturday.", "I spend the weekend with friends."],
+    neighbour: ["Our neighbour has a big dog.", "The neighbour helped us move."],
+    tired: ["She feels tired after work.", "I was too tired to cook."],
+    shopping: ["We went shopping in the morning.", "Shopping is cheaper online."],
+    deadline: ["We missed the deadline again.", "The deadline moved to Monday."],
+    improve: ["Practice helps me improve fast.", "He wants to improve his writing."],
+    decision: ["She made the decision alone.", "The decision takes time."],
+    reliable: ["He is a reliable friend.", "The car is old but reliable."],
+    opportunity: ["It was a great opportunity.", "Do not miss this opportunity."],
+    "trade-off": ["The trade-off was worth it.", "We accepted a simple trade-off."],
+    assumption: ["Your assumption is wrong.", "We questioned the main assumption."],
+    leverage: ["Money gives them leverage.", "He lost all the leverage."],
+    nuance: ["I missed that nuance.", "This nuance matters a lot."],
+    constraint: ["The budget is a constraint.", "We work under one constraint."],
+};
+
+/** Банк викторин слова: у незнакомого слова банка нет — пустой список. */
+export function quizBank(term: string): readonly string[] {
+    return WORD_QUIZ_BANK[term] ?? [];
+}

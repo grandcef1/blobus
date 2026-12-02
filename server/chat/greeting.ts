@@ -6,7 +6,9 @@
 import { z } from "zod";
 
 import { buildLessonPlan, modeOf, LESSON_LEVELS } from "./lessonPlan.ts";
-import type { LessonPlan, PlanLocale } from "./lessonPlan.ts";
+import type { LessonLevel, LessonPlan, PlanLocale } from "./lessonPlan.ts";
+import { sceneOpening } from "./lessonCatalog.ts";
+import { buildLessonState } from "./lessonState.ts";
 import type { createServiceClient } from "../supabase.ts";
 import type { Tutor } from "../tutorCatalog.ts";
 import type { ExplanationLocale } from "./prompt.ts";
@@ -54,19 +56,43 @@ const PLAN_LINES: Record<PlanLocale, (plan: LessonPlan) => string> = {
 
 // ARCHITECT: черты характера есть только в русском каталоге, поэтому их цитирует только русское приветствие:
 // выдумывать переводы персонажей десяти репетиторов в задаче не за чем (§5.4 — один источник правды).
-/** Приветствие: имя репетитора, режим занятия, цель и правило урока и приглашение к первой фразе. */
+/** Приветствие: имя репетитора, режим занятия, цель и правило урока. Первого задания здесь нет: его отдаёт сервер. */
 export function buildGreeting(input: GreetingDraft): string {
     const mode = MODE_LABELS[input.locale][input.mode] ?? input.mode;
     const traits = input.tutor.persona.traits.join(", ");
     const planLine = input.plan === null ? "" : ` ${PLAN_LINES[input.locale](input.plan)}`;
 
     if (input.locale === "ru")
-        return `Я ${input.tutor.name}, твой репетитор: ${traits}. Режим занятия: ${mode}.${planLine} Напиши первую фразу по-английски — и начнём.`;
+        return `Я ${input.tutor.name}, твой репетитор: ${traits}. Режим занятия: ${mode}.${planLine}`;
 
     if (input.locale === "es")
-        return `Soy ${input.tutor.name}, tu tutor. Modo de la lección: ${mode}.${planLine} Escribe tu primera frase en inglés y empezamos.`;
+        return `Soy ${input.tutor.name}, tu tutor. Modo de la lección: ${mode}.${planLine}`;
 
-    return `I am ${input.tutor.name}, your tutor. Lesson mode: ${mode}.${planLine} Write your first line in English and we will start.`;
+    return `I am ${input.tutor.name}, your tutor. Lesson mode: ${mode}.${planLine}`;
+}
+
+export interface OpeningInput {
+    readonly sceneId: string;
+    readonly level: LessonLevel;
+    readonly locale: PlanLocale;
+}
+
+/**
+ * Открывающее задание урока: короткий вопрос сервера по сцене (не викторина и не повтор за образцом).
+ * Для A1-A2 второй строкой идёт перевод на язык объяснений (если он не совпал с английским); B1+ — без
+ * перевода. Чистая функция: собирается без БД и без модели, поэтому её проверяет greeting.test.ts.
+ */
+export function buildOpening(input: OpeningInput): string {
+    const opening = sceneOpening(input.sceneId);
+
+    if (opening === null) return "";
+
+    const translation = opening[input.locale];
+
+    if ((input.level === "A1" || input.level === "A2") && translation !== opening.en)
+        return `${opening.en}\n${translation}`;
+
+    return opening.en;
 }
 
 const LessonRowSchema = z.strictObject({ id: z.uuid() });
@@ -119,18 +145,46 @@ export async function writeSessionGreeting(
 
     if (placement.error !== null) throw placement.error;
 
-    const level = PlacementRowSchema.safeParse(placement.data);
-    const plan = level.success
+    const placementRow = PlacementRowSchema.safeParse(placement.data);
+    const plan = placementRow.success
         ? buildLessonPlan({
-              level: level.data.level,
+              level: placementRow.data.level,
               mode: modeOf(input.mode),
               locale: row.data.locale,
           })
         : null;
+    // ARCHITECT: открывающее задание сервер пишет сам, вместе с приветствием, поэтому сцену и состояние
+    // движка фиксируем здесь же: сцена первого хода совпадёт, а opening больше не выдаётся (§ лекция, старт).
+    const scene =
+        plan === null || !placementRow.success
+            ? null
+            : buildLessonState({
+                  level: placementRow.data.level,
+                  mode: modeOf(input.mode),
+                  locale: row.data.locale,
+                  plan,
+                  turnsLeft: 0,
+              });
+    const opening =
+        scene === null || !placementRow.success
+            ? ""
+            : buildOpening({
+                  sceneId: scene.seed,
+                  level: placementRow.data.level,
+                  locale: row.data.locale,
+              });
+    const document =
+        plan === null
+            ? null
+            : { plan, state: scene === null || opening === "" ? scene : { ...scene, opening } };
 
     const created = await client
         .from("lessons")
-        .insert({ session_id: input.sessionId, daily_minutes: row.data.daily_minutes, plan })
+        .insert({
+            session_id: input.sessionId,
+            daily_minutes: row.data.daily_minutes,
+            plan: document,
+        })
         .select("id")
         .single();
 
@@ -140,18 +194,31 @@ export async function writeSessionGreeting(
 
     if (!lesson.success) throw lesson.error;
 
-    // ARCHITECT: payload несёт профиль голоса: приветствие можно озвучить, карточек у него нет.
-    const inserted = await client.from("messages").insert({
-        lesson_id: lesson.data.id,
-        role: "assistant",
-        content: buildGreeting({
-            tutor: input.tutor,
-            mode: input.mode,
-            locale: row.data.locale,
-            plan,
-        }),
-        payload: { voiceId: input.tutor.voiceId },
-    });
+    // ARCHITECT: payload несёт профиль голоса: и приветствие, и opening озвучиваются. Открывающее задание
+    // помечено followUp, поэтому сортируется после приветствия, а canned-приветствие остаётся первым (§ лекция).
+    const inserted = await client.from("messages").insert([
+        {
+            lesson_id: lesson.data.id,
+            role: "assistant",
+            content: buildGreeting({
+                tutor: input.tutor,
+                mode: input.mode,
+                locale: row.data.locale,
+                plan,
+            }),
+            payload: { voiceId: input.tutor.voiceId },
+        },
+        ...(opening === ""
+            ? []
+            : [
+                  {
+                      lesson_id: lesson.data.id,
+                      role: "assistant",
+                      content: opening,
+                      payload: { voiceId: input.tutor.voiceId, followUp: true },
+                  },
+              ]),
+    ]);
 
     if (inserted.error !== null) throw inserted.error;
 }

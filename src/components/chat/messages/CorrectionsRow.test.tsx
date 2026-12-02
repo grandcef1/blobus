@@ -6,21 +6,27 @@ import { describe, expect, it } from "vitest";
 
 import type { ChatCorrection } from "@/api/chat";
 import { CorrectionsRow } from "@/components/chat/messages/CorrectionsRow";
-import { highlightFixed, splitExample } from "@/components/chat/messages/correctionText";
+import {
+    highlightFixed,
+    fragmentText,
+    splitExample,
+} from "@/components/chat/messages/correctionText";
 import { renderWithProviders } from "@/test/utils";
 
 const SOURCE = "Yesterday I go to the cinema with my friend.";
-const CORRECTED = "Yesterday I went to the cinema with my friend.";
+const CORRECTED = "I went to";
 
 const CORRECTION: ChatCorrection = {
     fragment: "I go to",
     rule: "went — простое прошедшее для завершённого действия",
     examples: [CORRECTED, "I went home early."],
     kind: "error",
+    start: 10,
+    end: 17,
 };
 
 describe("CorrectionsRow", () => {
-    it("4.1 показывает пару «как было — как верно» и дублирует цвет начертанием", () => {
+    it("4.1 показывает пару «как было — как верно» фрагментом и дублирует цвет начертанием", () => {
         const { container } = renderWithProviders(
             <CorrectionsRow corrections={[CORRECTION]} source={SOURCE} level="B1" />
         );
@@ -30,18 +36,52 @@ describe("CorrectionsRow", () => {
 
         expect(wrongFragment.className).toContain("line-through");
         expect(wrongFragment.closest("p")?.className).toContain("red");
-        // Строка «как было» целиком — реплика ученика.
-        expect(container.textContent).toContain(SOURCE);
+        // ARCHITECT: карточка показывает только фрагмент правки, а не всю реплику ученика.
+        expect(container.textContent).toContain("I go to");
+        expect(container.textContent).not.toContain(SOURCE);
 
         // Верный вариант: изменившееся слово зелёное и жирное.
         const fixedFragments = screen.getAllByText("went");
 
         expect(fixedFragments[0]?.className).toContain("emerald");
         expect(fixedFragments[0]?.className).toContain("font-semibold");
-        expect(container.textContent).toContain(CORRECTED);
 
         // Правило стоит отдельной строкой с слабой левой линией.
         expect(screen.getByText(CORRECTION.rule).className).toContain("border-l");
+    });
+
+    it("4.7 несколько правок дают несколько подчёркнутых фрагментов", () => {
+        // Вторая правка — старая запись без смещений: фрагмент ищется в реплике подстрокой.
+        const second: ChatCorrection = {
+            fragment: "with my friend",
+            rule: "friends — множественное число",
+            examples: ["with my friends"],
+            kind: "error",
+        };
+        const { container } = renderWithProviders(
+            <CorrectionsRow corrections={[CORRECTION, second]} source={SOURCE} level="B1" />
+        );
+
+        expect(screen.getByText("I go to").className).toContain("line-through");
+        expect(screen.getByText("with my friend").className).toContain("line-through");
+        // Каждая правка — своя карточка, но реплика целиком не повторяется ни в одной.
+        expect(container.textContent).not.toContain(SOURCE);
+    });
+
+    it("4.8 старая правка без смещений ищется в реплике подстрокой", () => {
+        const legacy: ChatCorrection = {
+            fragment: "I go to",
+            rule: "went — прошедшее",
+            examples: ["I went to"],
+            kind: "error",
+        };
+        const { container } = renderWithProviders(
+            <CorrectionsRow corrections={[legacy]} source={SOURCE} level="B1" />
+        );
+
+        expect(container.textContent).toContain("I go to");
+        expect(container.textContent).not.toContain(SOURCE);
+        expect(fragmentText(SOURCE, legacy)).toBe("I go to");
     });
 
     it("4.2 первая строка — исправленный вариант, остальные примеры идут списком", () => {

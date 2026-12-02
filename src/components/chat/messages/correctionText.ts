@@ -2,6 +2,7 @@
 // верная — первый пример, а изменившийся фрагмент вычисляется сравнением. Модуль отдельный, потому что файл
 // компонента не экспортирует ничего, кроме компонентов (react-refresh; рядом так же лежат quizCheck.ts).
 
+import type { ChatCorrection } from "@/api/chat";
 import type { EnglishLevel } from "@/types/onboarding";
 
 /** Уровни, на которых под примерами показывается перевод: выше B1 модель его не пишет. */
@@ -53,8 +54,7 @@ export function highlightFixed(wrong: string, right: string): readonly Corrected
     return segments;
 }
 
-/** Пример и его перевод: A1-A2 модель пишет перевод после тире, выше B1 он не показывается. */
-export function splitExample(
+/** Пример и его перевод: A1-A2 модель пишет перевод после тире, выше B1 он не показывается. */ export function splitExample(
     example: string,
     showTranslation: boolean
 ): { readonly text: string; readonly translation: string | null } {
@@ -94,4 +94,29 @@ export function keyForm(wrong: string | null, right: string): string {
         .filter((segment) => segment.fixed)
         .map((segment) => segment.text.trim())
         .join(" ");
+}
+
+// ARCHITECT: карточка показывает только фрагмент правки, а не всю реплику ученика: фрагмент приходит с сервера
+// вместе со смещениями, поэтому берём ровно его срез. Старая правка без смещений ищется подстрокой, а если
+// её нет в реплике — показываем поле как есть: подчёркивать нечего, но и терять правку незачем (§ ТЗ-9).
+/** Текст «как было»: срез реплики по смещениям сервера, иначе подстрока, иначе само поле правки. */
+export function fragmentText(source: string | null, correction: ChatCorrection): string {
+    if (source === null) return correction.fragment;
+
+    const { start, end } = correction;
+
+    if (
+        start !== undefined &&
+        end !== undefined &&
+        start >= 0 &&
+        end <= source.length &&
+        start < end
+    )
+        return source.slice(start, end);
+
+    const at = source.toLowerCase().indexOf(correction.fragment.toLowerCase());
+
+    if (at < 0) return correction.fragment;
+
+    return source.slice(at, at + correction.fragment.length);
 }

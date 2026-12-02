@@ -68,7 +68,22 @@ export const CorrectionSchema = z.strictObject({
     // ARCHITECT: вид ошибки выбирает тип викторины: время — выбор, форма — пропуск, порядок — сборка.
     // Непомеченная ошибка считается ошибкой формы — самый частый случай, а не отказ движка.
     errorType: z.enum(["tense", "form", "order"]).default("form"),
+    // ARCHITECT: смещения фрагмента в сообщении ученика появились вместе с ТЗ-9 и потому необязательны: старая
+    // запись читается как «смещений нет», и клиент ищет фрагмент подстрокой. Границы проверяет refine.
+    start: z.number().int().min(0).max(4000).optional(),
+    end: z.number().int().min(0).max(4000).optional(),
 });
+
+// ARCHITECT: смещения — данные сервера, но и они проверяются: 0 <= start < end. Пара без пары (только start
+// или только end) отбрасывается целиком, поэтому «полуправка» до клиента не доходит.
+const CorrectionBoundsSchema = CorrectionSchema.refine(
+    (correction) =>
+        (correction.start === undefined && correction.end === undefined) ||
+        (correction.start !== undefined &&
+            correction.end !== undefined &&
+            correction.start < correction.end),
+    { message: "correction offsets must be a pair with start < end" }
+);
 
 export type Correction = z.infer<typeof CorrectionSchema>;
 
@@ -108,7 +123,7 @@ export type Quiz = z.infer<typeof QuizSchema>;
 // ключ — это пустой блок, а не битый ответ (§16.8). Лишние ключи по-прежнему отклоняются.
 /** JSON карточек: все три блока необязательны, отсутствие ключа равно пустому значению. */
 export const ChatCardsSchema = z.strictObject({
-    corrections: z.array(CorrectionSchema).max(4).default([]),
+    corrections: z.array(CorrectionBoundsSchema).max(4).default([]),
     quiz: QuizSchema.nullable().default(null),
     vocabWord: VocabWordSchema.nullable().default(null),
     // ARCHITECT: вторая часть хода — следующая активность или вопрос: модель отдаёт её тем же JSON, а сервер

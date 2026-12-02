@@ -36,6 +36,7 @@ import {
 } from "../chat/lessonPlan.ts";
 import type { LessonLevel, LessonPlan, PlanLocale } from "../chat/lessonPlan.ts";
 import { loadRoadmap } from "../chat/roadmap.ts";
+import { fragmentCorrections } from "../chat/corrections.ts";
 import {
     applyTurn,
     buildLessonState,
@@ -1447,7 +1448,21 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                     ? null
                     : verifyQuizAnswer(history.lastQuiz, parsed.data.quizAnswer);
             // ARCHITECT: правки по русскому тексту не разбираем: карточка исправления в ходу не создаётся.
-            const corrections = cyrillic ? [] : cards === null ? [] : cards.corrections;
+            // ARCHITECT: правки модели — недоверенный вывод: сервер режет их на значимые фрагменты со
+            // смещениями и отбрасывает незначимое (регистр, пунктуация, строчная i) и выдуманное. Делается это
+            // до сохранения и до отдачи клиенту, поэтому в ленте и в карточке один и тот же фрагмент (§ ТЗ-9).
+            const corrections =
+                cyrillic || cards === null
+                    ? []
+                    : fragmentCorrections(cards.corrections, message).map((fragment) => ({
+                          fragment: fragment.before,
+                          rule: fragment.rule,
+                          examples: [fragment.after],
+                          kind: "error" as const,
+                          errorType: fragment.errorType,
+                          start: fragment.start,
+                          end: fragment.end,
+                      }));
             const errorCorrection =
                 corrections.find((correction) => correction.kind === "error") ?? null;
             const hasError = errorCorrection !== null;

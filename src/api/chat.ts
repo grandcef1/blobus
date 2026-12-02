@@ -25,6 +25,9 @@ export interface ChatCorrection {
     readonly examples: readonly string[];
     /** Вид правки: error — настоящая ошибка (разбор правила), polish — апостроф, регистр, пунктуация. */
     readonly kind: "error" | "polish";
+    /** Смещения фрагмента в реплике ученика: сервер их валидирует; нет — старые правки без смещений. */
+    readonly start?: number;
+    readonly end?: number;
 }
 
 /** Вариант квиза: верный ответ входит в карточку — проверку делает клиент, у модели нет инструментов. */

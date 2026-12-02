@@ -6,8 +6,13 @@
 
 import { useTranslation } from "react-i18next";
 import type { ChatCorrection } from "@/api/chat";
-import { highlightFragments } from "@/lib/highlightFragments";
-import { emphasizeExample, highlightFixed, keyForm, splitExample } from "./correctionText";
+import {
+    emphasizeExample,
+    fragmentText,
+    highlightFixed,
+    keyForm,
+    splitExample,
+} from "./correctionText";
 
 interface CorrectionItemProps {
     readonly correction: ChatCorrection;
@@ -29,23 +34,22 @@ const RULE_TEXT = "border-l border-white/10 pl-3 text-xs leading-[1.6] text-[#f0
 
 export function CorrectionItem({ correction, source, showTranslation }: CorrectionItemProps) {
     const { t } = useTranslation("common");
-    // ARCHITECT: первый пример — исправленный вариант реплики ученика, остальные (до трёх) идут списком
+    // ARCHITECT: «как было» — только фрагмент правки (сервер режет его на значимый кластер), а не вся реплика:
+    // срез берётся по смещениям сервера, для старой записи — подстрокой (§ ТЗ-9).
+    const before = fragmentText(source, correction);
+    // ARCHITECT: первый пример — исправленный вариант фрагмента, остальные (до трёх) идут списком
     // примеров: так одна и та же строка не показывается дважды.
     const corrected = correction.examples[0] ?? null;
     const rest = correction.examples.slice(1, 4);
-    const form = keyForm(source, corrected ?? correction.fragment);
+    const form = keyForm(before, corrected ?? correction.fragment);
 
     return (
         <li className="flex flex-col gap-2">
-            {source !== null && (
+            {before !== "" && (
                 <section className={SECTION}>
                     <p className={LABEL}>{t("correction.original")}</p>
                     <p className={WRONG_TEXT}>
-                        {highlightFragments(source, [correction.fragment]).map((segment, part) => (
-                            <span key={part} className={segment.marked ? WRONG_MARK : undefined}>
-                                {segment.text}
-                            </span>
-                        ))}
+                        <span className={WRONG_MARK}>{before}</span>
                     </p>
                 </section>
             )}
@@ -54,13 +58,11 @@ export function CorrectionItem({ correction, source, showTranslation }: Correcti
                 <section className={SECTION}>
                     <p className={LABEL}>{t("correction.improved")}</p>
                     <p className={RIGHT_TEXT}>
-                        {highlightFixed(source ?? correction.fragment, corrected).map(
-                            (segment, part) => (
-                                <span key={part} className={segment.fixed ? RIGHT_MARK : undefined}>
-                                    {segment.text}
-                                </span>
-                            )
-                        )}
+                        {highlightFixed(before, corrected).map((segment, part) => (
+                            <span key={part} className={segment.fixed ? RIGHT_MARK : undefined}>
+                                {segment.text}
+                            </span>
+                        ))}
                     </p>
                 </section>
             )}
@@ -78,10 +80,7 @@ export function CorrectionItem({ correction, source, showTranslation }: Correcti
                             const split = splitExample(example, showTranslation);
 
                             return (
-                                <li
-                                    key={part}
-                                    className="text-xs leading-[1.6] text-[#f0f0f5]/70"
-                                >
+                                <li key={part} className="text-xs leading-[1.6] text-[#f0f0f5]/70">
                                     {emphasizeExample(split.text, form).map((segment, at) => (
                                         <span
                                             key={at}

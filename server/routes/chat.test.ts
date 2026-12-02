@@ -62,11 +62,11 @@ function withApp(run: (app: RunningApp) => Promise<void>): Promise<void> {
 const VALID_CARDS = {
     corrections: [
         {
-            // ARCHITECT: фрагмент правки — дословная подстрока сообщения ученика: сервер сверяет вхождение и
-            // отбрасывает всё, что модель не процитировала (server/chat/contract.ts).
-            fragment: MESSAGE,
+            // ARCHITECT: фрагмент правки — дословная подстрока сообщения ученика: сервер режет его на значимый
+            // кластер со смещениями, а всё, что модель не процитировала, отбрасывается (chat/corrections.ts).
+            fragment: "I go to",
             rule: "Past Simple",
-            examples: ["I went home early."],
+            examples: ["I went to"],
         },
     ],
     quiz: {
@@ -800,7 +800,8 @@ describe("POST /api/chat", () => {
         await withApp(async (app) => {
             const me = await userWithSession(app.baseUrl);
 
-            // ARCHITECT: полировка (апостроф) не превращается в урок: квиз к ней не полагается.
+            // ARCHITECT: мелкая правка (регистр, пунктуация, апостроф) — не значимая: сервер отбрасывает её
+            // целиком, поэтому в ответе нет ни карточки, ни урока о ней, и квиз к ней не полагается (§ ТЗ-9).
             openRouterReply = () =>
                 sseResponse([
                     rawReply(ANSWER_TEXT, {
@@ -820,8 +821,7 @@ describe("POST /api/chat", () => {
                 readonly quiz: unknown;
             };
 
-            expect(polishPayload.corrections).toHaveLength(1);
-            expect(polishPayload.corrections[0]?.kind).toBe("polish");
+            expect(polishPayload.corrections).toEqual([]);
             expect(polishPayload.quiz).toBeNull();
 
             // ARCHITECT: настоящая ошибка квиз сохраняет: он закрепляет правило.

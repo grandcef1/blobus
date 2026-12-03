@@ -1,4 +1,4 @@
-﻿export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type Database = {
     graphql_public: {
@@ -64,6 +64,7 @@ export type Database = {
                     daily_lessons_limit: number;
                     daily_messages_limit: number;
                     id: string;
+                    monthly_token_budget: number;
                     plan: string;
                     updated_at: string;
                     user_id: string;
@@ -74,6 +75,7 @@ export type Database = {
                     daily_lessons_limit?: number;
                     daily_messages_limit?: number;
                     id?: string;
+                    monthly_token_budget?: number;
                     plan?: string;
                     updated_at?: string;
                     user_id: string;
@@ -83,6 +85,7 @@ export type Database = {
                     daily_lessons_limit?: number;
                     daily_messages_limit?: number;
                     id?: string;
+                    monthly_token_budget?: number;
                     plan?: string;
                     updated_at?: string;
                     user_id?: string;
@@ -415,6 +418,7 @@ export type Database = {
                     daily_lessons_limit: number;
                     daily_messages_limit: number;
                     id: string;
+                    monthly_token_budget: number;
                     plan: string;
                     updated_at: string;
                     user_id: string;

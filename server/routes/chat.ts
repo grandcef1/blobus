@@ -40,12 +40,14 @@ import { loadRoadmap } from "../chat/roadmap.ts";
 import { buildGreeting, buildOpening } from "../chat/greeting.ts";
 import { buildCorrections, patternOf } from "../chat/corrections.ts";
 import {
+    MONTHLY_TOKEN_BUDGET,
     applyTurn,
     buildLessonState,
     closeTask,
     correctionTrace,
     extendLesson,
     fallbackWordCard,
+    lessonTurnsLeft,
     nextQuizType,
     normalizeSentence,
     patternQuiz,
@@ -1001,21 +1003,32 @@ function cooldownSecondsLeft(until: string | null): number {
     return Number.isNaN(at) ? 0 : Math.max(0, Math.ceil((at - Date.now()) / 1000));
 }
 
-/** Строка лимита сообщений: лимита в БД нет — счётчик шапки не показывается. */
+/** Строка лимитов плана: нет строки в БД — счётчик сообщений скрыт, бюджет — fallback-константа. */
 const EntitlementRowSchema = z.strictObject({
     daily_messages_limit: z.number().int().min(0),
+    monthly_token_budget: z.number().int().min(0),
 });
 
 const UsageRowSchema = z.strictObject({ messages_used: z.number().int().min(0) });
 
+interface EntitlementLimits {
+    /** Остаток сообщений дня: null — лимита в БД нет, счётчик не показывается. */
+    readonly messagesLeft: number | null;
+    /** Бюджет плана: строка отсутствует — fallback-константа движка. */
+    readonly monthlyBudget: number;
+}
+
 /**
- * Остаток сообщений дня: считает сервер из того же источника, что reserve_message (entitlements и
- * usage_counters), поэтому число в шапке совпадает с фактическим расходом квоты. null — лимита нет.
+ * Лимиты плана: остаток сообщений дня и месячный бюджет токенов из одной строки entitlements. Считает сервер
+ * из того же источника, что reserve_message, поэтому числа в шапке совпадают с фактическим расходом квоты.
  */
-async function readMessagesLeft(client: ServiceClient, userId: string): Promise<number | null> {
+async function readEntitlementLimits(
+    client: ServiceClient,
+    userId: string
+): Promise<EntitlementLimits> {
     const limit = await client
         .from("entitlements")
-        .select("daily_messages_limit")
+        .select("daily_messages_limit, monthly_token_budget")
         .eq("user_id", userId)
         .maybeSingle();
 
@@ -1023,7 +1036,7 @@ async function readMessagesLeft(client: ServiceClient, userId: string): Promise<
 
     const parsed = EntitlementRowSchema.safeParse(limit.data);
 
-    if (!parsed.success) return null;
+    if (!parsed.success) return { messagesLeft: null, monthlyBudget: MONTHLY_TOKEN_BUDGET };
 
     const used = await client
         .from("usage_counters")
@@ -1036,30 +1049,47 @@ async function readMessagesLeft(client: ServiceClient, userId: string): Promise<
 
     const consumed = UsageRowSchema.safeParse(used.data);
 
-    return Math.max(
-        0,
-        parsed.data.daily_messages_limit - (consumed.success ? consumed.data.messages_used : 0)
-    );
+    return {
+        messagesLeft: Math.max(
+            0,
+            parsed.data.daily_messages_limit - (consumed.success ? consumed.data.messages_used : 0)
+        ),
+        monthlyBudget: parsed.data.monthly_token_budget,
+    };
 }
 
-/** Счётчики шапки: сколько слов урока уже показано из общего числа плюс остаток сообщений. */
+/** Счётчики шапки: слова урока по статусам, остаток сообщений дня, остаток ходов и бюджет. */
 interface HeaderCounters {
     readonly wordsIntroduced: number;
     readonly wordsTotal: number;
+    /** Слова, употреблённые учеником сами: отдельный смысл от «показано». */
+    readonly wordsProduced: number;
     readonly messagesLeft: number | null;
+    /** Остаток ходов урока: цель урока и остаток дня, обнуляется исчерпанным бюджетом. */
+    readonly turnsLeft: number;
 }
 
 /**
- * Счётчики шапки считает сервер: слова — по статусам состояния урока, остаток сообщений — по квоте.
- * Клиент эти числа не вычисляет и не подменяет (§16.8).
+ * Счётчики шапки считает сервер: слова — по статусам состояния урока, остаток сообщений — по квоте,
+ * ходы — по цели урока и бюджету плана. Клиент эти числа не вычисляет и не подменяет (§16.8).
  */
-function headerCounters(state: LessonState | null, messagesLeft: number | null): HeaderCounters {
+function headerCounters(
+    state: LessonState | null,
+    messagesLeft: number | null,
+    budgetLeft: number
+): HeaderCounters {
     const words = state?.words ?? [];
 
     return {
         wordsIntroduced: words.filter((word) => word.status !== "hidden").length,
         wordsTotal: words.length,
+        wordsProduced: words.filter((word) => word.status === "produced").length,
         messagesLeft,
+        // ARCHITECT: лимита сообщений в БД нет — дневной остаток не ограничивает подпись ходов.
+        turnsLeft:
+            state === null
+                ? 0
+                : lessonTurnsLeft(state, messagesLeft ?? Number.POSITIVE_INFINITY, budgetLeft),
     };
 }
 
@@ -1218,10 +1248,13 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         // ARCHITECT: срок паузы отдаётся вместе с историей: пауза переживает перезагрузку ленты, а клиент
         // показывает отсчёт, не догадываясь о нём сам (§ канон ТЗ-7).
         const moderation = await readModeration(service, payload.userId);
-        // ARCHITECT: счётчики шапки считает сервер: слова — из состояния урока, остаток — из квоты.
+        // ARCHITECT: счётчики шапки считает сервер: слова — из состояния урока, остаток — из квоты, ходы — по
+        // цели урока и бюджету плана, поэтому подпись не расходится с закрытием.
+        const limits = await readEntitlementLimits(service, payload.userId);
         const counters = headerCounters(
             document?.state ?? null,
-            await readMessagesLeft(service, payload.userId)
+            limits.messagesLeft,
+            limits.monthlyBudget - (await readMonthTokens(service, payload.userId))
         );
 
         res.status(200).json({
@@ -1241,7 +1274,9 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             // ARCHITECT: счётчики шапки — данные сервера: клиент их только показывает.
             wordsIntroduced: counters.wordsIntroduced,
             wordsTotal: counters.wordsTotal,
+            wordsProduced: counters.wordsProduced,
             messagesLeft: counters.messagesLeft,
+            turnsLeft: counters.turnsLeft,
             // ARCHITECT: строки уроков сессии — аддитивное поле: остальные поля конверта не меняются.
             lessons: lessonRows,
         });
@@ -1343,7 +1378,8 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
 
             // ARCHITECT: продление не длиннее остатка дня и не больше шести ходов; квоту сообщения вызов не
             // расходует — ход уже оплачен, а офер лишь открывает новые ходы урока.
-            const messagesLeft = await readMessagesLeft(service, payload.userId);
+            const limits = await readEntitlementLimits(service, payload.userId);
+            const messagesLeft = limits.messagesLeft;
             const budget = messagesLeft === null ? MAX_EXTEND_TURNS : messagesLeft;
             const next = await persistLesson(
                 service,
@@ -1351,7 +1387,11 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 document.plan,
                 extendLesson(state, Math.min(MAX_EXTEND_TURNS, Math.max(0, budget - 1)))
             );
-            const counters = headerCounters(next, messagesLeft);
+            const counters = headerCounters(
+                next,
+                messagesLeft,
+                limits.monthlyBudget - (await readMonthTokens(service, payload.userId))
+            );
 
             res.status(200).json({
                 plan: toLessonPlanDto(document.plan, next),
@@ -1611,6 +1651,9 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         });
         const seeds = await recentSeeds(env, accessToken, payload.userId);
         const tokensMonth = await readMonthTokens(service, payload.userId);
+        // ARCHITECT: бюджет плана читается вместе с квотой сообщений: терминал закрывает урок только когда
+        // исчерпаны оба ресурса, а офер остаётся при живом бюджете (§16.2 — план с сервера).
+        const limits = await readEntitlementLimits(service, payload.userId);
         // ARCHITECT: незавершённый урок продолжается с сохранённого этапа: состояние берётся из jsonb, поэтому
         // повторного приветствия и второго первого хода не бывает (§спец. 3).
         let state =
@@ -1639,6 +1682,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             recent: state.recent_contexts,
             targetTurns: state.target_turns,
             turnIndex: state.turn_index,
+            monthlyBudget: limits.monthlyBudget,
         });
         // ARCHITECT: просьбу сменить задание сервер видит по лексикону до модели, поэтому директива попадает в
         // промпт этого же хода; флаг модели доедет следующему ходу через состояние (§ канон ТЗ-7).
@@ -1694,7 +1738,11 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                           recent: state.recent_contexts,
                           targetTurns: state.target_turns,
                           turnIndex: state.turn_index,
+                          monthlyBudget: limits.monthlyBudget,
                       }),
+                      // ARCHITECT: терминал решают фактические ресурсы: остаток сообщений дня и бюджет плана.
+                      dailyRemaining: reserve.data.messages_remaining,
+                      budgetLeft: limits.monthlyBudget - tokensMonth,
                   })
                 : state;
             const nextState = redirectTurn
@@ -1743,6 +1791,9 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             for (const [name, value] of Object.entries(SSE_HEADERS)) res.setHeader(name, value);
 
             res.flushHeaders();
+            // ARCHITECT: ход паузы и редиректа токенов не тратит, поэтому остаток бюджета — месячный расход.
+            const budgetLeft = Math.max(0, limits.monthlyBudget - tokensMonth);
+            const counters = headerCounters(nextState, reserve.data.messages_remaining, budgetLeft);
             // ARCHITECT: trace хода паузы и редиректа: викторину собрал сервер (или её нет), правок у сервера нет.
             const trace: TurnTrace = {
                 stage: directives.stage,
@@ -1754,6 +1805,8 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 wordDue: directives.wordDue,
                 wrap: directives.wrap,
                 offer: nextState.wrap_offer,
+                budgetLeft,
+                turnsLeft: counters.turnsLeft,
             };
 
             logTurnTrace(lesson.id, directives.turnIndex, trace, null);
@@ -1766,7 +1819,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 vocabWord: null,
                 plan: toLessonPlanDto(nextPlan, nextState),
                 cooldownUntil,
-                ...headerCounters(nextState, reserve.data.messages_remaining),
+                ...counters,
                 messageId: replyId,
                 pending: pendingView(nextState.pendingTask),
                 reveal: null,
@@ -2074,7 +2127,12 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                     recent: [...state.recent_contexts, { text: message, tokens }],
                     targetTurns: state.target_turns,
                     turnIndex: state.turn_index,
+                    monthlyBudget: limits.monthlyBudget,
                 }),
+                // ARCHITECT: терминал решают фактические ресурсы: остаток сообщений дня и бюджет плана после
+                // списания токенов этого хода.
+                dailyRemaining: reserve.data.messages_remaining,
+                budgetLeft: limits.monthlyBudget - tokensMonth - tokens,
             });
             // ARCHITECT: задача следующего хода: продолжение открытой задачи, викторина из карточки или открытый
             // вопрос второй части. Задача живёт в состоянии, поэтому её переживает перезагрузка страницы (§спец. 1).
@@ -2200,6 +2258,9 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 hasCards: cards !== null,
                 reason: built?.reason ?? null,
             });
+            // ARCHITECT: остаток бюджета и ходов — те же числа, что уходят шапке: диагностика не расходится с UI.
+            const budgetLeft = Math.max(0, limits.monthlyBudget - tokensMonth - tokens);
+            const counters = headerCounters(nextState, reserve.data.messages_remaining, budgetLeft);
             const trace: TurnTrace = {
                 stage: directives.stage,
                 pacing: directives.pacing,
@@ -2210,6 +2271,8 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 wordDue: directives.wordDue,
                 wrap: directives.wrap,
                 offer: nextState.wrap_offer,
+                budgetLeft,
+                turnsLeft: counters.turnsLeft,
             };
             // ARCHITECT: trace уходит клиенту аддитивным полем done: контракт не меняется, поле только добавляется.
             const done: ChatDonePayload & { readonly trace: TurnTrace } = {
@@ -2222,7 +2285,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 vocabWord: payloadCards.vocabWord,
                 plan: toLessonPlanDto(nextPlan, nextState),
                 cooldownUntil,
-                ...headerCounters(nextState, reserve.data.messages_remaining),
+                ...counters,
                 // ARCHITECT: id ответа нужен клиенту, чтобы отправить ответ викторины отдельным вызовом.
                 messageId: replyId,
                 pending: pendingView(nextState.pendingTask),

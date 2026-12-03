@@ -6,7 +6,7 @@ import { screen } from "@testing-library/react";
 
 import { RealChatFeed } from "@/components/chat/RealChatFeed";
 import type { ChatFeedMessage } from "@/hooks/useChat";
-import type { ChatLessonPlan } from "@/api/chat";
+import type { ChatLessonBoundary, ChatLessonPlan } from "@/api/chat";
 import { renderWithProviders } from "@/test/utils";
 import type { EnhancedChatSession } from "@/types/session";
 
@@ -248,5 +248,30 @@ describe("RealChatFeed", () => {
         // В терминальном уроке блок финала со словами на месте.
         expect(screen.getByText("deadline")).toBeInTheDocument();
         expect(screen.getByText("Урок завершён")).toBeInTheDocument();
+    });
+
+    it("6.9 офер закрепления не рисует разделитель финала урока", () => {
+        const at = Date.parse("2026-11-27T10:00:00.000Z");
+        const offer: ChatLessonBoundary = {
+            id: "offered",
+            startedAt: new Date(at).toISOString(),
+            closed: false,
+            wrapOffer: true,
+            goal: "Goal one",
+            rule: "Rule one",
+        };
+
+        renderWithProviders(
+            <RealChatFeed
+                {...BASE}
+                terminal
+                lessons={[offer]}
+                messages={[message("assistant", "Итог урока", false, at + 60_000)]}
+            />
+        );
+
+        // ARCHITECT: разделитель «Урок завершён» — только у closed-границы: офер ещё ждёт ответа ученика.
+        expect(screen.queryByLabelText("Урок завершён")).not.toBeInTheDocument();
+        expect(screen.getByLabelText("Урок: Goal one · Rule one")).toBeInTheDocument();
     });
 });

@@ -23,14 +23,23 @@ const SESSION: EnhancedChatSession = {
 describe("ChatHeader", () => {
     it("7.1 показывает счётчики урока тихим рендером", () => {
         const { container } = renderWithProviders(
-            <ChatHeader session={SESSION} wordsIntroduced={2} wordsTotal={5} messagesLeft={7} />
+            <ChatHeader
+                session={SESSION}
+                wordsIntroduced={2}
+                wordsTotal={5}
+                wordsProduced={1}
+                turnsLeft={4}
+                messagesLeft={7}
+            />
         );
 
-        expect(screen.getByText("Слова: 2/5")).toBeInTheDocument();
-        expect(screen.getByText("Сообщений: 7")).toBeInTheDocument();
+        expect(screen.getByText("Показано 2 из 5")).toBeInTheDocument();
+        expect(screen.getByText("Употреблено 1")).toBeInTheDocument();
+        expect(screen.getByText("Ходов в уроке: 4")).toBeInTheDocument();
+        expect(screen.getByText("Сообщений сегодня: 7")).toBeInTheDocument();
 
         // ARCHITECT: числа моноширинные и приглушённые, а ниже sm счётчики скрыты — как бейдж прогресса.
-        const words = screen.getByText("Слова: 2/5");
+        const words = screen.getByText("Показано 2 из 5");
 
         expect(words.className).toContain("tabular-nums");
         expect(words.className).toContain("text-[#f0f0f5]/40");
@@ -42,8 +51,10 @@ describe("ChatHeader", () => {
     it("7.2 без данных счётчиков нет", () => {
         renderWithProviders(<ChatHeader session={SESSION} />);
 
-        expect(screen.queryByText(/Слова:/)).not.toBeInTheDocument();
-        expect(screen.queryByText(/Сообщений:/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Показано/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Употреблено/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Ходов в уроке/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Сообщений сегодня/)).not.toBeInTheDocument();
     });
 
     it("7.3 в режиме просмотра счётчики не показываются", () => {
@@ -53,10 +64,12 @@ describe("ChatHeader", () => {
                 readOnly
                 wordsIntroduced={1}
                 wordsTotal={5}
+                wordsProduced={1}
+                turnsLeft={2}
                 messagesLeft={3}
             />
         );
 
-        expect(screen.queryByText(/Слова:/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Показано/)).not.toBeInTheDocument();
     });
 });

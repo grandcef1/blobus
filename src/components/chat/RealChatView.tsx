@@ -147,6 +147,8 @@ export function RealChatView() {
                 subtitle={modeKey === null ? summary.mode : t(modeKey)}
                 wordsIntroduced={chat.wordsIntroduced}
                 wordsTotal={chat.wordsTotal}
+                wordsProduced={chat.wordsProduced}
+                turnsLeft={chat.turnsLeft}
                 messagesLeft={chat.messagesLeft}
             />
             <RealChatFeed

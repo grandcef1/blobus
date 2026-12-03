@@ -32,6 +32,10 @@ interface ChatHeaderProps {
     /** Слова урока: показано из общего числа. Числа считает сервер; null — счётчик не показывается. */
     wordsIntroduced?: number | null;
     wordsTotal?: number | null;
+    /** Слова, употреблённые учеником сами: отдельный смысл от «показано»; null — счётчик скрыт. */
+    wordsProduced?: number | null;
+    /** Остаток ходов урока: считает сервер; null — данных нет и счётчик скрыт. */
+    turnsLeft?: number | null;
     /** Остаток сообщений дня: null — лимита нет, счётчик не показывается. */
     messagesLeft?: number | null;
 }
@@ -44,6 +48,8 @@ export function ChatHeader({
     showProgress = true,
     wordsIntroduced = null,
     wordsTotal = null,
+    wordsProduced = null,
+    turnsLeft = null,
     messagesLeft = null,
 }: ChatHeaderProps) {
     const { t } = useTranslation("chat");
@@ -55,8 +61,14 @@ export function ChatHeader({
     const showMenus = !readOnly && actions !== undefined;
     const withProgress = !readOnly && showProgress;
     // ARCHITECT: счётчики тихие и только серверные: ниже sm они скрываются вместе с бейджем прогресса, чтобы
-    // не отнимать место у темы, а без данных не показываются вовсе (§ ТЗ-8).
-    const withCounters = !readOnly && (wordsTotal !== null || messagesLeft !== null);
+    // не отнимать место у темы, а без данных не показываются вовсе (§ ТЗ-8). Слово «показано» и «употреблено» —
+    // разные смыслы, поэтому три подписи и остаток сообщений стоят отдельными строками.
+    const withCounters =
+        !readOnly &&
+        (wordsTotal !== null ||
+            wordsProduced !== null ||
+            turnsLeft !== null ||
+            messagesLeft !== null);
 
     return (
         <motion.header
@@ -94,16 +106,26 @@ export function ChatHeader({
                 {withCounters && (
                     <div className="hidden items-center gap-3 sm:flex">
                         {wordsTotal !== null && (
-                            <span className="text-[11px] tabular-nums text-[#f0f0f5]/40">
-                                {t("header.words", {
-                                    introduced: wordsIntroduced ?? 0,
+                            <span className="text-xs tabular-nums text-[#f0f0f5]/40">
+                                {t("header.wordsShown", {
+                                    shown: wordsIntroduced ?? 0,
                                     total: wordsTotal,
                                 })}
                             </span>
                         )}
+                        {wordsProduced !== null && (
+                            <span className="text-xs tabular-nums text-[#f0f0f5]/40">
+                                {t("header.wordsProduced", { count: wordsProduced })}
+                            </span>
+                        )}
+                        {turnsLeft !== null && (
+                            <span className="text-xs tabular-nums text-[#f0f0f5]/40">
+                                {t("header.turnsLeft", { count: turnsLeft })}
+                            </span>
+                        )}
                         {messagesLeft !== null && (
-                            <span className="text-[11px] tabular-nums text-[#f0f0f5]/40">
-                                {t("header.messages", { left: messagesLeft })}
+                            <span className="text-xs tabular-nums text-[#f0f0f5]/40">
+                                {t("header.messagesLeft", { count: messagesLeft })}
                             </span>
                         )}
                     </div>

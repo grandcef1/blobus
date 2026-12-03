@@ -227,6 +227,21 @@ interface DonePayload {
     } | null;
     readonly reveal: string | null;
     readonly words: readonly { readonly word: string; readonly status: string }[];
+    readonly plan: {
+        readonly closed: boolean;
+        readonly wordsTotal: number;
+    } | null;
+    /** Счётчики шапки: показано, употреблено и остаток ходов — серверные числа. */
+    readonly wordsIntroduced: number;
+    readonly wordsTotal: number;
+    readonly wordsProduced: number;
+    readonly turnsLeft: number;
+    /** Диагностика хода: офер и остаток бюджета плана. */
+    readonly trace: {
+        readonly offer: boolean;
+        readonly budgetLeft: number;
+        readonly turnsLeft: number;
+    };
 }
 
 /** Событие done из текста ответа: тест читает ровно то, что прислал сервер. */
@@ -414,6 +429,43 @@ async function setMessageLimit(userId: string, limit: number): Promise<void> {
         .eq("user_id", userId);
 
     if (updated.error !== null) throw updated.error;
+}
+
+/** Правка лимитов плана: бюджета, дневной квоты и, для проверки терминала, месячного расхода токенов. */
+interface EntitlementPatch {
+    readonly plan?: "free" | "pro";
+    readonly daily_messages_limit?: number;
+    readonly monthly_token_budget?: number;
+    readonly tokensMonth?: number;
+}
+
+async function setEntitlements(userId: string, patch: EntitlementPatch): Promise<void> {
+    const admin = createAdminClient();
+    const created = await admin.rpc("get_or_create_entitlements", { p_user_id: userId });
+
+    if (created.error !== null) throw created.error;
+
+    const { tokensMonth, ...limits } = patch;
+
+    if (Object.keys(limits).length > 0) {
+        const updated = await admin.from("entitlements").update(limits).eq("user_id", userId);
+
+        if (updated.error !== null) throw updated.error;
+    }
+
+    // ARCHITECT: месячный расход живёт в usage_counters: строка на сегодня та же, что у reserve_message.
+    if (tokensMonth !== undefined) {
+        const saved = await admin.from("usage_counters").upsert(
+            {
+                user_id: userId,
+                date: new Date().toISOString().slice(0, 10),
+                tokens_used: tokensMonth,
+            },
+            { onConflict: "user_id,date" }
+        );
+
+        if (saved.error !== null) throw saved.error;
+    }
 }
 beforeAll(async () => {
     const stack = readLocalStack();
@@ -941,6 +993,140 @@ describe("POST /api/chat", () => {
                 expect(sentBodies.length).toBe(before);
             });
         });
+    });
+
+    describe("POST /api/chat: бюджет плана и честные счётчики", () => {
+        /** Tokens из sseResponse теста: prompt 120 + completion 80. */
+        const TURN_TOKENS = 200;
+
+        it("бюджет free по умолчанию 300k, а Pro 5M не закрывает урок при расходе выше free", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                const admin = createAdminClient();
+                const created = await admin.rpc("get_or_create_entitlements", {
+                    p_user_id: me.id,
+                });
+
+                expect(created.error).toBeNull();
+
+                const fresh = await admin
+                    .from("entitlements")
+                    .select("monthly_token_budget")
+                    .eq("user_id", me.id)
+                    .single();
+
+                expect(fresh.error).toBeNull();
+                expect(fresh.data?.monthly_token_budget).toBe(300_000);
+
+                // ARCHITECT: Pro приходит из провижининга плана: 5M бюджета и расход 400k, который free
+                // закрыл бы сразу. Живой бюджет оставляет урок открытым — константа 300k больше не решает.
+                await setEntitlements(me.id, {
+                    plan: "pro",
+                    monthly_token_budget: 5_000_000,
+                    tokensMonth: 400_000,
+                });
+
+                const done = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+
+                expect(done.plan?.closed).toBe(false);
+                expect(done.turnsLeft).toBeGreaterThan(0);
+                expect(done.trace.budgetLeft).toBeGreaterThan(300_000);
+            });
+        }, 30_000);
+
+        it("исчерпанный бюджет плана закрывает урок и следующий ход — терминал", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                await setEntitlements(me.id, {
+                    monthly_token_budget: 300_000,
+                    tokensMonth: 300_000,
+                });
+
+                const response = await sendMessage(app, me.jar, me.sessionId);
+                const done = doneOf(await response.text());
+
+                expect(response.status).toBe(200);
+                expect(done.plan?.closed).toBe(true);
+                expect(done.trace.budgetLeft).toBe(0);
+                expect(done.turnsLeft).toBe(0);
+
+                // ARCHITECT: терминал закрыт навсегда: следующий ход отклоняется до модели и до резерва квоты.
+                const before = sentBodies.length;
+                const next = await sendMessage(app, me.jar, me.sessionId, "Another sentence here.");
+
+                expect(next.status).toBe(409);
+                expect(errorBody(await next.json()).error.code).toBe("LESSON_CLOSED");
+                expect(sentBodies.length).toBe(before);
+            });
+        }, 30_000);
+
+        it("при остатке сообщений и живом бюджете S6 — офер закрепления, а не терминал", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                await setEntitlements(me.id, {
+                    daily_messages_limit: 20,
+                    monthly_token_budget: 300_000,
+                    tokensMonth: 0,
+                });
+                // ARCHITECT: итог достигнут, но урок ещё ждёт ответа ученика: closed false, wrapOffer false.
+                await setLessonState(me.sessionId, (state) => ({
+                    ...state,
+                    stage: "S6",
+                    closed: false,
+                    wrap_offer: false,
+                }));
+
+                const done = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+                const stored = await dbLessonState(me.sessionId);
+
+                expect(done.plan?.closed).toBe(false);
+                expect(done.trace.offer).toBe(true);
+                expect(done.turnsLeft).toBeGreaterThan(0);
+                expect(stored?.closed).toBe(false);
+                expect(stored?.wrap_offer).toBe(true);
+            });
+        }, 30_000);
+
+        it("done несёт turnsLeft и wordsProduced: показано и употреблено — разные счётчики", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                await setLessonState(me.sessionId, (state) => {
+                    const words = Array.isArray(state.words)
+                        ? (state.words as Record<string, unknown>[])
+                        : [];
+
+                    return {
+                        ...state,
+                        words: words.map((word, index) =>
+                            index === 0 ? { ...word, status: "produced" } : word
+                        ),
+                    };
+                });
+
+                const done = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+
+                expect(done.wordsProduced).toBe(1);
+                expect(done.wordsIntroduced).toBeGreaterThanOrEqual(1);
+                expect(Number.isInteger(done.turnsLeft)).toBe(true);
+                expect(done.turnsLeft).toBeGreaterThanOrEqual(0);
+                expect(done.trace.turnsLeft).toBe(done.turnsLeft);
+                expect(done.trace.budgetLeft).toBeGreaterThan(0);
+            });
+        }, 30_000);
+
+        it("чужая entitlements не читается: нулевой бюджет другого не закрывает мой урок", async () => {
+            await withApp(async (app) => {
+                const stranger = await userWithSession(app.baseUrl);
+                await setEntitlements(stranger.id, { monthly_token_budget: 0 });
+
+                const me = await userWithSession(app.baseUrl);
+                const done = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+
+                expect(done.plan?.closed).toBe(false);
+                expect(done.turnsLeft).toBeGreaterThan(0);
+                expect(done.trace.budgetLeft).toBeGreaterThan(TURN_TOKENS);
+            });
+        }, 30_000);
     });
 
     describe("GET /api/chat/history", () => {

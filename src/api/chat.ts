@@ -137,6 +137,10 @@ export interface ChatReply {
     /** Слова урока, уже показанные карточкой, и их общее число: считает сервер, клиент не выводит. */
     readonly wordsIntroduced?: number | null;
     readonly wordsTotal?: number | null;
+    /** Слова, употреблённые учеником сами: другой смысл, чем «показано»; null — старый сервер. */
+    readonly wordsProduced?: number | null;
+    /** Остаток ходов урока: цель и остаток дня, ноль при исчерпанном бюджете; null — старый сервер. */
+    readonly turnsLeft?: number | null;
     /** Остаток сообщений дня: null — лимита нет, счётчик не показывается. */
     readonly messagesLeft?: number | null;
     /** Вторая часть хода: следующая активность или вопрос; null — ход из одной части. */
@@ -536,6 +540,10 @@ function readReply(value: unknown): ChatReply | null {
         cooldownUntil: readString(record.cooldownUntil, 64),
         wordsIntroduced: readCount(record.wordsIntroduced),
         wordsTotal: readCount(record.wordsTotal),
+        // ARCHITECT: честные счётчики урока: «употреблено» и «ходов осталось» — отдельные смыслы, старому
+        // серверу без полей соответствует null, и клиент их не додумывает (§16.8).
+        wordsProduced: readCount(record.wordsProduced),
+        turnsLeft: readCount(record.turnsLeft),
         messagesLeft: readCount(record.messagesLeft),
     };
 }
@@ -694,6 +702,10 @@ export interface ChatHistory {
     /** Слова урока, уже показанные карточкой, и их общее число: считает сервер. */
     readonly wordsIntroduced: number | null;
     readonly wordsTotal: number | null;
+    /** Слова, употреблённые учеником сами: отдельный счётчик от «показано». */
+    readonly wordsProduced: number | null;
+    /** Остаток ходов урока: цель и остаток дня; ноль — бюджет исчерпан. */
+    readonly turnsLeft: number | null;
     /** Остаток сообщений дня: null — лимита нет, счётчик не показывается. */
     readonly messagesLeft: number | null;
     /** Строки уроков по возрастанию времени: у старого сервера поля нет — читается как пустой список. */
@@ -713,21 +725,35 @@ export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> 
             cooldownUntil: null,
             wordsIntroduced: null,
             wordsTotal: null,
+            // ARCHITECT: у мок-ленты нет серверных счётчиков: «употреблено» — ноль, ходов — null.
+            wordsProduced: 0,
+            turnsLeft: null,
             messagesLeft: null,
             lessons: [],
         };
     }
 
-    const { messages, plan, cooldownUntil, wordsIntroduced, wordsTotal, messagesLeft, lessons } =
-        await apiFetch<{
-            readonly messages: readonly unknown[];
-            readonly plan?: unknown;
-            readonly cooldownUntil?: unknown;
-            readonly wordsIntroduced?: unknown;
-            readonly wordsTotal?: unknown;
-            readonly messagesLeft?: unknown;
-            readonly lessons?: unknown;
-        }>(`/chat/history?sessionId=${encodeURIComponent(sessionId)}`);
+    const {
+        messages,
+        plan,
+        cooldownUntil,
+        wordsIntroduced,
+        wordsTotal,
+        wordsProduced,
+        turnsLeft,
+        messagesLeft,
+        lessons,
+    } = await apiFetch<{
+        readonly messages: readonly unknown[];
+        readonly plan?: unknown;
+        readonly cooldownUntil?: unknown;
+        readonly wordsIntroduced?: unknown;
+        readonly wordsTotal?: unknown;
+        readonly wordsProduced?: unknown;
+        readonly turnsLeft?: unknown;
+        readonly messagesLeft?: unknown;
+        readonly lessons?: unknown;
+    }>(`/chat/history?sessionId=${encodeURIComponent(sessionId)}`);
 
     if (!Array.isArray(messages)) throw new ApiError(500, STREAM_FAILED);
 
@@ -748,6 +774,8 @@ export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> 
         // ARCHITECT: счётчики шапки тоже серверные: старая запись без них читается как «данных нет».
         wordsIntroduced: readCount(wordsIntroduced),
         wordsTotal: readCount(wordsTotal),
+        wordsProduced: readCount(wordsProduced),
+        turnsLeft: readCount(turnsLeft),
         messagesLeft: readCount(messagesLeft),
         // ARCHITECT: строки уроков — аддитивное поле конверта: старый сервер его не прислал, и границ нет.
         lessons: readLessons(lessons),

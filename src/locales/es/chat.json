@@ -140,7 +140,11 @@
   },
   "header": {
     "words": "Palabras: {{introduced}}/{{total}}",
-    "messages": "Mensajes: {{left}}"
+    "messages": "Mensajes: {{left}}",
+    "wordsShown": "Mostradas {{shown}} de {{total}}",
+    "wordsProduced": "Usadas {{count}}",
+    "turnsLeft": "Turnos de lección: {{count}}",
+    "messagesLeft": "Mensajes hoy: {{count}}"
   },
   "quiz": {
     "title": "Tarea",

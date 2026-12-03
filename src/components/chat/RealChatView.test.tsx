@@ -84,6 +84,8 @@ function chat(extra: Partial<RealChatResult> = {}): RealChatResult {
         cooldownUntil: null,
         wordsIntroduced: null,
         wordsTotal: null,
+        wordsProduced: null,
+        turnsLeft: null,
         messagesLeft: null,
         isAwaitingFollowUp: false,
         isLoading: false,
@@ -240,18 +242,30 @@ describe("RealChatView", () => {
     });
 
     it("9.4 счётчики шапки показываются из серверных данных и скрываются без них", async () => {
-        chatMock.mockReturnValue(chat({ wordsIntroduced: 2, wordsTotal: 5, messagesLeft: 7 }));
+        chatMock.mockReturnValue(
+            chat({
+                wordsIntroduced: 2,
+                wordsTotal: 5,
+                wordsProduced: 1,
+                turnsLeft: 4,
+                messagesLeft: 7,
+            })
+        );
         const first = renderWithProviders(<RealChatView />);
 
-        expect(await screen.findByText("Слова: 2/5")).toBeInTheDocument();
-        expect(screen.getByText("Сообщений: 7")).toBeInTheDocument();
+        expect(await screen.findByText("Показано 2 из 5")).toBeInTheDocument();
+        expect(screen.getByText("Употреблено 1")).toBeInTheDocument();
+        expect(screen.getByText("Ходов в уроке: 4")).toBeInTheDocument();
+        expect(screen.getByText("Сообщений сегодня: 7")).toBeInTheDocument();
         first.unmount();
 
         chatMock.mockReturnValue(chat({ plan: { ...PLAN, closed: false }, isLessonClosed: false }));
         renderWithProviders(<RealChatView />);
 
         expect(await screen.findByRole("textbox")).toBeInTheDocument();
-        expect(screen.queryByText(/Слова:/)).not.toBeInTheDocument();
-        expect(screen.queryByText(/Сообщений:/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Показано/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Употреблено/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Ходов в уроке/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Сообщений сегодня/)).not.toBeInTheDocument();
     });
 });

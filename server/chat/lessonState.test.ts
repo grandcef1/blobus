@@ -17,6 +17,7 @@ import {
     buildLessonState,
     fallbackQuiz,
     fallbackWordCard,
+    lessonTurnsLeft,
     pacingFor,
     patternQuiz,
     quizSentenceOf,
@@ -119,6 +120,26 @@ describe("pacing", () => {
                 turnIndex: 3,
             })
         ).toBe(11);
+        // Бюджет плана Pro (5M) выше константы: расход 300k больше не обнуляет урок.
+        expect(
+            turnsLeftFor({
+                messagesRemaining: 20,
+                tokensMonth: MONTHLY_TOKEN_BUDGET,
+                recent: [],
+                targetTurns: 14,
+                turnIndex: 0,
+                monthlyBudget: 5_000_000,
+            })
+        ).toBe(14);
+    });
+
+    it("подпись ходов считает цель и остаток дня, а исчерпанный бюджет обнуляет счётчик", () => {
+        const state = stateAt(20);
+
+        expect(lessonTurnsLeft(state, 20, 1_000)).toBe(14);
+        expect(lessonTurnsLeft(state, 5, 1_000)).toBe(4);
+        expect(lessonTurnsLeft({ ...state, turn_index: 12 }, 20, 1_000)).toBe(2);
+        expect(lessonTurnsLeft(state, 20, 0)).toBe(0);
     });
 
     it("лимиты слов хода выдаются по режиму и предупреждение звучит только при входе в TIGHT и FINAL", () => {
@@ -665,6 +686,31 @@ describe("консолидация и терминальное состояни�
         expect(wrap.closed).toBe(true);
         // Состояние закрыто: роутер отклоняет новые ходы до резерва квоты и до модели.
         expect(readLessonState({ ...wrap })?.closed).toBe(true);
+    });
+
+    it("терминал требует нулевых ресурсов: остаток дня и бюджета оставляют офер", () => {
+        const s6 = stateAt(5, { stage: "S6" });
+
+        // Ресурсы есть — урок не закрыт, ученик получает офер закрепления.
+        const offer = applyTurn(s6, turn({ turnsLeft: 0, dailyRemaining: 3, budgetLeft: 1_000 }));
+
+        expect(offer.stage).toBe("S6");
+        expect(offer.closed).toBe(false);
+        expect(offer.wrap_offer).toBe(true);
+
+        // Исчерпанный бюджет закрывает урок даже при остатке сообщений дня.
+        const budgetGone = applyTurn(s6, turn({ turnsLeft: 3, dailyRemaining: 3, budgetLeft: 0 }));
+
+        expect(budgetGone.closed).toBe(true);
+        expect(budgetGone.wrap_offer).toBe(false);
+
+        // Кончились сообщения дня — терминал при живом бюджете.
+        const messagesGone = applyTurn(
+            s6,
+            turn({ turnsLeft: 3, dailyRemaining: 0, budgetLeft: 1_000 })
+        );
+
+        expect(messagesGone.closed).toBe(true);
     });
 
     it("старое состояние без closed и goal_announced читается с дефолтами", () => {

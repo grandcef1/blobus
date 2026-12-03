@@ -61,6 +61,10 @@ interface ChatCommon {
     readonly isStreaming: boolean;
     readonly error: ChatErrorKind | null;
     readonly messagesRemaining: number | null;
+    /** Остаток ходов урока: null — серверных данных нет (мок-лента или старый сервер). */
+    readonly turnsLeft: number | null;
+    /** Слова, употреблённые учеником сами: отдельный смысл от «показано»; null — данных нет. */
+    readonly wordsProduced: number | null;
     readonly send: (text: string) => void;
     /**
      * Ответ на задание: отдельный вызов /chat/quiz-answer. Верность считает сервер, а полученная вторая часть
@@ -121,6 +125,8 @@ interface ChatHeaderState {
     readonly cooldownUntil: string | null;
     readonly wordsIntroduced: number | null;
     readonly wordsTotal: number | null;
+    readonly wordsProduced: number | null;
+    readonly turnsLeft: number | null;
     readonly messagesLeft: number | null;
 }
 
@@ -129,6 +135,8 @@ const NO_HEADER: ChatHeaderState = {
     cooldownUntil: null,
     wordsIntroduced: null,
     wordsTotal: null,
+    wordsProduced: null,
+    turnsLeft: null,
     messagesLeft: null,
 };
 
@@ -184,6 +192,9 @@ function useMockChat(sessionId: string): MockChatResult {
         isStreaming: false,
         error: null,
         messagesRemaining: null,
+        // ARCHITECT: мок-лента серверных счётчиков не имеет: null для ходов и ноль употреблённых слов.
+        turnsLeft: null,
+        wordsProduced: 0,
         session,
         send,
         // ARCHITECT: в мок-ленте задание проверяется на месте (QuizCard): отдельного вызова у неё нет.
@@ -274,6 +285,8 @@ function useRealChat(sessionId: string): RealChatResult {
                 cooldownUntil: history.cooldownUntil,
                 wordsIntroduced: history.wordsIntroduced,
                 wordsTotal: history.wordsTotal,
+                wordsProduced: history.wordsProduced,
+                turnsLeft: history.turnsLeft,
                 messagesLeft: history.messagesLeft,
             });
             // ARCHITECT: офер берётся у последнего урока: история идёт по возрастанию времени, а офер висит
@@ -450,6 +463,8 @@ function useRealChat(sessionId: string): RealChatResult {
                     cooldownUntil: reply.cooldownUntil ?? null,
                     wordsIntroduced: reply.wordsIntroduced ?? null,
                     wordsTotal: reply.wordsTotal ?? null,
+                    wordsProduced: reply.wordsProduced ?? null,
+                    turnsLeft: reply.turnsLeft ?? null,
                     messagesLeft: reply.messagesLeft ?? reply.usage.messagesRemaining,
                 });
 
@@ -732,6 +747,8 @@ function useRealChat(sessionId: string): RealChatResult {
         cooldownUntil: header.cooldownUntil,
         wordsIntroduced: header.wordsIntroduced,
         wordsTotal: header.wordsTotal,
+        wordsProduced: header.wordsProduced,
+        turnsLeft: header.turnsLeft,
         messagesLeft: header.messagesLeft,
         isAwaitingFollowUp: live.awaitingFollowUp,
         error: live.error,

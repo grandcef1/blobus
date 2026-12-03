@@ -140,7 +140,11 @@
   },
   "header": {
     "words": "Слова: {{introduced}}/{{total}}",
-    "messages": "Сообщений: {{left}}"
+    "messages": "Сообщений: {{left}}",
+    "wordsShown": "Показано {{shown}} из {{total}}",
+    "wordsProduced": "Употреблено {{count}}",
+    "turnsLeft": "Ходов в уроке: {{count}}",
+    "messagesLeft": "Сообщений сегодня: {{count}}"
   },
   "quiz": {
     "title": "Задание",

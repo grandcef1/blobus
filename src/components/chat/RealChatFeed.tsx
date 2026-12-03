@@ -174,9 +174,11 @@ function buildTimeline(
         }
 
         // ARCHITECT: финал стоит после последней реплики урока: перед следующей границей или в конце ленты.
+        // Разделитель конца — только у закрытой границы: офер закрепления ещё не финал, блока слов он не
+        // отменяет, но разделителя «Урок завершён» у него нет.
         if (
             lesson !== undefined &&
-            lesson.closed &&
+            lesson.closed === true &&
             (next === undefined || next.lesson !== segment.lesson)
         )
             items.push({

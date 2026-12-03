@@ -126,8 +126,8 @@ export const WEAK_PATTERN_LIMIT = 3;
 /** Оценка расхода на ход, пока истории нет. */
 export const TOKENS_PER_TURN_ESTIMATE = 900;
 export const TOKENS_ESTIMATE_FACTOR = 1.2;
-// shortcut: месячный бюджет токенов — константа, потому что в entitlements пока только дневные лимиты;
-// когда лимит появится в БД, читать его оттуда.
+// ARCHITECT: бюджет плана живёт в entitlements.monthly_token_budget; константа — только fallback, когда строки
+// лимитов нет вовсе.
 export const MONTHLY_TOKEN_BUDGET = 300_000;
 /** В FINAL одно предложение викторины может нести два слова — больше не вводится за ход. */
 export const FINAL_WORDS_PER_TURN = 2;
@@ -265,6 +265,10 @@ export interface TurnTrace {
     readonly wordDue: boolean;
     readonly wrap: boolean;
     readonly offer: boolean;
+    /** Остаток бюджета плана после хода: 0 — месячный бюджет исчерпан, урок закрыт. */
+    readonly budgetLeft: number;
+    /** Остаток ходов урока после хода: подпись шапки и диагностика совпадают. */
+    readonly turnsLeft: number;
 }
 
 // ARCHITECT: строка jsonb пишется нашим кодом, но читается как недоверенная: битая форма — null, и состояние
@@ -533,19 +537,38 @@ export interface TurnsLeftInput {
     readonly targetTurns: number;
     /** Номер текущего хода: цель отсчитывается от него, а не от остатка дня. */
     readonly turnIndex: number;
+    /** Бюджет плана: столбец entitlements.monthly_token_budget; не задан — fallback-константа. */
+    readonly monthlyBudget?: number;
 }
 
 /**
  * Остаток ходов урока: меньшее из цели урока и дневного лимита сообщений. Месячный бюджет токенов больше не
- * обрезает урок — он только жёстко останавливает занятие, когда бюджет исчерпан.
+ * обрезает урок — он только жёстко останавливает занятие, когда бюджет плана исчерпан.
  */
 export function turnsLeftFor(input: TurnsLeftInput): number {
-    if (MONTHLY_TOKEN_BUDGET - input.tokensMonth <= 0) return 0;
+    if ((input.monthlyBudget ?? MONTHLY_TOKEN_BUDGET) - input.tokensMonth <= 0) return 0;
 
     const byTarget = Math.max(0, input.targetTurns - input.turnIndex);
     const byMessages = Math.max(0, input.messagesRemaining - 1);
 
     return Math.min(byTarget, byMessages);
+}
+
+/**
+ * Остаток ходов урока для подписи: меньшее из цели урока и остатка сообщений дня. Исчерпанный бюджет плана
+ * обнуляет счётчик: ходов без бюджета не бывает, и показывать их нельзя.
+ */
+export function lessonTurnsLeft(
+    state: LessonState,
+    dailyRemaining: number,
+    budgetLeft: number = MONTHLY_TOKEN_BUDGET
+): number {
+    if (budgetLeft <= 0) return 0;
+
+    return Math.min(
+        Math.max(0, state.target_turns - state.turn_index),
+        Math.max(0, dailyRemaining - 1)
+    );
 }
 
 /** Приведение предложения для сравнения: «верно по правилу» считается только в другом предложении. */
@@ -727,6 +750,13 @@ export interface LessonTurnInput {
     readonly redirect?: boolean;
     readonly tokens: number;
     readonly turnsLeft: number;
+    /**
+     * Остаток сообщений дня после этого хода: терминал закрывает урок только когда он действительно нулевой.
+     * Не задан — решение по turnsLeft (старое поведение чистых тестов движка).
+     */
+    readonly dailyRemaining?: number;
+    /** Остаток бюджета плана после этого хода: ноль тоже закрывает урок, остаток оставляет офер. */
+    readonly budgetLeft?: number;
 }
 
 /** Метрики правила после хода: верные в разных предложениях, серия и открытая ошибка. */
@@ -871,6 +901,14 @@ export function applyTurn(state: LessonState, turn: LessonTurnInput): LessonStat
         allIntroduced,
     });
 
+    // ARCHITECT: закрытие наступает только когда у урока действительно кончились ресурсы: сообщения дня или
+    // бюджет плана. Остаток ресурсов в S6 — офер закрепления, а не терминал.
+    const resourcesGone =
+        turn.dailyRemaining === undefined && turn.budgetLeft === undefined
+            ? turn.turnsLeft <= 0
+            : (turn.dailyRemaining ?? Number.POSITIVE_INFINITY) <= 0 ||
+              (turn.budgetLeft ?? Number.POSITIVE_INFINITY) <= 0;
+
     return {
         ...state,
         stage,
@@ -897,10 +935,8 @@ export function applyTurn(state: LessonState, turn: LessonTurnInput): LessonStat
         // закрывает урок навсегда — новых ходов сервер после этого не принимает.
         goal_announced:
             state.goal_announced || (stage === "S5" && state.stage !== "S5" && turn.turnsLeft >= 2),
-        // ARCHITECT: закрытие наступает только когда цель достигнута И ходы кончились. Урок в S6 с остатком
-        // ходов становится офером закрепления: ученик либо закрепляет, либо принимает продление сообщением.
-        closed: stage === "S6" && turn.turnsLeft <= 0,
-        wrap_offer: stage === "S6" && turn.turnsLeft > 0,
+        closed: stage === "S6" && resourcesGone,
+        wrap_offer: stage === "S6" && !resourcesGone,
     };
 }
 

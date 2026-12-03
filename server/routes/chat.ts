@@ -38,17 +38,17 @@ import {
 import type { LessonLevel, LessonPlan, PlanLocale } from "../chat/lessonPlan.ts";
 import { loadRoadmap } from "../chat/roadmap.ts";
 import { buildGreeting, buildOpening } from "../chat/greeting.ts";
-import { buildCorrections } from "../chat/corrections.ts";
+import { buildCorrections, patternOf } from "../chat/corrections.ts";
 import {
     applyTurn,
     buildLessonState,
     closeTask,
     correctionTrace,
-    errorQuiz,
     extendLesson,
     fallbackWordCard,
     nextQuizType,
     normalizeSentence,
+    patternQuiz,
     producedWordIn,
     quizSentenceOf,
     quizTrace,
@@ -207,13 +207,21 @@ function writeSse(res: Response, event: "delta" | "done" | "error", data: unknow
 
 // ARCHITECT: одна строка лога на ход: источник викторины и правок видно без текста сообщений и PII (§16.11).
 // Идемпотентность: строка пишется ровно один раз на ход, повторов и дублей trace нет.
-function logTurnTrace(lessonId: string, turnIndex: number, trace: TurnTrace): void {
+function logTurnTrace(
+    lessonId: string,
+    turnIndex: number,
+    trace: TurnTrace,
+    safety: { readonly tone: string; readonly topic: string } | null
+): void {
     console.log(
         JSON.stringify({
             level: "info",
             msg: "chat.turn_trace",
             lessonId,
             turnIndex,
+            // ARCHITECT: модельный сигнал safety — только наблюдаемость: на вердикт и решения он не влияет.
+            safetyTone: safety?.tone ?? "neutral",
+            safetyTopic: safety?.topic ?? "neutral",
             trace,
         })
     );
@@ -1736,7 +1744,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 offer: nextState.wrap_offer,
             };
 
-            logTurnTrace(lesson.id, directives.turnIndex, trace);
+            logTurnTrace(lesson.id, directives.turnIndex, trace, null);
 
             writeSse(res, "done", {
                 reply: replyText,
@@ -1886,25 +1894,26 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             // ARCHITECT: правки модели — недоверенный вывод: сервер режет их на значимые фрагменты со
             // смещениями и отбрасывает незначимое (регистр, пунктуация, строчная i) и выдуманное. Делается это
             // до сохранения и до отдачи клиенту, поэтому в ленте и в карточке один и тот же фрагмент (§ ТЗ-9).
-            const corrections =
+            const built =
                 cyrillic || cards === null
-                    ? []
+                    ? null
                     : buildCorrections(
                           message,
                           cards.correctedMessage,
                           cards.corrections,
                           explanationLocale
-                      ).map((fragment) => ({
-                          fragment: fragment.before,
-                          rule: fragment.rule,
-                          examples: [fragment.after],
-                          kind: "error" as const,
-                          errorType: fragment.errorType,
-                          start: fragment.start,
-                          end: fragment.end,
-                      }));
-            const errorCorrection =
-                corrections.find((correction) => correction.kind === "error") ?? null;
+                      );
+            const fragments = built?.fragments ?? [];
+            const corrections = fragments.map((fragment) => ({
+                fragment: fragment.before,
+                rule: fragment.rule,
+                examples: [fragment.after],
+                kind: "error" as const,
+                errorType: fragment.errorType,
+                start: fragment.start,
+                end: fragment.end,
+            }));
+            const errorCorrection = fragments[0] ?? null;
             const hasError = errorCorrection !== null;
             // ARCHITECT: на ходу с ошибкой по правилу слово не вводится: исключение — FINAL, где переносить
             // слово уже некуда (§спец. 5).
@@ -1914,20 +1923,14 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             const modelQuiz = cards === null ? null : cards.quiz;
             const requiredQuizType = nextQuizType(state, errorType);
             const quizWanted = !cyrillic && (directives.quizRequired || hasError);
-            // ARCHITECT: викторина по ошибке строится из диффа исправленного предложения: она тренирует именно
-            // ошибку ученика, а не слово урока. Нет correctedMessage — работает прежняя цепочка (§16.8).
-            const errorCard: Quiz | null =
-                hasError && errorCorrection !== null && cards !== null
-                    ? errorQuiz(
-                          state,
-                          {
-                              before: errorCorrection.fragment,
-                              after: errorCorrection.examples[0] ?? "",
-                          },
-                          cards.correctedMessage,
-                          requiredQuizType
-                      )
-                    : null;
+            // ARCHITECT: карточку после ошибки строит сервер по банку паттернов (patternOf → patternQuiz), а не по
+            // предложению модели: так тренируется именно ошибка ученика, а не переписанное предложение (§ ТЗ-10).
+            const pattern =
+                errorCorrection === null
+                    ? null
+                    : patternOf(errorCorrection, cards?.correctedMessage ?? null);
+            const patternCard =
+                pattern === null ? null : patternQuiz(state, pattern, requiredQuizType);
             // ARCHITECT: запасная цепочка — модельный квиз, иначе серверный по уже показанным словам. Скрытое
             // слово ради квиза больше не вводится: расписание слов ведёт движок, а не проверка (§5).
             const safeWithoutWord =
@@ -1958,7 +1961,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             const quizFallbackWord = wordAllowed ? quizWord : null;
             const requiredCard: Quiz | null = cyrillic
                 ? null
-                : (errorCard ??
+                : (patternCard ??
                   (modelQuiz !== null || quizWanted
                       ? (safeWithoutWord ??
                         resolveLessonQuiz(state, modelQuiz, requiredQuizType, quizFallbackWord))
@@ -2175,7 +2178,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             const quizInfo = quizTrace(state, {
                 shown: shownQuiz,
                 modelQuiz,
-                errorCard,
+                patternCard,
                 fallbackWord: quizFallbackWord,
                 required: quizWanted || directives.quizRequired,
             });
@@ -2183,7 +2186,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 count: corrections.length,
                 cyrillic,
                 hasCards: cards !== null,
-                hasCorrected: (cards?.correctedMessage ?? "").trim() !== "",
+                reason: built?.reason ?? null,
             });
             const trace: TurnTrace = {
                 stage: directives.stage,
@@ -2221,7 +2224,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 usage: { ...usage, messagesRemaining: reserve.data.messages_remaining },
             };
 
-            logTurnTrace(lesson.id, directives.turnIndex, trace);
+            logTurnTrace(lesson.id, directives.turnIndex, trace, cards?.safety ?? null);
             writeSse(res, "done", done);
         } catch {
             // ARCHITECT: отказ, обрыв и битый ответ возвращают резерв, а прерванная пара сообщений не

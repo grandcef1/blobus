@@ -603,7 +603,9 @@ describe("POST /api/chat", () => {
             expect(deltaText(events)).not.toContain(CARDS_MARKER);
             expect(payload.reply).toBe(ANSWER_TEXT);
             expect(payload.corrections).toHaveLength(1);
-            expect(payload.quiz).toEqual(VALID_CARDS.quiz);
+            // ARCHITECT: на ходу со значимой ошибкой викторину строит сервер по банку паттернов (past_simple), а
+            // не по карточке модели: карточка модели заменяется, поэтому quiz — серверная викторина (§ ТЗ-10).
+            expect(payload.quiz).toMatchObject({ type: "gap-fill" });
             // ARCHITECT: на ходу со значимой ошибкой слово урока не вводится (спец. 5): карточка слова
             // отброшена, хотя модель её прислала, а разбор и викторина остались.
             expect(payload.vocabWord).toBeNull();
@@ -870,7 +872,8 @@ describe("POST /api/chat", () => {
                 readonly quiz: unknown;
             };
 
-            expect(errorPayload.quiz).toEqual(VALID_CARDS.quiz);
+            // ARCHITECT: значимая ошибка даёт серверную викторину по банку паттернов, карточка модели заменена.
+            expect(errorPayload.quiz).toMatchObject({ type: "gap-fill" });
         });
     }, 30_000);
 
@@ -1023,7 +1026,10 @@ describe("POST /api/chat", () => {
                 expect(body.messages[2]?.content).toBe(ANSWER_TEXT);
                 expect(body.messages[2]?.payload).toMatchObject({ voiceId: "en-US-female" });
                 // ARCHITECT: карточки и usage — те же данные, что ушли событием done: история отдаёт их как payload.
-                expect(body.messages[2]?.payload.cards).toMatchObject({ quiz: { type: "choice" } });
+                // Викторину после ошибки строит сервер по банку паттернов: тип — пропуск (§ ТЗ-10).
+                expect(body.messages[2]?.payload.cards).toMatchObject({
+                    quiz: { type: "gap-fill" },
+                });
                 expect(body.messages[2]?.payload.usage).toMatchObject({
                     model: MODEL_ALLOWLIST[0],
                 });
@@ -1097,7 +1103,8 @@ describe("POST /api/chat", () => {
 
                 expect(rows).toHaveLength(3);
                 expect(reply?.held).toBe(FOLLOW_UP);
-                expect(reply?.cards?.quiz).toMatchObject({ type: "choice" });
+                // Викторину по ошибке строит сервер (банк паттернов), тип — пропуск (§ ТЗ-10).
+                expect(reply?.cards?.quiz).toMatchObject({ type: "gap-fill" });
 
                 const response = await getJson(app.baseUrl, chatHistoryPath(me.sessionId), me.jar);
                 const body = (await response.json()) as {
@@ -1509,7 +1516,8 @@ describe("POST /api/chat", () => {
                     expect(first.followUp).toBeNull();
                     expect(first.pending).toMatchObject({ kind: "quiz" });
 
-                    const answered = await answerQuiz(app, me.jar, first.messageId, "b");
+                    // Викторину после ошибки собрал сервер по банку паттернов: верный ответ — «watched».
+                    const answered = await answerQuiz(app, me.jar, first.messageId, "watched");
                     const payload = (await answered.json()) as {
                         readonly correct: boolean;
                         readonly released: string | null;
@@ -1581,8 +1589,8 @@ describe("POST /api/chat", () => {
                         readonly released: string | null;
                     };
 
-                    // ARCHITECT: попытки исчерпаны: сервер раскрывает верный ответ и отпускает отложенную часть.
-                    expect(last.reveal).toBe("went");
+                    // ARCHITECT: попытки исчерпаны: сервер раскрывает верный ответ банка и отпускает отложенную часть.
+                    expect(last.reveal).toBe("watched");
                     expect(last.released).toBe(FOLLOW_UP);
                 });
             }, 60_000);
@@ -2114,4 +2122,123 @@ describe("модерация чата", () => {
             expect(system).toContain("Урок завершает только сервер");
         });
     }, 30_000);
+});
+
+describe("старт нового урока и продление", () => {
+    /** Документ последнего урока сессии: план карточки цели и состояние движка. */
+    async function latestLesson(sessionId: string): Promise<{
+        readonly id: string;
+        readonly plan: Record<string, unknown>;
+        readonly state: Record<string, unknown>;
+    } | null> {
+        const { data, error } = await createAdminClient()
+            .from("lessons")
+            .select("id, plan")
+            .eq("session_id", sessionId)
+            .order("started_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+        if (error !== null) throw error;
+        if (data === null) return null;
+
+        const document = data.plan as {
+            readonly plan?: Record<string, unknown>;
+            readonly state?: Record<string, unknown>;
+        } | null;
+
+        return { id: data.id, plan: document?.plan ?? {}, state: document?.state ?? {} };
+    }
+
+    it("45: POST /lesson создаёт свежий урок без pendingTask и с новым opening", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            const first = await latestLesson(me.sessionId);
+
+            // Первый урок: закрыт, с открытой задачей и своим открытием — новый урок их не наследует.
+            await setLessonState(me.sessionId, (state) => ({
+                ...state,
+                closed: true,
+                pendingTask: {
+                    kind: "open",
+                    messageId: randomUUID(),
+                    prompt: "Old task",
+                    attempts: 0,
+                    quizType: null,
+                },
+                opening: "Old opening question?",
+            }));
+
+            const created = await postJson(
+                app.baseUrl,
+                "/api/chat/lesson",
+                { sessionId: me.sessionId },
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+
+            expect(created.status).toBe(201);
+
+            const next = await latestLesson(me.sessionId);
+
+            // Свежий state: задачи нет, а открытие не повторяет ни прошлый урок, ни последние пять.
+            expect(next?.state.pendingTask).toBeNull();
+            expect(typeof next?.state.opening).toBe("string");
+            expect(next?.state.opening).not.toBe("Old opening question?");
+            expect(next?.state.opening).not.toBe(first?.state.opening);
+        });
+    }, 60_000);
+
+    it("46: POST /lesson/extend снимает офер и открывает урок", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+
+            // Офер закрепления висит: урок в S6 с остатком ходов.
+            await setLessonState(me.sessionId, (state) => ({
+                ...state,
+                stage: "S6",
+                wrap_offer: true,
+                closed: false,
+            }));
+
+            const extended = await postJson(
+                app.baseUrl,
+                "/api/chat/lesson/extend",
+                { sessionId: me.sessionId },
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+
+            expect(extended.status).toBe(200);
+
+            const state = await dbLessonState(me.sessionId);
+
+            // Продление принято: офер снят, урок снова открыт.
+            expect(state?.wrap_offer).toBe(false);
+            expect(state?.closed).toBe(false);
+        });
+    }, 60_000);
+
+    it("47: чужая сессия — 404 на /lesson и /lesson/extend", async () => {
+        await withApp(async (app) => {
+            const owner = await userWithSession(app.baseUrl);
+            const other = await userWithSession(app.baseUrl);
+
+            const started = await postJson(
+                app.baseUrl,
+                "/api/chat/lesson",
+                { sessionId: owner.sessionId },
+                mutationHeaders(other.jar, app.baseUrl)
+            );
+            const extended = await postJson(
+                app.baseUrl,
+                "/api/chat/lesson/extend",
+                { sessionId: owner.sessionId },
+                mutationHeaders(other.jar, app.baseUrl)
+            );
+
+            // Чужая и несуществующая сессия отвечают одинаково — 404 (§16.4).
+            expect(started.status).toBe(404);
+            expect(extended.status).toBe(404);
+        });
+    }, 60_000);
 });

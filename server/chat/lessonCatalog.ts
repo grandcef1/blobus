@@ -2,6 +2,7 @@
 // Выбирает их движок (server/chat/lessonState.ts), а не модель: урок воспроизводим, а карточка слова и
 // словарь берут значение из одного места (§16.8, §5.4).
 
+import type { Quiz } from "./contract.ts";
 import type { PlanLocale } from "./lessonPlan.ts";
 
 /** Контекст, который сцена разрешает сама: без её слова модель об утре, выходных и семье не говорит. */
@@ -650,4 +651,297 @@ export const WORD_QUIZ_BANK: Record<string, readonly string[]> = {
 /** Банк викторин слова: у незнакомого слова банка нет — пустой список. */
 export function quizBank(term: string): readonly string[] {
     return WORD_QUIZ_BANK[term] ?? [];
+}
+
+/** Ключ банка паттернов: конкретная ошибка либо fallback по виду ошибки (§ типы правок). */
+export const PATTERN_KEYS = [
+    "there_is_question",
+    "there_is_negative",
+    "past_simple",
+    "third_person_s",
+    "negation_apostrophe",
+    "article",
+    "word_order",
+    "collocation_have",
+    "tense",
+    "form",
+    "order",
+    "lexis",
+] as const;
+
+export type PatternKey = (typeof PATTERN_KEYS)[number];
+
+// ARCHITECT: банк заданий по паттерну ошибки: после ошибки сервер сам подбирает тренировку по её причине, а не берёт
+// предложение модели. У каждого ключа есть выбор, пропуск и сборка, предложения 3-8 слов, верный ответ входит в
+// карточку (проверяет сервер). Fallback-ключи tense/form/order/lexis совпадают с видами правок (§ конон ТЗ-10).
+export const ERROR_PATTERN_BANK: Record<PatternKey, readonly Quiz[]> = {
+    there_is_question: [
+        {
+            type: "choice",
+            prompt: "Choose the right question: ___ a bank near here?",
+            options: [
+                { id: "a", text: "There is" },
+                { id: "b", text: "Is there" },
+            ],
+            answerId: "b",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Fill in the gap: ___ there a park here?",
+            answer: "Is",
+        },
+        {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: ["there", "a", "is", "here", "station"],
+            answer: "Is there a station here",
+        },
+    ],
+    there_is_negative: [
+        {
+            type: "choice",
+            prompt: "Choose the right sentence: ___ any milk in the fridge.",
+            options: [
+                { id: "a", text: "There isn't" },
+                { id: "b", text: "There not is" },
+            ],
+            answerId: "a",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Fill in the gap: There ___ any bread left.",
+            answer: "isn't",
+        },
+        {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: ["a", "there", "problem", "isn't", "here"],
+            answer: "There isn't a problem here",
+        },
+    ],
+    past_simple: [
+        {
+            type: "choice",
+            prompt: "Choose the right form: We ___ to the zoo yesterday.",
+            options: [
+                { id: "a", text: "go" },
+                { id: "b", text: "went" },
+            ],
+            answerId: "b",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Fill in the gap: She ___ TV last night.",
+            answer: "watched",
+        },
+        {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: ["my", "I", "yesterday", "grandmother", "visited"],
+            answer: "I visited my grandmother yesterday",
+        },
+    ],
+    third_person_s: [
+        {
+            type: "choice",
+            prompt: "Choose the right form: She ___ coffee every morning.",
+            options: [
+                { id: "a", text: "drinks" },
+                { id: "b", text: "drink" },
+            ],
+            answerId: "a",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Fill in the gap: He ___ football on Sundays.",
+            answer: "plays",
+        },
+        {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: ["reads", "my", "often", "sister", "books"],
+            answer: "My sister reads books often",
+        },
+    ],
+    negation_apostrophe: [
+        {
+            type: "choice",
+            prompt: "Choose the right short form: I ___ like coffee.",
+            options: [
+                { id: "a", text: "don't" },
+                { id: "b", text: "dont" },
+            ],
+            answerId: "a",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Fill in the gap: She ___ know the answer.",
+            answer: "doesn't",
+        },
+        {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: ["want", "I", "go", "don't", "to"],
+            answer: "I don't want to go",
+        },
+    ],
+    article: [
+        {
+            type: "choice",
+            prompt: "Choose the right article: I saw ___ elephant at the zoo.",
+            options: [
+                { id: "a", text: "a" },
+                { id: "b", text: "an" },
+            ],
+            answerId: "b",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Fill in the gap: She has ___ cat and a dog.",
+            answer: "a",
+        },
+        {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: ["an", "bought", "yesterday", "apple", "I"],
+            answer: "I bought an apple yesterday",
+        },
+    ],
+    word_order: [
+        {
+            type: "choice",
+            prompt: "Choose the right word order: I ___ every morning.",
+            options: [
+                { id: "a", text: "always drink coffee" },
+                { id: "b", text: "drink always coffee" },
+            ],
+            answerId: "a",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Fill in the gap: We ___ go to the beach on Sundays.",
+            answer: "usually",
+        },
+        {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: ["eats", "she", "meat", "never"],
+            answer: "She never eats meat",
+        },
+    ],
+    collocation_have: [
+        {
+            type: "choice",
+            prompt: "Choose the right verb: I ___ breakfast at seven.",
+            options: [
+                { id: "a", text: "do" },
+                { id: "b", text: "have" },
+            ],
+            answerId: "b",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Fill in the gap: They ___ lunch at noon.",
+            answer: "have",
+        },
+        {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: ["at", "we", "eight", "dinner", "have"],
+            answer: "We have dinner at eight",
+        },
+    ],
+    tense: [
+        {
+            type: "choice",
+            prompt: "Choose the right form: They ___ to the park now.",
+            options: [
+                { id: "a", text: "are going" },
+                { id: "b", text: "go" },
+            ],
+            answerId: "a",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Fill in the gap: I ___ a letter yesterday.",
+            answer: "wrote",
+        },
+        {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: ["a", "was", "book", "reading", "he"],
+            answer: "He was reading a book",
+        },
+    ],
+    form: [
+        {
+            type: "choice",
+            prompt: "Choose the right form: This ___ my new bag.",
+            options: [
+                { id: "a", text: "are" },
+                { id: "b", text: "is" },
+            ],
+            answerId: "b",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Fill in the gap: They ___ happy today.",
+            answer: "are",
+        },
+        {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: ["the", "on", "books", "table", "are", "the"],
+            answer: "The books are on the table",
+        },
+    ],
+    order: [
+        {
+            type: "choice",
+            prompt: "Choose the right word order: ___",
+            options: [
+                { id: "a", text: "Where is the shop?" },
+                { id: "b", text: "Where the shop is?" },
+            ],
+            answerId: "a",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Fill in the gap: What ___ you doing?",
+            answer: "are",
+        },
+        {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: ["the", "where", "station", "is"],
+            answer: "Where is the station",
+        },
+    ],
+    lexis: [
+        {
+            type: "choice",
+            prompt: "Choose the right word: I am ___ a film.",
+            options: [
+                { id: "a", text: "reading" },
+                { id: "b", text: "watching" },
+            ],
+            answerId: "b",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Fill in the gap: Please ___ the door.",
+            answer: "close",
+        },
+        {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: ["a", "she", "decision", "made"],
+            answer: "She made a decision",
+        },
+    ],
+};
+
+/** Задания паттерна: неизвестный ключ — пустой список (банк ничего не выдумывает). */
+export function patternBank(pattern: string): readonly Quiz[] {
+    return (ERROR_PATTERN_BANK as Record<string, readonly Quiz[]>)[pattern] ?? [];
 }

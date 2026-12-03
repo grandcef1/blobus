@@ -8,6 +8,7 @@ import {
     RULE_TEXTS,
     buildCorrections,
     fragmentCorrections,
+    patternOf,
 } from "./corrections.ts";
 
 const MESSAGE = "On weekends I sleep late and I go to the cinema.";
@@ -182,8 +183,10 @@ describe("buildCorrections", () => {
     const CORRECTED = "Yesterday I went to the cinema with my friend.";
 
     it("режет фрагменты диффом реплики и исправленного предложения, смещения — по реплике", () => {
-        const found = buildCorrections(SOURCE, CORRECTED, [], "ru");
+        const result = buildCorrections(SOURCE, CORRECTED, [], "ru");
+        const found = result.fragments;
 
+        expect(result.reason).toBe("diff");
         expect(found).toHaveLength(1);
         expect(found[0]?.before).toBe("I go to");
         expect(found[0]?.after).toBe("I went to");
@@ -194,8 +197,8 @@ describe("buildCorrections", () => {
     });
 
     it("выводит order и tense без подсказки модели", () => {
-        const order = buildCorrections("I like tea", "I tea like", [], "en");
-        const tense = buildCorrections("I go yesterday", "I was go yesterday", [], "en");
+        const order = buildCorrections("I like tea", "I tea like", [], "en").fragments;
+        const tense = buildCorrections("I go yesterday", "I was go yesterday", [], "en").fragments;
 
         expect(order[0]?.errorType).toBe("order");
         expect(order[0]?.rule).toBe(RULE_TEXTS.order.en);
@@ -216,26 +219,96 @@ describe("buildCorrections", () => {
                 },
             ],
             "ru"
-        );
+        ).fragments;
 
         expect(found[0]?.rule).toBe("Past Simple: go -> went");
         expect(found[0]?.errorType).toBe("tense");
     });
 
     it("отбрасывает незначимое: регистр, пунктуацию, пробелы и строчную i", () => {
-        expect(buildCorrections("yes i like tea.", "Yes I like tea!", [], "ru")).toEqual([]);
+        expect(buildCorrections("yes i like tea.", "Yes I like tea!", [], "ru").fragments).toEqual(
+            []
+        );
     });
 
     it("без correctedMessage работает прежний алгоритм по подсказкам", () => {
-        const found = buildCorrections(
+        const result = buildCorrections(
             SOURCE,
             null,
             [{ fragment: "I go to", rule: "x", examples: ["I went to"], errorType: "tense" }],
             "ru"
         );
 
-        expect(found[0]?.before).toBe("I go to");
-        expect(found[0]?.errorType).toBe("tense");
-        expect(found[0]?.rule).toBe("x");
+        expect(result.reason).toBe("hints");
+        expect(result.fragments[0]?.before).toBe("I go to");
+        expect(result.fragments[0]?.errorType).toBe("tense");
+        expect(result.fragments[0]?.rule).toBe("x");
+    });
+
+    it("guard минимальной правки: переписанное предложение недоверенно — правит путь подсказок", () => {
+        const result = buildCorrections(
+            "I go to school every day",
+            "We quickly walked towards the station",
+            [{ fragment: "go", rule: "go -> went", examples: ["went"], errorType: "tense" }],
+            "ru"
+        );
+
+        expect(result.reason).toBe("guard_minimal");
+        expect(result.fragments[0]?.before).toBe("go");
+        expect(result.fragments[0]?.rule).toBe("go -> went");
+    });
+
+    it("перестановка слов не считается крупной правкой: guard не срабатывает", () => {
+        expect(buildCorrections("I like tea", "I tea like", [], "en").reason).toBe("diff");
+    });
+});
+
+describe("patternOf", () => {
+    it("различает конкретные паттерны ошибок", () => {
+        expect(
+            patternOf(
+                { before: "there is a bank", after: "is there a bank", errorType: "form" },
+                "Is there a bank"
+            )
+        ).toBe("there_is_question");
+        expect(patternOf({ before: "I not have", after: "I am", errorType: "form" }, "I am")).toBe(
+            "there_is_negative"
+        );
+        expect(patternOf({ before: "I go", after: "I went", errorType: "form" }, "I went")).toBe(
+            "past_simple"
+        );
+        expect(
+            patternOf({ before: "He drink", after: "He drinks", errorType: "form" }, "He drinks")
+        ).toBe("third_person_s");
+        expect(
+            patternOf({ before: "I dont", after: "I don't", errorType: "form" }, "I don't")
+        ).toBe("negation_apostrophe");
+        expect(
+            patternOf(
+                { before: "I saw elephant", after: "I saw an elephant", errorType: "form" },
+                "I saw an elephant"
+            )
+        ).toBe("article");
+        expect(
+            patternOf(
+                { before: "I tea like", after: "I like tea", errorType: "order" },
+                "I like tea"
+            )
+        ).toBe("word_order");
+        expect(
+            patternOf(
+                { before: "do breakfast", after: "have breakfast", errorType: "lexis" },
+                "have breakfast"
+            )
+        ).toBe("collocation_have");
+    });
+
+    it("иначе отдаёт ключ вида ошибки (fallback)", () => {
+        expect(patternOf({ before: "I am", after: "I is", errorType: "form" }, "I is")).toBe(
+            "form"
+        );
+        expect(patternOf({ before: "I am", after: "I is", errorType: "tense" }, "I is")).toBe(
+            "tense"
+        );
     });
 });

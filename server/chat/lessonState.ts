@@ -10,6 +10,7 @@ import type { Quiz, VocabWord } from "./contract.ts";
 import {
     ACTIVITY_TYPES,
     frameFor,
+    patternBank,
     pickSeed,
     quizBank,
     sceneById,
@@ -228,21 +229,30 @@ export type LessonWordView = {
 
 // ARCHITECT: диагностика хода (ТЗ-9): источник викторины и правок и причина каждого — их видно в логе без текста
 // сообщений. Схемы состояния и переходы это не меняет: trace живёт только в ответе и в строке лога.
-/** Источник викторины хода: из ошибки ученика, из банка слова, от модели или без викторины. */
-export type QuizSource = "error" | "bank" | "model" | "none";
+/** Источник викторины хода: из банка паттернов, из банка слова, от модели или без викторины. */
+export type QuizSource = "pattern" | "bank" | "model" | "none";
 
 /** Почему модельная викторина не годится: повтор, пример карточки, скрытое слово или чужое слово. */
 export type QuizRejection = "repeat" | "example" | "hidden" | "unknown";
 
-/** Причина викторины: повод, по которому источник именно такой (нет материала, отказ модели, ошибка). */
+/** Причина викторины: повод, по которому источник именно такой (нет материала, отказ модели, паттерн). */
 export type QuizReason =
-    "error" | "model" | "repeat" | "example" | "hidden" | "unknown" | "missing" | "empty" | "none";
+    | "pattern"
+    | "model"
+    | "repeat"
+    | "example"
+    | "hidden"
+    | "unknown"
+    | "missing"
+    | "empty"
+    | "none";
 
 /** Источник правок: из диффа исправленного предложения, из подсказок модели или без правок. */
 export type CorrectionSource = "diff" | "hints" | "none";
 
-/** Причина правок: почему карточек нет или откуда они взялись. */
-export type CorrectionReason = "diff" | "hints" | "cyrillic" | "filtered" | "none";
+/** Причина правок: почему карточек нет или откуда они взялись (guard — недоверенный correctedMessage). */
+export type CorrectionReason =
+    "diff" | "hints" | "guard_minimal" | "cyrillic" | "filtered" | "none";
 
 /** Диагностика хода: этап, темп, источник и причина викторины и правок, слово, итог и офер. */
 export interface TurnTrace {
@@ -1091,8 +1101,8 @@ export interface QuizTraceInput {
     readonly shown: Quiz | null;
     /** Викторина модели: она же источник, если ушла клиенту без замены. */
     readonly modelQuiz: Quiz | null;
-    /** Викторина, собранная из ошибки ученика. */
-    readonly errorCard: Quiz | null;
+    /** Викторина, собранная из банка паттернов ошибки. */
+    readonly patternCard: Quiz | null;
     /** Слово, показанное карточкой этого хода: по нему строится серверная викторина. */
     readonly fallbackWord: LessonWord | null;
     /** Викторина была обязательна: без неё причина «нет материала». */
@@ -1100,14 +1110,15 @@ export interface QuizTraceInput {
 }
 
 /**
- * Источник и причина викторины хода для trace: ошибка ученика, принятая карточка модели или серверный банк
- * (с причиной отказа модели). Логика отказа не дублируется — она в modelQuizRejection.
+ * Источник и причина викторины хода для trace: банк паттернов, принятая карточка модели или серверный банк
+ * слова (с причиной отказа модели). Логика отказа не дублируется — она в modelQuizRejection.
  */
 export function quizTrace(
     state: LessonState,
     input: QuizTraceInput
 ): { readonly source: QuizSource; readonly reason: QuizReason } {
-    if (input.errorCard !== null) return { source: "error", reason: "error" };
+    if (input.patternCard !== null && input.shown === input.patternCard)
+        return { source: "pattern", reason: "pattern" };
     if (input.shown === null) return { source: "none", reason: input.required ? "empty" : "none" };
     if (input.modelQuiz !== null && input.shown === input.modelQuiz)
         return { source: "model", reason: "model" };
@@ -1127,56 +1138,23 @@ export interface CorrectionTraceInput {
     readonly cyrillic: boolean;
     /** Карточки модели пришли: отказ правок при них — отброс незначимого и выдуманного. */
     readonly hasCards: boolean;
-    /** Модель дала исправленное предложение: правки собраны диффом, иначе — по подсказкам. */
-    readonly hasCorrected: boolean;
+    /** Причина разбора правок из buildCorrections (дифф/подсказки/guard); null — правки не разбирались. */
+    readonly reason: CorrectionReason | null;
 }
 
-/** Источник и причина правок хода для trace: дифф, подсказки модели или отсутствие. */
+/** Источник и причина правок хода для trace: дифф, подсказки модели, guard или отсутствие. */
 export function correctionTrace(input: CorrectionTraceInput): {
     readonly source: CorrectionSource;
     readonly reason: CorrectionReason;
 } {
-    if (input.count > 0)
-        return input.hasCorrected
-            ? { source: "diff", reason: "diff" }
-            : { source: "hints", reason: "hints" };
     if (input.cyrillic) return { source: "none", reason: "cyrillic" };
     if (!input.hasCards) return { source: "none", reason: "none" };
+    if (input.reason === "guard_minimal") return { source: "hints", reason: "guard_minimal" };
+    if (input.count === 0) return { source: "none", reason: "filtered" };
 
-    return { source: "none", reason: "filtered" };
-}
-
-/** Фрагмент правки глазами викторины по ошибке: «как было» и «как верно» ([fragment.after]). */
-export interface ErrorQuizFragment {
-    readonly before: string;
-    readonly after: string;
-}
-
-/** Предложение с первым вхождением фрагмента, заменённым пропуском; null — фрагмента в нём нет. */
-function gapFor(sentence: string, fragment: string): string | null {
-    const at = sentence.toLowerCase().indexOf(fragment.toLowerCase());
-
-    return at < 0 ? null : `${sentence.slice(0, at)}___${sentence.slice(at + fragment.length)}`;
-}
-
-/** Детерминированная перестановка слов: поворот на номер хода и обмен пар — без случайности. */
-function shuffledWords(tokens: readonly string[], turnIndex: number): string[] {
-    const size = tokens.length;
-    const at = size === 0 ? 0 : turnIndex % size;
-    const words = [...tokens.slice(at), ...tokens.slice(0, at)];
-
-    for (let index = 0; index < size; index += 1) {
-        const other = (index * 7 + 3) % size;
-        const current = words[index];
-        const swap = words[other];
-
-        if (current === undefined || swap === undefined) continue;
-
-        words[index] = swap;
-        words[other] = current;
-    }
-
-    return words;
+    return input.reason === "diff"
+        ? { source: "diff", reason: "diff" }
+        : { source: "hints", reason: "hints" };
 }
 
 /** Подпись викторины свежая: предложения не было в уроке и оно не равно примеру слова (спойлер). */
@@ -1192,87 +1170,17 @@ function isFreshQuiz(state: LessonState, quiz: Quiz): boolean {
     );
 }
 
-/** Викторина по кластеру ошибки: предложение берётся из исправленного текста ученика, а не из банка слова. */
-function quizOfError(
-    state: LessonState,
-    sentence: string,
-    after: string,
-    before: string,
-    type: ActivityType
-): Quiz | null {
-    if (type === "word-order") {
-        const words = sentence.split(/\s+/).filter((word) => word !== "");
-
-        if (words.length < 2 || words.length > 12) return null;
-        if (words.some((word) => word.length > 60) || sentence.length > 300) return null;
-
-        let shuffled = shuffledWords(words, state.turn_index);
-
-        // Перестановка не должна совпасть с ответом: тогда поворот ещё на один шаг.
-        if (normalizeSentence(shuffled.join(" ")) === normalizeSentence(sentence))
-            shuffled = [...shuffled.slice(1), ...shuffled.slice(0, 1)];
-
-        if (normalizeSentence(shuffled.join(" ")) === normalizeSentence(sentence)) return null;
-
-        return {
-            type: "word-order",
-            prompt: "Put the words in the right order.",
-            words: shuffled,
-            answer: sentence,
-        };
-    }
-
-    if (after.length > 240) return null;
-
-    const gap = gapFor(sentence, after);
-
-    if (gap === null) return null;
-
-    if (type === "gap-fill") {
-        const prompt = `Fill in the gap: ${gap}`;
-
-        return prompt.length > 300 || after.length > 120
-            ? null
-            : { type: "gap-fill", prompt, answer: after };
-    }
-
-    if (normalizeSentence(before) === normalizeSentence(after) || before.length > 240) return null;
-
-    const prompt = `Choose the right option: ${gap}`;
-
-    if (prompt.length > 300) return null;
-
-    // ARCHITECT: верный вариант встаёт на позицию номера хода: выбор не решается нажатием первой кнопки.
-    const at = state.turn_index % 2;
-    const texts = at === 0 ? [after, before] : [before, after];
-
-    return {
-        type: "choice",
-        prompt,
-        options: texts.map((text, index) => ({ id: OPTION_IDS[index] ?? "d", text })),
-        answerId: OPTION_IDS[at] ?? "a",
-    };
-}
-
 /**
- * Викторина по ошибке ученика: пропуск, выбор формы или сборка исправленного предложения из correctedMessage.
- * Тип «своё предложение» проверкой не является. Возврат null — любой повтор или спойлер: лучше без викторины.
+ * Викторина по паттерну ошибки: берётся только из серверного банка паттернов, а не из предложения модели. Задание
+ * того же типа, что просит ход, пока есть; иначе — любое задание ключа. Подпись не должна повторяться в уроке и не
+ * быть примером слова урока (§ ТЗ-10). Возврат null — банк пуст или исчерпан: лучше без викторины, чем повтор.
  */
-export function errorQuiz(
-    state: LessonState,
-    fragment: ErrorQuizFragment,
-    corrected: string | null,
-    type: ActivityType
-): Quiz | null {
-    const sentence = corrected?.trim() ?? "";
-    const before = fragment.before.trim();
-    const after = fragment.after.trim();
+export function patternQuiz(state: LessonState, pattern: string, type: ActivityType): Quiz | null {
+    const bank = patternBank(pattern);
+    const preferred = bank.filter((task) => task.type === type);
+    const rest = bank.filter((task) => task.type !== type);
 
-    if (type === "sentence" || sentence === "" || after === "") return null;
-
-    const quiz = quizOfError(state, sentence, after, before, type);
-
-    return quiz !== null && isFreshQuiz(state, quiz) ? quiz : null;
+    return [...preferred, ...rest].find((task) => isFreshQuiz(state, task)) ?? null;
 }
 
 /**

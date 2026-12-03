@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { pickSeed, quizBank } from "./lessonCatalog.ts";
+import { patternBank, pickSeed, quizBank } from "./lessonCatalog.ts";
 import { buildLessonPlan } from "./lessonPlan.ts";
 import type { LessonPlan } from "./lessonPlan.ts";
 import { buildSystemPrompt } from "./prompt.ts";
@@ -15,10 +15,10 @@ import {
     WORD_LIMITS,
     applyTurn,
     buildLessonState,
-    errorQuiz,
     fallbackQuiz,
     fallbackWordCard,
     pacingFor,
+    patternQuiz,
     quizSentenceOf,
     quizWordIn,
     readLessonDocument,
@@ -748,47 +748,36 @@ describe("промпт", () => {
         expect(wrap).toContain("последний ход урока");
         expect(wrap).toContain("вопросов не задавай");
     });
-    describe("викторина по ошибке", () => {
-        const CORRECTED = "She has two cats.";
-        const FRAGMENT = { before: "have", after: "has" };
+    describe("викторина по паттерну ошибки", () => {
         const state = stateAt(20, { turn_index: 1 });
 
-        it("строит пропуск, выбор и сборку из исправленного предложения", () => {
-            const gap = errorQuiz(state, FRAGMENT, CORRECTED, "gap-fill");
-            const choice = errorQuiz(state, FRAGMENT, CORRECTED, "choice");
-            const order = errorQuiz(state, FRAGMENT, CORRECTED, "word-order");
-
-            expect(gap).toMatchObject({ type: "gap-fill", answer: "has" });
-
-            if (gap?.type !== "gap-fill") throw new Error("ожидался пропуск");
-
-            expect(gap.prompt).toBe("Fill in the gap: She ___ two cats.");
-
-            if (choice?.type !== "choice") throw new Error("ожидался выбор");
-
-            // Верный вариант стоит на позиции turn_index % 2: при ходе 1 это второй вариант.
-            expect(choice.answerId).toBe("b");
-            expect(choice.options.map((option) => option.text)).toEqual(["have", "has"]);
-            expect(choice.prompt).toBe("Choose the right option: She ___ two cats.");
-
-            if (order?.type !== "word-order") throw new Error("ожидалась сборка");
-
-            expect(order.answer).toBe(CORRECTED);
-            expect(order.words.join(" ")).not.toBe(CORRECTED);
-            expect([...order.words].sort()).toEqual(CORRECTED.split(" ").sort());
+        it("берёт задание нужного типа из серверного банка паттерна", () => {
+            expect(patternQuiz(state, "past_simple", "gap-fill")?.type).toBe("gap-fill");
+            expect(patternQuiz(state, "past_simple", "choice")?.type).toBe("choice");
+            expect(patternQuiz(state, "past_simple", "word-order")?.type).toBe("word-order");
         });
 
-        it("не повторяет показанное предложение и null для sentence или без correctedMessage", () => {
-            const used = { ...state, used_quiz_sentences: ["she ___ two cats"] };
+        it("если задания нужного типа нет — берёт любое задание ключа", () => {
+            const quiz = patternQuiz(state, "article", "sentence");
 
-            expect(errorQuiz(used, FRAGMENT, CORRECTED, "gap-fill")).toBeNull();
-            expect(errorQuiz(state, FRAGMENT, CORRECTED, "sentence")).toBeNull();
-            expect(errorQuiz(state, FRAGMENT, null, "gap-fill")).toBeNull();
+            expect(quiz).not.toBeNull();
+            expect(patternBank("article")).toContain(quiz);
         });
 
-        it("детерминирован: два прогона дают одну и ту же перестановку", () => {
-            expect(errorQuiz(state, FRAGMENT, CORRECTED, "word-order")).toEqual(
-                errorQuiz(state, FRAGMENT, CORRECTED, "word-order")
+        it("не повторяет показанное предложение и отдаёт null для неизвестного ключа", () => {
+            const first = patternQuiz(state, "past_simple", "gap-fill");
+
+            if (first === null) throw new Error("нужна викторина");
+
+            const used = { ...state, used_quiz_sentences: [quizSentenceOf(first)] };
+
+            expect(patternQuiz(used, "past_simple", "gap-fill")).not.toEqual(first);
+            expect(patternQuiz(state, "unknown_key", "gap-fill")).toBeNull();
+        });
+
+        it("детерминирован: два прогона дают одно и то же задание", () => {
+            expect(patternQuiz(state, "past_simple", "word-order")).toEqual(
+                patternQuiz(state, "past_simple", "word-order")
             );
         });
     });

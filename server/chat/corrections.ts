@@ -2,7 +2,7 @@
 // (пробелы, пунктуация, регистр, строчная i) и выдуманное (слова, которых нет в тексте ученика, кроме служебных
 // и словоформ). Модель недоверенная: её «как было» обязано встречаться в сообщении, иначе правка отброшена.
 // Модуль чистый: без БД, без модели, без времени — поэтому проверяется юнит-тестами.
-import type { LessonErrorType } from "./lessonState.ts";
+import type { CorrectionReason, LessonErrorType } from "./lessonState.ts";
 
 /** Не больше трёх правок на сообщение: карточка не превращается в список. */
 export const MAX_CORRECTIONS = 3;
@@ -386,29 +386,78 @@ function hintFor(
     return null;
 }
 
+// ARCHITECT: guard минимальной правки: если модель переписала больше половины токенов или нарезала больше четырёх
+// кластеров, correctedMessage недоверен — правим по подсказкам, а не по её переписанному предложению (§ ТЗ-10).
+const MIN_EDIT_CHANGED_LIMIT = 0.5;
+const MIN_EDIT_CLUSTER_LIMIT = 4;
+
+/** Мультимножество токенов: по нему видно, что слова заменены, а не переставлены. */
+function countWords(words: readonly string[]): Map<string, number> {
+    const counts = new Map<string, number>();
+
+    for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
+
+    return counts;
+}
+
+/**
+ * Допуск минимальной правки: доля заменённых токенов (перестановка не в счёт — слова те же) и число кластеров.
+ * Переписанное предложение заменяет половину и больше слов — это уже не правка, а выдумка (§ ТЗ-10).
+ */
+function isMinimalEdit(
+    before: readonly string[],
+    after: readonly string[],
+    clusters: number
+): boolean {
+    const beforeCounts = countWords(before);
+    const afterCounts = countWords(after);
+    let changed = 0;
+
+    for (const [word, count] of beforeCounts)
+        changed += Math.max(0, count - (afterCounts.get(word) ?? 0));
+    for (const [word, count] of afterCounts)
+        changed += Math.max(0, count - (beforeCounts.get(word) ?? 0));
+
+    const fraction = changed / Math.max(1, before.length + after.length);
+
+    return fraction <= MIN_EDIT_CHANGED_LIMIT && clusters <= MIN_EDIT_CLUSTER_LIMIT;
+}
+
+/** Итог разбора правок: фрагменты и причина (дифф, подсказки или guard) — её читает trace хода. */
+export interface CorrectionResult {
+    readonly fragments: CorrectionFragment[];
+    readonly reason: CorrectionReason;
+}
+
 /**
  * Правки по диффу реплики и исправленного предложения: кластеры изменений режутся LCS-выравниванием,
  * незначимое отбрасывается, близкие кластеры сливаются. Правило и вид ошибки берутся из подсказки модели,
  * если она пересекается с кластером; иначе вид выводится детерминированно, а правило — из RULE_TEXTS.
  * Пустой correctedMessage возвращает прежний алгоритм по подсказкам без смены поведения (§16.8).
+ * Правило считает причину (diff/hints/guard) и возвращает её вместе с фрагментами.
  */
 export function buildCorrections(
     message: string,
     correctedMessage: string | null,
     hints: readonly ModelCorrection[],
     locale: RuleLocale
-): CorrectionFragment[] {
+): CorrectionResult {
     const corrected = correctedMessage?.trim() ?? "";
 
-    if (corrected === "") return fragmentCorrections(hints, message);
+    if (corrected === "")
+        return { fragments: fragmentCorrections(hints, message), reason: "hints" };
 
     const beforeTokens = tokenize(message);
     const afterTokens = tokenize(corrected);
     const beforeWords = beforeTokens.map((token) => token.text);
     const afterWords = afterTokens.map((token) => token.text);
-    const clusters = mergeClusters(
-        clustersOf(beforeWords, afterWords, lcsPairs(beforeWords, afterWords))
-    );
+    const pairs = lcsPairs(beforeWords, afterWords);
+    const clusters = mergeClusters(clustersOf(beforeWords, afterWords, pairs));
+
+    // ARCHITECT: correctedMessage недоверен, если правка не минимальна: работает путь подсказок, причина — guard.
+    if (!isMinimalEdit(beforeWords, afterWords, clusters.length))
+        return { fragments: fragmentCorrections(hints, message), reason: "guard_minimal" };
+
     const found: CorrectionFragment[] = [];
 
     for (const cluster of clusters) {
@@ -448,10 +497,147 @@ export function buildCorrections(
         });
     }
 
-    return found
-        .sort(
-            (left, right) =>
-                priorityOf(left.errorType) - priorityOf(right.errorType) || left.start - right.start
-        )
-        .slice(0, MAX_CORRECTIONS);
+    return {
+        fragments: found
+            .sort(
+                (left, right) =>
+                    priorityOf(left.errorType) - priorityOf(right.errorType) ||
+                    left.start - right.start
+            )
+            .slice(0, MAX_CORRECTIONS),
+        reason: "diff",
+    };
+}
+
+/** Фрагмент правки для выбора паттерна: «как было», «как верно» и вид ошибки (fallback). */
+export interface PatternInput {
+    readonly before: string;
+    readonly after: string;
+    readonly errorType: LessonErrorType;
+}
+
+/** Слова для сравнения: строчные, без пунктуации (апостроф сохраняется — по нему ловится договор). */
+function patternWords(text: string): string[] {
+    return text.toLowerCase().match(/[a-zа-я0-9']+/g) ?? [];
+}
+
+/** Одинаковый состав слов, но другой порядок: это перестановка, а не замена. */
+function isReorder(before: readonly string[], after: readonly string[]): boolean {
+    if (before.length < 2 || before.length !== after.length) return false;
+    if (before.every((word, index) => word === after[index])) return false;
+
+    const counts = new Map<string, number>();
+
+    for (const word of before) counts.set(word, (counts.get(word) ?? 0) + 1);
+
+    for (const word of after) {
+        const left = counts.get(word) ?? 0;
+
+        if (left === 0) return false;
+
+        counts.set(word, left - 1);
+    }
+
+    return true;
+}
+
+/** Карта неправильных форм: база — то, что модель могла поправить по времени. */
+const IRREGULAR_PAST: Record<string, string> = {
+    want: "wanted",
+    show: "showed",
+    play: "played",
+    go: "went",
+};
+
+/** after — прошедшая форма before: +ed или из карты неправильных. */
+function isPastForm(before: string, after: string): boolean {
+    return after === `${before}ed` || IRREGULAR_PAST[before] === after;
+}
+
+const BE_FORMS = ["am", "is", "are"];
+const ARTICLES = ["the", "a", "an"];
+const MEAL_NOUNS = ["breakfast", "lunch", "dinner", "supper", "meal"];
+const NEGATION_FORMS = new Set([
+    "dont",
+    "doesnt",
+    "didnt",
+    "im",
+    "ive",
+    "id",
+    "isnt",
+    "arent",
+    "wasnt",
+    "werent",
+    "cant",
+    "wont",
+    "couldnt",
+    "shouldnt",
+    "wouldnt",
+]);
+
+/** Третье лицо: after = before + s или ушла be-форма при базовом глаголе. */
+function isThirdPerson(before: readonly string[], after: readonly string[]): boolean {
+    if (before.some((word, index) => after[index] === `${word}s`)) return true;
+
+    return (
+        before.some((word) => BE_FORMS.includes(word)) &&
+        !after.some((word) => BE_FORMS.includes(word))
+    );
+}
+
+/** В after появилась форма с апострофом (dont -> don't), которой не было в before. */
+function hasNegationApostrophe(before: readonly string[], after: readonly string[]): boolean {
+    const beforeWords = new Set(before);
+
+    return after.some((word) => {
+        const bare = word.replace(/'/g, "");
+
+        return word.includes("'") && NEGATION_FORMS.has(bare) && !beforeWords.has(word);
+    });
+}
+
+/** В after появился артикль, которого не было в before. */
+function addsArticle(before: readonly string[], after: readonly string[]): boolean {
+    const count = (words: readonly string[]): number =>
+        words.filter((word) => ARTICLES.includes(word)).length;
+
+    return count(after) > count(before);
+}
+
+/** do/does/did заменён на have/has/had при существительном-приёме пищи. */
+function isCollocationHave(before: readonly string[], after: readonly string[]): boolean {
+    const meal = [...before, ...after].some((word) => MEAL_NOUNS.includes(word));
+    const doAt = before.some((word) => word === "do" || word === "does" || word === "did");
+    const haveAt = after.some((word) => word === "have" || word === "has" || word === "had");
+
+    return meal && doAt && haveAt;
+}
+
+/**
+ * Паттерн ошибки по фрагменту правки и исправленному предложению: сначала конкретные ошибки, иначе — ключ
+ * вида ошибки (fallback). Чистая функция: карточку квиза сервер строит по этому ключу, а не по модели.
+ */
+export function patternOf(fragment: PatternInput, corrected: string | null): string {
+    const before = patternWords(fragment.before);
+    const after = patternWords(fragment.after);
+    const correctedText = patternWords(corrected ?? "").join(" ");
+    const beforeText = before.join(" ");
+    // ARCHITECT: если фрагмент пришёл без «как верно», вид разбирается по исправленному предложению целиком.
+    const afterText = after.length > 0 ? after.join(" ") : correctedText;
+
+    if (beforeText.includes("there is") && afterText.startsWith("is there"))
+        return "there_is_question";
+    if (beforeText.includes("not have") && !afterText.includes("have")) return "there_is_negative";
+    if (before.some((word, index) => isPastForm(word, after[index] ?? ""))) return "past_simple";
+    if (isThirdPerson(before, after)) return "third_person_s";
+    if (
+        hasNegationApostrophe(before, after) ||
+        hasNegationApostrophe(before, patternWords(correctedText))
+    )
+        return "negation_apostrophe";
+    if (addsArticle(before, after)) return "article";
+    if (isReorder(before, after)) return "word_order";
+    if (isCollocationHave(before, after)) return "collocation_have";
+
+    return fragment.errorType;
 }

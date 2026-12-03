@@ -575,9 +575,19 @@ const NEGATION_FORMS = new Set([
     "wouldnt",
 ]);
 
-/** Третье лицо: after = before + s или ушла be-форма при базовом глаголе. */
+// ARCHITECT: третье лицо не только «+s»: go→goes, do→does, watch→watches, fix→fixes (после шипящих и s-звуков
+// идёт «+es»), study→studies (y после согласной → ies) и have→has. Иначе такие пары уходили в fallback.
+/** Форма третьего лица единственного числа: +s, +es, y→ies или have→has. */
+function isThirdPersonForm(before: string, after: string): boolean {
+    if (after === `${before}s` || after === `${before}es`) return true;
+    if (before.endsWith("y") && after === `${before.slice(0, -1)}ies`) return true;
+
+    return before === "have" && after === "has";
+}
+
+/** Третье лицо: after = форма третьего лица before или ушла be-форма при базовом глаголе. */
 function isThirdPerson(before: readonly string[], after: readonly string[]): boolean {
-    if (before.some((word, index) => after[index] === `${word}s`)) return true;
+    if (before.some((word, index) => isThirdPersonForm(word, after[index] ?? ""))) return true;
 
     return (
         before.some((word) => BE_FORMS.includes(word)) &&

@@ -311,4 +311,29 @@ describe("patternOf", () => {
             "tense"
         );
     });
+
+    it("третье лицо: +es, y→ies и have→has, а не fallback на вид ошибки", () => {
+        expect(patternOf({ before: "go", after: "goes", errorType: "form" }, "goes")).toBe(
+            "third_person_s"
+        );
+        expect(patternOf({ before: "do", after: "does", errorType: "form" }, "does")).toBe(
+            "third_person_s"
+        );
+        expect(patternOf({ before: "watch", after: "watches", errorType: "form" }, "watches")).toBe(
+            "third_person_s"
+        );
+        expect(patternOf({ before: "fix", after: "fixes", errorType: "form" }, "fixes")).toBe(
+            "third_person_s"
+        );
+        expect(patternOf({ before: "study", after: "studies", errorType: "form" }, "studies")).toBe(
+            "third_person_s"
+        );
+        expect(patternOf({ before: "have", after: "has", errorType: "form" }, "has")).toBe(
+            "third_person_s"
+        );
+        // Fallback на вид ошибки для этих пар больше не ожидается: их разбирает третье лицо.
+        expect(patternOf({ before: "go", after: "goes", errorType: "form" }, "goes")).not.toBe(
+            "form"
+        );
+    });
 });

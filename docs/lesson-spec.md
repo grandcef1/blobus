@@ -114,6 +114,12 @@
   викторины сервер не вводит.
 - Предложение викторины не совпадает с примером карточки и не повторяется в уроке (`used_quiz_sentences`):
   повтор или пример — сервер пересобирает викторину из банка слова.
+- После ошибки викторину собирает сервер по банку паттернов ошибки (`ERROR_PATTERN_BANK` в `lessonCatalog.ts`):
+  ключ выбирает `patternOf` (`past_simple`, `third_person_s`, `article`, `word_order`, `collocation_have` и
+  прочие), а ключ вида ошибки (`tense`/`form`/`order`/`lexis`) — только fallback. Карточка модели после ошибки
+  заменяется серверной, поэтому тренируется именно ошибка ученика.
+- Правка модели принимается только как минимальная: если `correctedMessage` заменяет больше половины токенов или
+  даёт больше четырёх кластеров, он недоверен — работает путь подсказок (`guard_minimal` в §19).
 
 ## 7. Fallback сервера
 
@@ -304,12 +310,12 @@ Per-turn блок `LESSON_STATE` несёт этап, темп, остаток �
 - Событие `done` несёт аддитивное поле `trace` (контракт DTO не меняется):
   `{ stage, pacing, quizSource, quizReason, corrSource, corrReason, wordDue, wrap, offer }`. Текстов сообщений в
   trace нет.
-- `quizSource`: `error` (викторина собрана из ошибки ученика) | `bank` (серверный банк слова) | `model`
-  (принята карточка модели) | `none` (викторины нет). `quizReason` различает поводы: `error`, `model`, `repeat`,
+- `quizSource`: `pattern` (викторина собрана из банка паттернов ошибки) | `bank` (серверный банк слова) | `model`
+  (принята карточка модели) | `none` (викторины нет). `quizReason` различает поводы: `pattern`, `model`, `repeat`,
   `example`, `hidden`, `unknown`, `missing`, `empty`, `none`.
 - `corrSource`: `diff` (правки из диффа `correctedMessage`) | `hints` (из подсказок модели) | `none`.
-  `corrReason`: `diff`, `hints`, `cyrillic` (реплика не на английском), `filtered` (карточки были, но всё
-  отброшено как незначимое) или `none` (карточек не было).
+  `corrReason`: `diff`, `hints`, `guard_minimal` (переписанный `correctedMessage` недоверен), `cyrillic` (реплика
+  не на английском), `filtered` (карточки были, но всё отброшено как незначимое) или `none` (карточек не было).
 - Источник и причину считают чистые классификаторы движка (`quizTrace`, `correctionTrace`,
   `modelQuizRejection`), поэтому роутер их не дублирует. Те же причины поставляет и ход паузы/редиректа
   (`quizSource` — `bank` или `none`, правок у сервера нет).

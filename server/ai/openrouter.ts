@@ -8,16 +8,79 @@ import { z } from "zod";
 import { CARDS_MARKER, splitCards } from "../chat/contract.ts";
 import type { ChatHistoryMessage } from "../chat/prompt.ts";
 
-// ARCHITECT: primary -> fallback -> резерв, порядок и есть политика фолбэка. Google/Gemini в allowlist нет,
-// а allow_fallbacks: false не даёт провайдеру подставить модель другого семейства.
+// ARCHITECT: allowlist слагов — единственный источник правды: слаг вне списка или пустой останавливает старт
+// (resolveModelConfig в фабрике клиента), а не уходит в заказ модели. Google/Gemini в allowlist нет, а
+// allow_fallbacks: false не даёт провайдеру подставить модель другого семейства.
 export const MODEL_ALLOWLIST = [
     "deepseek/deepseek-v4.1-flash",
-    "qwen/qwen3-30b-a3b-instruct-2507",
     "deepseek/deepseek-v4.1-flash-1017",
+    "deepseek/deepseek-v3.2",
+    "qwen/qwen3-30b-a3b-instruct-2507",
+    "qwen/qwen3.6-plus",
+    "z-ai/glm-4.7",
+    "moonshotai/kimi-k2.5",
 ] as const;
 
-/** Дешёвый пул провайдера: заказ уходит только DeepInfra, автоподбор другого провайдера выключен. */
-const PROVIDER_ORDER = ["DeepInfra"] as const;
+export type ChatModel = (typeof MODEL_ALLOWLIST)[number];
+
+/** Цена модели в долларах США за миллион токенов: prompt и completion. */
+export interface ModelPrice {
+    readonly prompt: number;
+    readonly completion: number;
+}
+
+/** Цены по слагам allowlist: по ним считается стоимость хода (chat.turn_cost). */
+export const MODEL_PRICES: Record<ChatModel, ModelPrice> = {
+    "deepseek/deepseek-v4.1-flash": { prompt: 0.05, completion: 0.2 },
+    "deepseek/deepseek-v4.1-flash-1017": { prompt: 0.02, completion: 0.2 },
+    "deepseek/deepseek-v3.2": { prompt: 0.259, completion: 0.8 },
+    "qwen/qwen3-30b-a3b-instruct-2507": { prompt: 0.09, completion: 0.3 },
+    "qwen/qwen3.6-plus": { prompt: 0.325, completion: 1.95 },
+    "z-ai/glm-4.7": { prompt: 0.4, completion: 1.75 },
+    "moonshotai/kimi-k2.5": { prompt: 0.5, completion: 2.5 },
+};
+
+/** Дефолты моделей чата: те же значения, что у CHAT_MODEL_PRIMARY/FALLBACK в server/env.ts. */
+export const DEFAULT_MODEL_PRIMARY: ChatModel = "z-ai/glm-4.7";
+export const DEFAULT_MODEL_FALLBACK: ChatModel = "deepseek/deepseek-v3.2";
+
+// ARCHITECT: порядок пулов провайдеров: у glm-4.7 он свой (свой хостинг дешевле и стабильнее), у остальных —
+// дешёвый общий. Автоподбор другого провайдера выключен (allow_fallbacks: false).
+const DEFAULT_PROVIDERS = [
+    "DeepInfra",
+    "SiliconFlow",
+    "Venice",
+    "Baidu Qianfan",
+    "Featherless",
+] as const;
+const GLM_PROVIDERS = ["DeepInfra", "Venice", "Z.ai", "Mancer"] as const;
+
+/** Пул провайдеров под модель: у glm-4.7 свой, у остальных — дефолтный. */
+function providerOrderFor(model: string): readonly string[] {
+    return model === DEFAULT_MODEL_PRIMARY ? GLM_PROVIDERS : DEFAULT_PROVIDERS;
+}
+
+/** Конфигурация моделей чата: primary и fallback в порядке фолбэка. */
+export interface ModelConfig {
+    readonly primary: ChatModel;
+    readonly fallback: ChatModel;
+}
+
+/** Слаг в allowlist? Проверка сужает тип до ChatModel. */
+function isAllowedModel(value: string): value is ChatModel {
+    return (MODEL_ALLOWLIST as readonly string[]).includes(value);
+}
+
+/**
+ * Разрешает конфигурацию моделей: слаг вне allowlist или пустой — ошибка конфигурации, которая останавливает
+ * старт. Текст ошибки — только код: значения переменных наружу не уходят (§16.11).
+ */
+export function resolveModelConfig(primary: string, fallback: string): ModelConfig {
+    if (!isAllowedModel(primary) || !isAllowedModel(fallback)) throw new Error("MODEL_CONFIG");
+
+    return { primary, fallback };
+}
+
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const REQUEST_TIMEOUT_MS = 30_000;
 // ARCHITECT: 600 токенов на 2–4 предложения и карточки: верхняя граница коридора 500–700 из ТЗ, ниже
@@ -101,7 +164,7 @@ async function streamOnce(
             stream_options: { include_usage: true },
             max_tokens: MAX_TOKENS,
             reasoning: { enabled: false },
-            provider: { order: [...PROVIDER_ORDER], allow_fallbacks: false },
+            provider: { order: [...providerOrderFor(model)], allow_fallbacks: false },
             messages: [
                 { role: "system", content: input.systemPrompt },
                 ...input.history,
@@ -195,31 +258,57 @@ async function streamOnce(
     return { text, cardsJson, usage, model };
 }
 
+/** Округление стоимости до шести знаков: цена хода в логе не тонет в длинной мантиссе. */
+function round6(value: number): number {
+    return Math.round(value * 1_000_000) / 1_000_000;
+}
+
+/** Стоимость хода в долларах: токены по цене модели из MODEL_PRICES. */
+export function estimateCostUsd(model: ChatModel, usage: AiUsage): number {
+    const price = MODEL_PRICES[model];
+
+    return round6(
+        (usage.promptTokens * price.prompt + usage.completionTokens * price.completion) / 1_000_000
+    );
+}
+
+export interface OpenRouterOptions {
+    readonly apiKey: string;
+    /** Primary-модель чата: слаг из allowlist; не задан — дефолт. */
+    readonly primary?: string;
+    /** Fallback-модель чата: слаг из allowlist; не задан — дефолт. */
+    readonly fallback?: string;
+}
+
 /** Клиент чата: ключ замыкается здесь и наружу не выходит. */
-export function createOpenRouterClient(options: { readonly apiKey: string }): AiClient {
+export function createOpenRouterClient(options: OpenRouterOptions): AiClient {
     const { apiKey } = options;
+    // ARCHITECT: конфигурация моделей проверяется здесь, на старте (§16.3): слаг вне allowlist — ошибка.
+    const models = resolveModelConfig(
+        options.primary ?? DEFAULT_MODEL_PRIMARY,
+        options.fallback ?? DEFAULT_MODEL_FALLBACK
+    );
 
     return {
         async streamReply(input, onDelta) {
             let lastError: unknown = null;
 
-            for (const model of MODEL_ALLOWLIST) {
+            for (const model of [models.primary, models.fallback]) {
                 const emitted = { value: 0 };
 
                 try {
-                    const started = Date.now();
                     const reply = await streamOnce(apiKey, model, input, onDelta, emitted);
 
-                    // ARCHITECT: строка о расходе без PII и без текста сообщения: только модель, токены и
-                    // длительность (§16.11).
+                    // ARCHITECT: строка стоимости без PII и без текста сообщения: модель, токены и цена хода по
+                    // MODEL_PRICES (§16.11).
                     console.log(
                         JSON.stringify({
                             level: "info",
-                            msg: "chat.completion",
+                            msg: "chat.turn_cost",
                             model: reply.model,
                             promptTokens: reply.usage.promptTokens,
                             completionTokens: reply.usage.completionTokens,
-                            ms: Date.now() - started,
+                            costUsd: estimateCostUsd(model, reply.usage),
                         })
                     );
 

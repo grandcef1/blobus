@@ -84,6 +84,8 @@ interface GroupEntryProps {
     readonly isLast: boolean;
     /** План урока: строка цели и правила в итоговом блоке; null — плана нет. */
     readonly plan?: ChatLessonPlan | null;
+    /** Терминальное состояние урока: блок слов финала рисуется только тогда (§16.6). */
+    readonly terminal: boolean;
     readonly onQuizAnswered: (serverId: string, answer: string) => void;
 }
 
@@ -98,6 +100,7 @@ function GroupEntry({
     streaming,
     isLast,
     plan = null,
+    terminal,
     onQuizAnswered,
 }: GroupEntryProps) {
     const { message, prev, next, position } = entry;
@@ -158,7 +161,9 @@ function GroupEntry({
                 </div>
             )}
 
-            {!isUser && message.words.length > 0 && (
+            {/* ARCHITECT: блок слов финала — только в терминальном состоянии урока: в открытом уроке список
+                слов был бы подсказкой, поэтому он скрыт, даже если пришёл в реплике (§16.6). */}
+            {!isUser && terminal && message.words.length > 0 && (
                 <div className="pl-11">
                     <LessonWrapBlock words={message.words} plan={plan} />
                 </div>
@@ -185,6 +190,8 @@ interface MessageGroupProps {
     readonly streamingLast: boolean;
     /** План урока: строка цели и правила в итоговом блоке; null — плана нет. */
     readonly plan?: ChatLessonPlan | null;
+    /** Терминальное состояние урока: блок слов финала рисуется только тогда; по умолчанию — да. */
+    readonly terminal?: boolean;
     readonly onQuizAnswered: (serverId: string, answer: string) => void;
 }
 
@@ -198,6 +205,7 @@ export function MessageGroup({
     animateLast,
     streamingLast,
     plan,
+    terminal = true,
     onQuizAnswered,
 }: MessageGroupProps) {
     const lastIndex = group.entries.length - 1;
@@ -216,6 +224,7 @@ export function MessageGroup({
                     streaming={streamingLast && index === lastIndex}
                     isLast={index === lastIndex}
                     plan={plan ?? null}
+                    terminal={terminal}
                     onQuizAnswered={onQuizAnswered}
                 />
             ))}

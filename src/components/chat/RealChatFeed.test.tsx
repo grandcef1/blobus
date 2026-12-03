@@ -79,6 +79,7 @@ const BASE: FeedProps = {
     isLoading: false,
     isStreaming: false,
     isAwaitingFollowUp: false,
+    terminal: false,
     error: null,
     messagesRemaining: null,
     voiceEnabled: false,
@@ -226,5 +227,26 @@ describe("RealChatFeed", () => {
             end.compareDocumentPosition(screen.getByText("Second lesson")) &
                 Node.DOCUMENT_POSITION_FOLLOWING
         ).toBeTruthy();
+    });
+
+    it("6.8 блок слов финала виден только в терминальном уроке", () => {
+        // Реплика принесла блок слов: в открытом уроке он подсказкой не показывается.
+        const withWords: ChatFeedMessage = {
+            ...message("assistant", "Итог урока", false),
+            words: [{ word: "deadline", meaning: "срок", status: "introduced" }],
+        };
+
+        const { unmount } = renderWithProviders(
+            <RealChatFeed {...BASE} terminal={false} messages={[withWords]} />
+        );
+
+        expect(screen.queryByText("deadline")).not.toBeInTheDocument();
+        unmount();
+
+        renderWithProviders(<RealChatFeed {...BASE} terminal messages={[withWords]} />);
+
+        // В терминальном уроке блок финала со словами на месте.
+        expect(screen.getByText("deadline")).toBeInTheDocument();
+        expect(screen.getByText("Урок завершён")).toBeInTheDocument();
     });
 });

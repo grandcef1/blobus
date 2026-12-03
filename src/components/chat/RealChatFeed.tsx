@@ -32,6 +32,11 @@ interface RealChatFeedProps {
     readonly isStreaming: boolean;
     /** Вторая часть хода в пути: индикатор набора встаёт в группу репетитора без аватара. */
     readonly isAwaitingFollowUp: boolean;
+    /**
+     * Терминальное состояние урока (закрыт или офер закрепления): только тогда в ленте рисуется блок слов
+     * финала. Пока урок открыт, список слов уроку не подсказка, а спойлер (§16.6).
+     */
+    readonly terminal: boolean;
     readonly error: ChatErrorKind | null;
     readonly messagesRemaining: number | null;
     /** Настройка voiceEnabled: выключена — кнопки озвучки в ленте нет. */
@@ -230,6 +235,7 @@ export function RealChatFeed({
     isLoading,
     isStreaming,
     isAwaitingFollowUp,
+    terminal,
     error,
     messagesRemaining,
     voiceEnabled,
@@ -318,6 +324,7 @@ export function RealChatFeed({
                                 animateLast={item.key === lastGroupKey}
                                 streamingLast={isStreaming && item.key === lastGroupKey}
                                 plan={plan}
+                                terminal={terminal}
                                 onQuizAnswered={onQuizAnswered}
                             />
                         </Fragment>

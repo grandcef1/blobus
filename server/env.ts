@@ -19,6 +19,11 @@ export const ServerEnvSchema = z.object({
     // ARCHITECT: ключ OpenRouter только серверный и обязательный: без него чат не работает, поэтому
     // отсутствие ключа останавливает старт (fail-fast), а не проявляется 500 на первом сообщении (§16.3).
     OPENROUTER_API_KEY: z.string().min(1),
+    // ARCHITECT: модель чата — конфигурация, а не код: дефолты заданы здесь, а слаги сверяются с allowlist в
+    // фабрике клиента (server/ai/openrouter.ts), поэтому опечатка останавливает старт, а не уходит в заказ
+    // модели. Значения тримятся: пробелы вокруг слага не ломают сверку.
+    CHAT_MODEL_PRIMARY: z.string().trim().default("z-ai/glm-4.7"),
+    CHAT_MODEL_FALLBACK: z.string().trim().default("deepseek/deepseek-v3.2"),
     // ARCHITECT: включённые OAuth-провайдеры — конфигурация, а не секрет: публичный GET /api/auth/providers
     // отдаёт ровно эти имена, а клиент по ним рисует кнопки входа. Дефолт google сохраняет текущий вход,
     // пустое значение (AUTH_OAUTH_PROVIDERS=) осознанно выключает провайдерные кнопки целиком.

@@ -3,6 +3,7 @@
 // поэтому отдельная настройка environment для этого файла не нужна.
 import { describe, expect, it } from "vitest";
 
+import { resolveModelConfig } from "./ai/openrouter.ts";
 import { ServerEnvSchema, loadEnv } from "./env.ts";
 
 /** Валидный источник для тестов: локальные значения Supabase, реальное окружение не читается. */
@@ -94,7 +95,8 @@ describe("loadEnv", () => {
     it("разбирает список включённых провайдеров и по умолчанию оставляет google", () => {
         expect(loadEnv(VALID_SOURCE).AUTH_OAUTH_PROVIDERS).toEqual(["google"]);
         expect(
-            loadEnv({ ...VALID_SOURCE, AUTH_OAUTH_PROVIDERS: "google, apple ," }).AUTH_OAUTH_PROVIDERS
+            loadEnv({ ...VALID_SOURCE, AUTH_OAUTH_PROVIDERS: "google, apple ," })
+                .AUTH_OAUTH_PROVIDERS
         ).toEqual(["google", "apple"]);
         // ARCHITECT: пустое значение — осознанное выключение провайдерных кнопок, а не «не задано».
         expect(loadEnv({ ...VALID_SOURCE, AUTH_OAUTH_PROVIDERS: "" }).AUTH_OAUTH_PROVIDERS).toEqual(
@@ -116,6 +118,8 @@ describe("loadEnv", () => {
             "SUPABASE_PUBLISHABLE_KEY",
             "SUPABASE_SECRET_KEY",
             "OPENROUTER_API_KEY",
+            "CHAT_MODEL_PRIMARY",
+            "CHAT_MODEL_FALLBACK",
             "AUTH_OAUTH_PROVIDERS",
         ]);
         expect(Object.keys(ServerEnvSchema.shape)).toEqual([
@@ -125,6 +129,8 @@ describe("loadEnv", () => {
             "SUPABASE_PUBLISHABLE_KEY",
             "SUPABASE_SECRET_KEY",
             "OPENROUTER_API_KEY",
+            "CHAT_MODEL_PRIMARY",
+            "CHAT_MODEL_FALLBACK",
             "AUTH_OAUTH_PROVIDERS",
         ]);
         // ARCHITECT: серверный ключ входит в env только под своим именем: VITE_-вариант остаётся
@@ -145,5 +151,50 @@ describe("loadEnv", () => {
 
         expect(message).toContain("PORT");
         expect(message).not.toContain("sk-sentinel-port");
+    });
+});
+
+describe("модели чата", () => {
+    it("по умолчанию — glm-4.7 (primary) и deepseek-v3.2 (fallback)", () => {
+        const env = loadEnv(VALID_SOURCE);
+
+        expect(env.CHAT_MODEL_PRIMARY).toBe("z-ai/glm-4.7");
+        expect(env.CHAT_MODEL_FALLBACK).toBe("deepseek/deepseek-v3.2");
+    });
+
+    it("тримит слаги из окружения", () => {
+        const env = loadEnv({
+            ...VALID_SOURCE,
+            CHAT_MODEL_PRIMARY: "  z-ai/glm-4.7  ",
+            CHAT_MODEL_FALLBACK: "  moonshotai/kimi-k2.5  ",
+        });
+
+        expect(env.CHAT_MODEL_PRIMARY).toBe("z-ai/glm-4.7");
+        expect(env.CHAT_MODEL_FALLBACK).toBe("moonshotai/kimi-k2.5");
+    });
+
+    it("принимает разрешённые слаги glm-4.7 и kimi-k2.5", () => {
+        const config = resolveModelConfig("z-ai/glm-4.7", "moonshotai/kimi-k2.5");
+
+        expect(config.primary).toBe("z-ai/glm-4.7");
+        expect(config.fallback).toBe("moonshotai/kimi-k2.5");
+    });
+
+    it("бросает MODEL_CONFIG на чужой и пустой слаг, не выводя значение", () => {
+        for (const slug of ["gpt-4o", "  ", ""]) {
+            expect(() => resolveModelConfig(slug, "z-ai/glm-4.7")).toThrow("MODEL_CONFIG");
+            expect(() => resolveModelConfig("z-ai/glm-4.7", slug)).toThrow("MODEL_CONFIG");
+        }
+
+        // Текст ошибки — только код: слаг из окружения наружу не уходит.
+        try {
+            resolveModelConfig("gpt-4o", "z-ai/glm-4.7");
+            throw new Error("resolveModelConfig должен был бросить");
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+
+            expect(message).toBe("MODEL_CONFIG");
+            expect(message).not.toContain("gpt-4o");
+        }
     });
 });

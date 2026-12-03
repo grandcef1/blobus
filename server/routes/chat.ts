@@ -99,6 +99,10 @@ import type { Tutor } from "../tutorCatalog.ts";
 /** Окружение чата: ключ OpenRouter есть только у сервера и приходит из composition root (§16.3). */
 export interface ChatEnv extends SupabaseEnv {
     readonly OPENROUTER_API_KEY?: string;
+    /** Primary-модель чата: слаг из allowlist; не задан — дефолт фабрики клиента. */
+    readonly CHAT_MODEL_PRIMARY?: string;
+    /** Fallback-модель чата: слаг из allowlist; не задан — дефолт фабрики клиента. */
+    readonly CHAT_MODEL_FALLBACK?: string;
 }
 
 // ARCHITECT: строгие схемы читаемых строк: набор колонок ровно тот, что мы выбрали, а границы совпадают с
@@ -1100,8 +1104,16 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
     const tokenCache = createInMemoryTokenCache();
     // ARCHITECT: без ключа роутер отвечает 500 и в модель не ходит: анонимный заказ недопустим (§16.3).
     const apiKey = env.OPENROUTER_API_KEY;
+    // ARCHITECT: конфигурация моделей приходит из env: слаги сверяются с allowlist в фабрике клиента, поэтому
+    // опечатка в primary или fallback останавливает старт, а не первый заказ (§16.3).
     const ai: AiClient | null =
-        apiKey === undefined || apiKey === "" ? null : createOpenRouterClient({ apiKey });
+        apiKey === undefined || apiKey === ""
+            ? null
+            : createOpenRouterClient({
+                  apiKey,
+                  primary: env.CHAT_MODEL_PRIMARY,
+                  fallback: env.CHAT_MODEL_FALLBACK,
+              });
 
     // ARCHITECT: чтение истории — сохранённая пара сообщений своей сессии: роль, текст и payload с карточками.
     // Порядок middleware как у остальных чтений: сначала лимитер, потом токен. CSRF не нужен — GET смысла не меняет.

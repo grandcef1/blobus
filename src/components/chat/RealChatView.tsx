@@ -156,6 +156,7 @@ export function RealChatView() {
                 lessons={chat.lessons}
                 isStreaming={chat.isStreaming}
                 isAwaitingFollowUp={chat.isAwaitingFollowUp}
+                terminal={isTerminal}
                 error={chat.error}
                 messagesRemaining={chat.messagesRemaining}
                 isLoading={chat.isLoading}

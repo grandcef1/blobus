@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { MODEL_ALLOWLIST } from "../ai/openrouter.ts";
+import { DEFAULT_MODEL_FALLBACK, DEFAULT_MODEL_PRIMARY } from "../ai/openrouter.ts";
 import { CARDS_MARKER } from "../chat/contract.ts";
 import { COOKIE_NAMES, configureCookies } from "../cookies.ts";
 import type { Json } from "../database.types.ts";
@@ -609,7 +609,7 @@ describe("POST /api/chat", () => {
             // ARCHITECT: на ходу со значимой ошибкой слово урока не вводится (спец. 5): карточка слова
             // отброшена, хотя модель её прислала, а разбор и викторина остались.
             expect(payload.vocabWord).toBeNull();
-            expect(payload.usage.model).toBe(MODEL_ALLOWLIST[0]);
+            expect(payload.usage.model).toBe(DEFAULT_MODEL_PRIMARY);
             expect(payload.usage.messagesRemaining).toBe(19);
 
             const messages = await dbMessages(me.sessionId);
@@ -622,7 +622,7 @@ describe("POST /api/chat", () => {
                 "user",
             ]);
             expect(answerPayloads(messages)[0]).toMatchObject({
-                usage: { model: MODEL_ALLOWLIST[0] },
+                usage: { model: DEFAULT_MODEL_PRIMARY },
             });
             expect(await dbVocabulary(me.id)).toEqual([]);
             expect((await dbUsage(me.id)).tokens_used).toBe(200);
@@ -739,14 +739,14 @@ describe("POST /api/chat", () => {
         await withApp(async (app) => {
             const me = await userWithSession(app.baseUrl);
             openRouterReply = (body) =>
-                body.model === MODEL_ALLOWLIST[0]
+                body.model === DEFAULT_MODEL_PRIMARY
                     ? new Response("upstream failed", { status: 502 })
                     : sseResponse([rawReply(ANSWER_TEXT)]);
             const events = parseSse(await (await sendMessage(app, me.jar, me.sessionId)).text());
 
             expect(sentBodies.map((body) => body.model)).toEqual([
-                MODEL_ALLOWLIST[0],
-                MODEL_ALLOWLIST[1],
+                DEFAULT_MODEL_PRIMARY,
+                DEFAULT_MODEL_FALLBACK,
             ]);
             expect(events.find((entry) => entry.event === "done")).toBeDefined();
         });
@@ -1031,7 +1031,7 @@ describe("POST /api/chat", () => {
                     quiz: { type: "gap-fill" },
                 });
                 expect(body.messages[2]?.payload.usage).toMatchObject({
-                    model: MODEL_ALLOWLIST[0],
+                    model: DEFAULT_MODEL_PRIMARY,
                 });
             });
         }, 30_000);

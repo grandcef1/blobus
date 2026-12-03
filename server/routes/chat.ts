@@ -17,6 +17,7 @@ import {
     QuizAnswerRequestSchema,
     extractCardsFromText,
     resolveCards,
+    safeStreamPrefix,
     stripCardsMarker,
     withoutTaskEcho,
 } from "../chat/contract.ts";
@@ -1885,9 +1886,22 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         });
 
         try {
+            // ARCHITECT: дельты идут через накопленный буфер: клиенту уходит только безопасный префикс, поэтому
+            // «голый» JSON карточек не мелькает в ленте даже до события done (§16.8).
+            let streamedRaw = "";
+            let streamedSafe = 0;
             const reply = await ai.streamReply(
                 { systemPrompt, history: promptHistory, message, signal: abort.signal },
-                (text) => writeSse(res, "delta", { text })
+                (text) => {
+                    streamedRaw += text;
+
+                    const safe = safeStreamPrefix(streamedRaw);
+
+                    if (safe.length > streamedSafe) {
+                        writeSse(res, "delta", { text: safe.slice(streamedSafe) });
+                        streamedSafe = safe.length;
+                    }
+                }
             );
             // ARCHITECT: маркера нет — ответ всё равно проходит через extractCardsFromText: модель иногда вываливает
             // JSON карточек обычным текстом, и он не должен попасть ни в ленту, ни в сохранённое сообщение.

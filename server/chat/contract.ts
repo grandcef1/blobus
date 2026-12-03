@@ -365,6 +365,15 @@ export function extractCardsFromText(text: string): {
     return { text, cardsJson: null };
 }
 
+/** Маркер карточек или первая фигурная скобка — раньше из них начинаются данные, а не текст ответа. */
+export function safeStreamPrefix(raw: string): string {
+    const marker = raw.indexOf(CARDS_MARKER);
+    const brace = raw.indexOf("{");
+    const stops = [marker, brace].filter((at) => at >= 0);
+
+    return stops.length === 0 ? raw : raw.slice(0, Math.min(...stops));
+}
+
 /** Разбор карточек: битый JSON или чужая форма — null, то есть карточек нет. */
 export function parseCards(cardsJson: string | null): ChatCards | null {
     if (cardsJson === null) return null;

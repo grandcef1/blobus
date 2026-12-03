@@ -3,7 +3,46 @@
 
 import { describe, expect, it } from "vitest";
 
-import { CARDS_MARKER, extractCardsFromText } from "./contract.ts";
+import { CARDS_MARKER, extractCardsFromText, safeStreamPrefix } from "./contract.ts";
+
+describe("safeStreamPrefix", () => {
+    /** Дельты так, как их видит клиент: из накопленного буфера уходит только новая безопасная часть. */
+    function streamed(chunks: readonly string[]): string {
+        let raw = "";
+        let safe = "";
+
+        return chunks
+            .map((chunk) => {
+                raw += chunk;
+
+                const next = safeStreamPrefix(raw);
+                const delta = next.slice(safe.length);
+                safe = next;
+
+                return delta;
+            })
+            .join("");
+    }
+
+    it("при маркере дельты не содержат фигурных скобок", () => {
+        const text = streamed(["Hi there.\n", CARDS_MARKER, '{"quiz":null,"followUp":"Next"}']);
+
+        expect(text).toBe("Hi there.\n");
+        expect(text).not.toContain("{");
+    });
+
+    it("при голом JSON дельты не содержат фигурных скобок", () => {
+        const text = streamed(["Nice work.\n", '{"quiz":null,', '"followUp":"Next task"}']);
+
+        expect(text).toBe("Nice work.\n");
+        expect(text).not.toContain("{");
+        expect(text).not.toContain("}");
+    });
+
+    it("обычный текст стримится полностью", () => {
+        expect(streamed(["Just a ", "normal answer."])).toBe("Just a normal answer.");
+    });
+});
 
 describe("extractCardsFromText", () => {
     it("маркер остаётся штатным путём", () => {

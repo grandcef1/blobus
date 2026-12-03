@@ -239,6 +239,8 @@ interface DonePayload {
     } | null;
     readonly reveal: string | null;
     readonly words: readonly { readonly word: string; readonly status: string }[];
+    /** Пауза за грубость: ISO-время окончания; null — паузы нет. */
+    readonly cooldownUntil?: string | null;
     readonly plan: {
         readonly closed: boolean;
         readonly wordsTotal: number;
@@ -2532,6 +2534,59 @@ describe("модерация чата", () => {
             readonly cooldown_until: string | null;
         } | null;
     }
+
+    it("wrap: оскорбление на итоговом ходу растит streak, текст финала не меняется", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            await setMessageLimit(me.id, 1);
+
+            const done = doneOf(
+                await (await sendMessage(app, me.jar, me.sessionId, "ты идиот")).text()
+            );
+
+            expect((await moderationRow(me.id))?.insult_streak).toBe(1);
+            // Итог остаётся двумя строками правила и следующей темы, без текста паузы.
+            expect(done.reply.split("\n")).toHaveLength(2);
+            expect(done.reply).toContain("Урок завершён:");
+            expect(done.cooldownUntil ?? null).toBeNull();
+        });
+    }, 30_000);
+
+    it("wrap: третье оскорбление подряд ставит паузу, финал остаётся двумя строками", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            // Итог достигнут, но ресурсы живы: ход wrap, урок не закрыт, поэтому пауза проверяется раньше 409.
+            await setLessonState(me.sessionId, (state) => ({
+                ...state,
+                stage: "S6",
+                closed: false,
+                wrap_offer: false,
+            }));
+            const admin = createAdminClient();
+            const seeded = await admin
+                .from("chat_moderation")
+                .upsert(
+                    { user_id: me.id, insult_streak: 2, cooldown_until: null },
+                    { onConflict: "user_id" }
+                );
+
+            expect(seeded.error).toBeNull();
+
+            const done = doneOf(
+                await (await sendMessage(app, me.jar, me.sessionId, "и снова идиот")).text()
+            );
+
+            expect(done.reply.split("\n")).toHaveLength(2);
+            expect(done.reply).toContain("Урок завершён:");
+            expect(done.cooldownUntil).not.toBeNull();
+            expect((await moderationRow(me.id))?.insult_streak).toBe(0);
+
+            // Пауза блокирует следующую отправку существующей проверкой до резерва квоты.
+            const next = await sendMessage(app, me.jar, me.sessionId, "clean sentence");
+            expect(next.status).toBe(429);
+            expect(errorBody(await next.json()).error.code).toBe("CHAT_COOLDOWN");
+        });
+    }, 30_000);
 
     it("39: три оскорбления подряд ставят паузу, третий ход модель не обслуживает", async () => {
         await withApp(async (app) => {

@@ -1746,7 +1746,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         });
         // ARCHITECT: ход паузы и ход запретной темы обслуживает сервер: модель не вызывается вовсе, поэтому
         // токенов нет, а квота сообщения расходуется. Модерация урок не закрывает — он продолжается (§ канон).
-        if (pauseTurn || redirectTurn) {
+        if ((pauseTurn || redirectTurn) && !directives.wrap) {
             const texts = moderationTexts(moderationLocale, directives.turnIndex);
             const replyId = randomUUID();
             // ARCHITECT: пауза ставится на 120 секунд и счётчик обнуляется: следующий оскорбительный ход начнёт
@@ -1929,6 +1929,17 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             );
             const wrappedWords = toWordViews(nextState);
             const replyText = wrapReply(nextPlan, explanationLocale);
+            // ARCHITECT: модерация итогового хода считается так же, как обычного: пауза ставится на третьем
+            // оскорблении подряд, а текст ответа остаётся двумя строками финала (§ ТЗ-6, шаг 0).
+            const cooldownUntil = pauseTurn
+                ? new Date(Date.now() + COOLDOWN_SECONDS * 1000).toISOString()
+                : moderationRow.cooldown_until;
+
+            if (pauseTurn || streakNow !== moderationRow.insult_streak)
+                await writeModeration(service, payload.userId, {
+                    insultStreak: pauseTurn ? 0 : streakNow,
+                    cooldownUntil,
+                });
             const cards: Omit<ChatCards, "correctedMessage"> = {
                 corrections: [],
                 quiz: null,
@@ -1992,7 +2003,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 quiz: null,
                 vocabWord: null,
                 plan: toLessonPlanDto(nextPlan, nextState),
-                cooldownUntil: moderationRow.cooldown_until,
+                cooldownUntil,
                 ...counters,
                 messageId: replyId,
                 pending: pendingView(nextState.pendingTask),

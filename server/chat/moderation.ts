@@ -408,33 +408,85 @@ export interface ModerationTexts {
     readonly redirect: string;
 }
 
-const TEXTS: Record<ModerationLocale, ModerationTexts> = {
+/** Варианты canned-строк: выбор идёт по номеру хода, чтобы подряд не звучал один и тот же текст. */
+interface ModerationVariants {
+    readonly warning: readonly string[];
+    readonly warningLast: readonly string[];
+    readonly cooldown: readonly string[];
+    readonly redirect: readonly string[];
+}
+
+const TEXTS: Record<ModerationLocale, ModerationVariants> = {
     ru: {
-        warning: "Давай без грубости — продолжим урок.",
-        warningLast: "Ещё одно грубое сообщение — и чат встанет на две минуты.",
-        cooldown:
+        warning: [
+            "Давай без грубости — продолжим урок.",
+            "Грубость уроку не нужна: вернёмся к занятию.",
+        ],
+        warningLast: [
+            "Ещё одно грубое сообщение — и чат встанет на две минуты.",
+            "Следующая грубость поставит чат на паузу на две минуты.",
+        ],
+        cooldown: [
             "Чат на паузе две минуты: грубость уроку не помогает. Вернёмся к занятию после паузы.",
-        redirect: "Давай вернёмся к теме урока.",
+            "Чат на паузе две минуты: продолжим урок, когда пауза закончится.",
+        ],
+        redirect: ["Давай вернёмся к теме урока.", "Вернёмся к занятию: эта тема вне урока."],
     },
     en: {
-        warning: "Let's keep it civil — back to the lesson.",
-        warningLast: "One more rude message and the chat pauses for two minutes.",
-        cooldown:
+        warning: [
+            "Let's keep it civil — back to the lesson.",
+            "No need for rudeness here: let's continue the lesson.",
+        ],
+        warningLast: [
+            "One more rude message and the chat pauses for two minutes.",
+            "The next rude message pauses the chat for two minutes.",
+        ],
+        cooldown: [
             "The chat is paused for two minutes: rudeness does not help the lesson. We'll continue after the pause.",
-        redirect: "Let's get back to the lesson topic.",
+            "Paused for two minutes. Rude messages do not move the lesson; we'll continue after the pause.",
+        ],
+        redirect: [
+            "Let's get back to the lesson topic.",
+            "Back to the lesson: this topic is outside it.",
+        ],
     },
     es: {
-        warning: "Sin groserías, sigamos con la lección.",
-        warningLast: "Un mensaje grosero más y el chat se pausa dos minutos.",
-        cooldown:
+        warning: [
+            "Sin groserías, sigamos con la lección.",
+            "La grosería no ayuda: volvamos a la lección.",
+        ],
+        warningLast: [
+            "Un mensaje grosero más y el chat se pausa dos minutos.",
+            "La próxima grosería pausa el chat dos minutos.",
+        ],
+        cooldown: [
             "El chat está en pausa dos minutos: la grosería no ayuda a la lección. Seguimos después de la pausa.",
-        redirect: "Volvamos al tema de la lección.",
+            "Pausa de dos minutos. Los mensajes groseros no mueven la lección; seguimos después.",
+        ],
+        redirect: [
+            "Volvamos al tema de la lección.",
+            "Volvamos a la lección: este tema está fuera.",
+        ],
     },
 };
 
-/** Тексты модерации по локали объяснений: значение берётся из словаря, чужая локаль — русская. */
-export function moderationTexts(locale: ModerationLocale): ModerationTexts {
-    return TEXTS[locale] ?? TEXTS.ru;
+/** Вариант строки по номеру хода: два подряд хода модерации не повторяют один текст. */
+function pickVariant(variants: readonly string[], turnIndex: number): string {
+    const at = Math.abs(Math.trunc(turnIndex)) % variants.length;
+
+    return variants[at] ?? variants[0] ?? "";
+}
+
+/** Тексты модерации по локали объяснений и номеру хода: чужая локаль — русская. */
+export function moderationTexts(locale: ModerationLocale, turnIndex = 0): ModerationTexts {
+    const variants = TEXTS[locale] ?? TEXTS.ru;
+
+    return {
+        warning: pickVariant(variants.warning, turnIndex),
+        warningLast: pickVariant(variants.warningLast, turnIndex),
+        cooldown: pickVariant(variants.cooldown, turnIndex),
+        redirect: pickVariant(variants.redirect, turnIndex),
+    };
 }
 
 /** Предупреждение по счётчику подряд: 1 — первое, 2 и больше — последнее перед паузой. */

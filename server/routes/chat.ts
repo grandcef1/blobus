@@ -15,6 +15,7 @@ import {
     ChatCardsSchema,
     ChatRequestSchema,
     QuizAnswerRequestSchema,
+    extractCardsFromText,
     resolveCards,
     stripCardsMarker,
     withoutTaskEcho,
@@ -1663,7 +1664,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 mode: modeOf(sessionRow.data.mode),
                 locale: explanationLocale,
                 plan: lesson.plan,
-                turnsLeft: Math.max(0, reserve.data.messages_remaining - 1),
+                turnsLeft: Math.max(0, reserve.data.messages_remaining),
                 excludeSeeds: seeds,
                 lessonIndex: seeds.length,
             });
@@ -1693,7 +1694,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         // ARCHITECT: ход паузы и ход запретной темы обслуживает сервер: модель не вызывается вовсе, поэтому
         // токенов нет, а квота сообщения расходуется. Модерация урок не закрывает — он продолжается (§ канон).
         if (pauseTurn || redirectTurn) {
-            const texts = moderationTexts(moderationLocale);
+            const texts = moderationTexts(moderationLocale, directives.turnIndex);
             const replyId = randomUUID();
             // ARCHITECT: пауза ставится на 120 секунд и счётчик обнуляется: следующий оскорбительный ход начнёт
             // отсчёт заново. Запретная тема паузы не ставит — урок идёт обычным ходом (§ канон ТЗ-7).
@@ -1733,7 +1734,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                       // ARCHITECT: редирект живёт один ход: следующий промпт вернёт ученика к теме занятия.
                       redirect: true,
                       turnsLeft: turnsLeftFor({
-                          messagesRemaining: Math.max(0, reserve.data.messages_remaining - 1),
+                          messagesRemaining: reserve.data.messages_remaining,
                           tokensMonth,
                           recent: state.recent_contexts,
                           targetTurns: state.target_turns,
@@ -1805,6 +1806,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 wordDue: directives.wordDue,
                 wrap: directives.wrap,
                 offer: nextState.wrap_offer,
+                closeArgument: directives.closeArgument,
                 budgetLeft,
                 turnsLeft: counters.turnsLeft,
             };
@@ -1887,7 +1889,13 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 { systemPrompt, history: promptHistory, message, signal: abort.signal },
                 (text) => writeSse(res, "delta", { text })
             );
-            const outcome = resolveCards(reply.cardsJson, message, directives.quizRequired);
+            // ARCHITECT: маркера нет — ответ всё равно проходит через extractCardsFromText: модель иногда вываливает
+            // JSON карточек обычным текстом, и он не должен попасть ни в ленту, ни в сохранённое сообщение.
+            const extracted =
+                reply.cardsJson === null
+                    ? extractCardsFromText(reply.text)
+                    : { text: reply.text, cardsJson: reply.cardsJson };
+            const outcome = resolveCards(extracted.cardsJson, message, directives.quizRequired);
 
             // ARCHITECT: карточки — best-effort: ни отсутствие маркера, ни битый JSON не делают ответ битым,
             // текст репетитора сохраняется и уходит клиенту. Причина отбрасывания пишется одной строкой лога
@@ -1908,13 +1916,15 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             const verdictAfter = classify(message, moderationLocale, cards?.safety ?? null);
             const streakAfter = nextInsultStreak(moderationRow.insult_streak, verdictAfter);
             const paused = verdictAfter.insult && streakAfter >= INSULT_LIMIT;
+            // ARCHITECT: canned-строка выбирается по номеру хода: два подряд хода модерации не повторяют текст.
+            const texts = moderationTexts(moderationLocale, directives.turnIndex);
             const notice =
                 paused === true
-                    ? moderationTexts(moderationLocale).cooldown
+                    ? texts.cooldown
                     : verdictAfter.insult
-                      ? insultWarning(moderationTexts(moderationLocale), streakAfter)
+                      ? insultWarning(texts, streakAfter)
                       : null;
-            let replyText = notice === null ? reply.text : `${reply.text} ${notice}`;
+            let replyText = notice === null ? extracted.text : `${extracted.text} ${notice}`;
 
             // ARCHITECT: счётчик и пауза пишутся только когда состояние изменилось: лишних записей нет, а пауза
             // ставится и тогда, когда оскорбление увидела модель (сервер уже вызвал её — вернуть ход нельзя).
@@ -2122,7 +2132,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 quizSentence: shownQuiz === null ? null : quizSentenceOf(shownQuiz),
                 tokens,
                 turnsLeft: turnsLeftFor({
-                    messagesRemaining: Math.max(0, reserve.data.messages_remaining - 1),
+                    messagesRemaining: reserve.data.messages_remaining,
                     tokensMonth: tokensMonth + tokens,
                     recent: [...state.recent_contexts, { text: message, tokens }],
                     targetTurns: state.target_turns,
@@ -2271,6 +2281,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 wordDue: directives.wordDue,
                 wrap: directives.wrap,
                 offer: nextState.wrap_offer,
+                closeArgument: directives.closeArgument,
                 budgetLeft,
                 turnsLeft: counters.turnsLeft,
             };

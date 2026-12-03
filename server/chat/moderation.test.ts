@@ -163,6 +163,26 @@ describe("пороги и тексты", () => {
         expect(texts.redirect).not.toBe(texts.cooldown);
     });
 
+    it("первое оскорбление даёт предупреждение, второе — явную строку, третье — паузу", () => {
+        const texts = moderationTexts("ru", 0);
+
+        expect(insultWarning(texts, 1)).toBe(texts.warning);
+        expect(insultWarning(texts, 2)).toBe(texts.warningLast);
+        expect(texts.cooldown).not.toBe(texts.warningLast);
+        // Пауза наступает на пороге третьего подряд оскорбления.
+        expect(INSULT_LIMIT).toBe(3);
+    });
+
+    it("два подряд хода модерации не дают идентичный текст", () => {
+        const first = moderationTexts("ru", 1);
+        const second = moderationTexts("ru", 2);
+
+        expect(first.warning).not.toBe(second.warning);
+        expect(first.warningLast).not.toBe(second.warningLast);
+        expect(first.cooldown).not.toBe(second.cooldown);
+        expect(first.redirect).not.toBe(second.redirect);
+    });
+
     it("тексты локализованы и не пустые", () => {
         for (const locale of ["ru", "en", "es"] as const) {
             const texts = moderationTexts(locale);

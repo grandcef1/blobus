@@ -261,6 +261,110 @@ export function stripCardsMarker(text: string): string {
         .trim();
 }
 
+/**
+ * Ключи карточек: по ним узнаётся JSON, потерявший маркер. Модель может вывалить объект в обычный текст,
+ * поэтому сервер вырезает его до сохранения и до отдачи клиенту (§16.8).
+ */
+const CARD_KEYS = [
+    "corrections",
+    "correctedMessage",
+    "quiz",
+    "vocabWord",
+    "followUp",
+    "safety",
+] as const;
+
+/** Индекс закрывающей скобки сбалансированного объекта: строки и экранирование учитываются, -1 — нет пары. */
+function balancedObjectEnd(text: string, start: number): number {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+
+    for (let index = start; index < text.length; index += 1) {
+        const char = text[index];
+
+        if (inString) {
+            if (escaped) escaped = false;
+            else if (char === "\\") escaped = true;
+            else if (char === '"') inString = false;
+            continue;
+        }
+
+        if (char === '"') inString = true;
+        else if (char === "{") depth += 1;
+        else if (char === "}") {
+            depth -= 1;
+            if (depth === 0) return index;
+        }
+    }
+
+    return -1;
+}
+
+/** Объект с хотя бы одним известным ключом карточек: чужой JSON карточками не считается. */
+function hasCardKey(value: unknown): boolean {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+
+    return CARD_KEYS.some((key) => key in value);
+}
+
+/** Очистка текста после вырезания JSON: лишние пробелы и пустые строки не остаются в ленте. */
+function cleanText(text: string): string {
+    return text
+        .replace(/[ \t]{2,}/g, " ")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+}
+
+/**
+ * Текст ответа и JSON карточек: маркер — штатный путь (splitCards), без маркера — первый сбалансированный
+ * объект с известным ключом карточек. Битый или чужой JSON в тексте вырезается, а карточек не даёт.
+ */
+export function extractCardsFromText(text: string): {
+    readonly text: string;
+    readonly cardsJson: string | null;
+} {
+    if (text.includes(CARDS_MARKER)) return splitCards(text);
+
+    let cursor = text.indexOf("{");
+    let firstBalanced: { readonly start: number; readonly end: number } | null = null;
+
+    while (cursor >= 0) {
+        const end = balancedObjectEnd(text, cursor);
+
+        if (end < 0) {
+            cursor = text.indexOf("{", cursor + 1);
+            continue;
+        }
+
+        if (firstBalanced === null) firstBalanced = { start: cursor, end };
+
+        const raw = text.slice(cursor, end + 1);
+
+        try {
+            const parsed: unknown = JSON.parse(raw);
+
+            if (hasCardKey(parsed))
+                return {
+                    text: cleanText(text.slice(0, cursor) + text.slice(end + 1)),
+                    cardsJson: raw,
+                };
+        } catch {
+            // Битый объект: ищем дальше, но из текста он всё равно не попадёт в ленту.
+        }
+
+        cursor = text.indexOf("{", end + 1);
+    }
+
+    if (firstBalanced !== null)
+        return {
+            text: cleanText(text.slice(0, firstBalanced.start) + text.slice(firstBalanced.end + 1)),
+            cardsJson: null,
+        };
+
+    return { text, cardsJson: null };
+}
+
 /** Разбор карточек: битый JSON или чужая форма — null, то есть карточек нет. */
 export function parseCards(cardsJson: string | null): ChatCards | null {
     if (cardsJson === null) return null;

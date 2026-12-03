@@ -265,6 +265,8 @@ export interface TurnTrace {
     readonly wordDue: boolean;
     readonly wrap: boolean;
     readonly offer: boolean;
+    /** Повторная ошибка: модель признаёт факт одной строкой и идёт дальше без нового разбора. */
+    readonly closeArgument: boolean;
     /** Остаток бюджета плана после хода: 0 — месячный бюджет исчерпан, урок закрыт. */
     readonly budgetLeft: number;
     /** Остаток ходов урока после хода: подпись шапки и диагностика совпадают. */
@@ -549,7 +551,7 @@ export function turnsLeftFor(input: TurnsLeftInput): number {
     if ((input.monthlyBudget ?? MONTHLY_TOKEN_BUDGET) - input.tokensMonth <= 0) return 0;
 
     const byTarget = Math.max(0, input.targetTurns - input.turnIndex);
-    const byMessages = Math.max(0, input.messagesRemaining - 1);
+    const byMessages = Math.max(0, input.messagesRemaining);
 
     return Math.min(byTarget, byMessages);
 }
@@ -567,7 +569,7 @@ export function lessonTurnsLeft(
 
     return Math.min(
         Math.max(0, state.target_turns - state.turn_index),
-        Math.max(0, dailyRemaining - 1)
+        Math.max(0, dailyRemaining)
     );
 }
 
@@ -610,6 +612,8 @@ export interface LessonDirectives {
     readonly redirect: boolean;
     /** Ученик просит другое задание: тип активности уже сменён сервером, модель только подтверждает. */
     readonly changeTask: boolean;
+    /** Та же ошибка повторяется: разбор уже был — признать факт строкой и сразу дать задачу. */
+    readonly closeArgument: boolean;
     /** Закрепление объявляется в этом ходу ровно один раз: цель выполнена, дальше закрепляем. */
     readonly reviewAnnounce: boolean;
     readonly limits: { readonly first: number; readonly follow: number };
@@ -693,6 +697,8 @@ export function turnDirectives(
         (state.rule.open_error !== null || turnIndex % QUIZ_EVERY_TURNS !== 0);
     const scene = sceneById(state.seed);
     const position = seedPosition(state.seed);
+    // ARCHITECT: вторая повторная ошибка закрывает спор: разбор правила уже был, дальше только факт и задача.
+    const closeArgument = state.rule.open_error !== null && state.rule.open_error.count >= 2;
 
     return {
         // ARCHITECT: S0 — служебный старт: первый ход урока всегда крючок S1, дальше этап берётся из состояния.
@@ -719,6 +725,7 @@ export function turnDirectives(
         reviewAnnounce: state.stage === "S5" && !wrap && !state.goal_announced,
         redirect: moderation.redirect,
         changeTask: moderation.changeTask,
+        closeArgument,
         limits: WORD_LIMITS[pacing],
         weakPatterns: state.weak_patterns,
         wordsPerTurn: pacing === "FINAL" ? FINAL_WORDS_PER_TURN : 1,

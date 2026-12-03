@@ -239,9 +239,12 @@ interface DonePayload {
     /** Диагностика хода: офер и остаток бюджета плана. */
     readonly trace: {
         readonly offer: boolean;
+        readonly closeArgument: boolean;
         readonly budgetLeft: number;
         readonly turnsLeft: number;
     };
+    /** Остаток сообщений дня после хода: по нему проверяется подпись ходов. */
+    readonly usage: { readonly messagesRemaining: number };
 }
 
 /** Событие done из текста ответа: тест читает ровно то, что прислал сервер. */
@@ -993,6 +996,55 @@ describe("POST /api/chat", () => {
                 expect(sentBodies.length).toBe(before);
             });
         });
+    });
+
+    describe("POST /api/chat: серверная целостность ответа", () => {
+        it("ответ без маркера: JSON карточек вырезан из текста, карточки работают", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                // ARCHITECT: модель вывалила объект карточек в обычный текст без маркера — именно этот случай.
+                openRouterReply = () =>
+                    sseResponse([`${ANSWER_TEXT}\n${JSON.stringify(VALID_CARDS)}`]);
+
+                const response = await sendMessage(app, me.jar, me.sessionId);
+                const done = doneOf(await response.text());
+
+                expect(response.status).toBe(200);
+                expect(done.reply).toContain(ANSWER_TEXT);
+                expect(done.reply).not.toContain("{");
+                expect(done.reply).not.toContain("}");
+                expect(done.corrections).toHaveLength(1);
+                expect(done.quiz).not.toBeNull();
+
+                // ARCHITECT: сохранённое сообщение тоже очищено: JSON не переживает перезагрузку ленты.
+                const messages = await dbMessages(me.sessionId);
+                const answers = messages.filter((row) => {
+                    if (row.role !== "assistant" || typeof row.payload !== "object") return false;
+
+                    return row.payload !== null && "usage" in row.payload;
+                });
+
+                expect(answers.some((row) => row.content.includes("{"))).toBe(false);
+                expect(answers.some((row) => row.content === ANSWER_TEXT)).toBe(true);
+            });
+        }, 30_000);
+
+        it("подпись ходов lessonTurnsLeft совпадает с фактическим остатком после хода", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                const done = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+                const state = await dbLessonState(me.sessionId);
+                const target = Number(state?.target_turns);
+                const turnIndex = Number(state?.turn_index);
+                const expected = Math.min(
+                    Math.max(0, target - turnIndex),
+                    Math.max(0, done.usage.messagesRemaining)
+                );
+
+                expect(done.turnsLeft).toBe(expected);
+                expect(done.trace.turnsLeft).toBe(done.turnsLeft);
+            });
+        }, 30_000);
     });
 
     describe("POST /api/chat: бюджет плана и честные счётчики", () => {
@@ -2200,10 +2252,31 @@ describe("модерация чата", () => {
                     }),
                 ]);
 
-            await (await sendMessage(app, me.jar, me.sessionId, "ты идиот")).text();
+            const first = parseSse(
+                await (await sendMessage(app, me.jar, me.sessionId, "ты идиот")).text()
+            );
+            const firstReply = (
+                first.find((entry) => entry.event === "done")?.data as {
+                    readonly reply: string;
+                }
+            ).reply;
+
+            // ARCHITECT: первое оскорбление уже даёт мягкое предупреждение — модель молчать не должна.
+            expect(firstReply).toContain("Грубость уроку не нужна");
             expect((await moderationRow(me.id))?.insult_streak).toBe(1);
 
-            await (await sendMessage(app, me.jar, me.sessionId, "опять ты идиот")).text();
+            const second = parseSse(
+                await (await sendMessage(app, me.jar, me.sessionId, "опять ты идиот")).text()
+            );
+            const secondReply = (
+                second.find((entry) => entry.event === "done")?.data as {
+                    readonly reply: string;
+                }
+            ).reply;
+
+            // ARCHITECT: второй ход — явная строка про паузу, и она не повторяет первый текст.
+            expect(secondReply).toContain("Ещё одно грубое сообщение");
+            expect(secondReply).not.toBe(firstReply);
             expect((await moderationRow(me.id))?.insult_streak).toBe(2);
 
             const before = sentBodies.length;

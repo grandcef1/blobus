@@ -663,6 +663,7 @@ export const PATTERN_KEYS = [
     "article",
     "word_order",
     "collocation_have",
+    "spelling",
     "tense",
     "form",
     "order",
@@ -849,6 +850,45 @@ export const ERROR_PATTERN_BANK: Record<PatternKey, readonly Quiz[]> = {
             prompt: "Put the words in the right order.",
             words: ["at", "we", "eight", "dinner", "have"],
             answer: "We have dinner at eight",
+        },
+    ],
+    spelling: [
+        {
+            type: "choice",
+            prompt: "Choose the correct spelling: My best ___ lives nearby.",
+            options: [
+                { id: "a", text: "freind" },
+                { id: "b", text: "friend" },
+            ],
+            answerId: "b",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Write the word correctly: I saw her ___.",
+            answer: "yesterday",
+        },
+        {
+            type: "choice",
+            prompt: "Choose the correct spelling: We left ___ it rained.",
+            options: [
+                { id: "a", text: "becuase" },
+                { id: "b", text: "because" },
+            ],
+            answerId: "b",
+        },
+        {
+            type: "gap-fill",
+            prompt: "Fill in the gap: We chose a ___ route.",
+            answer: "different",
+        },
+        {
+            type: "choice",
+            prompt: "Choose the correct spelling: See you ___ morning.",
+            options: [
+                { id: "a", text: "tomorow" },
+                { id: "b", text: "tomorrow" },
+            ],
+            answerId: "b",
         },
     ],
     tense: [

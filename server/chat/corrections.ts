@@ -102,12 +102,12 @@ function tokenize(text: string): Token[] {
     return tokens;
 }
 
-/** Сравнение токенов без регистра: строчная i -> I значимой правкой не считается. */
+/** Сравнение токенов без регистра и апострофов: строчная i и dont/don't значимой правкой не считаются. */
 function same(left: string, right: string): boolean {
-    return left.toLowerCase() === right.toLowerCase();
+    return left.toLowerCase().replace(/'/g, "") === right.toLowerCase().replace(/'/g, "");
 }
 
-/** Значимость кластера: только регистр при том же составе слов — не значимо и не показывается. */
+/** Значимость кластера: регистр, апострофы и пунктуация при том же составе слов не показываются. */
 function isTrivial(before: readonly string[], after: readonly string[]): boolean {
     if (before.length !== after.length) return false;
 
@@ -243,10 +243,10 @@ export function fragmentCorrections(
         const beforeWords = beforeTokens.map((token) => token.text);
         const afterWords = afterTokens.map((token) => token.text);
 
-        for (const cluster of clustersOf(
+        for (const cluster of mergeReorderClusters(
             beforeWords,
             afterWords,
-            lcsPairs(beforeWords, afterWords)
+            clustersOf(beforeWords, afterWords, lcsPairs(beforeWords, afterWords))
         )) {
             const clusterBefore = beforeWords.slice(cluster.beforeFrom, cluster.beforeTo + 1);
             const clusterAfter = afterWords.slice(cluster.afterFrom, cluster.afterTo + 1);
@@ -318,6 +318,48 @@ function mergeClusters(clusters: readonly Cluster[]): Cluster[] {
                 afterTo: Math.max(previous.afterTo, cluster.afterTo),
             };
             continue;
+        }
+
+        merged.push(cluster);
+    }
+
+    return merged;
+}
+
+/** Сколько неизменённых токенов допускается между кластерами перестановки: дальше это уже разные правки. */
+const REORDER_GAP_TOKENS = 2;
+
+/**
+ * Перестановка слов: соседние кластеры, разделённые не более чем двумя токенами и дающие одинаковый состав
+ * слов, сливаются в один кластер — иначе дифф режет перестановку на странные удаление и вставку.
+ */
+function mergeReorderClusters(
+    before: readonly string[],
+    after: readonly string[],
+    clusters: readonly Cluster[]
+): Cluster[] {
+    const merged: Cluster[] = [];
+
+    for (const cluster of clusters) {
+        const previous = merged[merged.length - 1];
+
+        if (
+            previous !== undefined &&
+            cluster.beforeFrom - previous.beforeTo - 1 <= REORDER_GAP_TOKENS &&
+            cluster.afterFrom - previous.afterTo - 1 <= REORDER_GAP_TOKENS
+        ) {
+            const combinedBefore = before.slice(previous.beforeFrom, cluster.beforeTo + 1);
+            const combinedAfter = after.slice(previous.afterFrom, cluster.afterTo + 1);
+
+            if (multisetEqual(combinedBefore, combinedAfter)) {
+                merged[merged.length - 1] = {
+                    beforeFrom: previous.beforeFrom,
+                    beforeTo: Math.max(previous.beforeTo, cluster.beforeTo),
+                    afterFrom: previous.afterFrom,
+                    afterTo: Math.max(previous.afterTo, cluster.afterTo),
+                };
+                continue;
+            }
         }
 
         merged.push(cluster);
@@ -452,7 +494,11 @@ export function buildCorrections(
     const beforeWords = beforeTokens.map((token) => token.text);
     const afterWords = afterTokens.map((token) => token.text);
     const pairs = lcsPairs(beforeWords, afterWords);
-    const clusters = mergeClusters(clustersOf(beforeWords, afterWords, pairs));
+    const clusters = mergeReorderClusters(
+        beforeWords,
+        afterWords,
+        mergeClusters(clustersOf(beforeWords, afterWords, pairs))
+    );
 
     // ARCHITECT: correctedMessage недоверен, если правка не минимальна: работает путь подсказок, причина — guard.
     if (!isMinimalEdit(beforeWords, afterWords, clusters.length))
@@ -539,6 +585,78 @@ function isReorder(before: readonly string[], after: readonly string[]): boolean
     }
 
     return true;
+}
+
+/** Длина общего начала двух слов: по ней видно, что правка осталась внутри одного корня. */
+function commonPrefixLength(left: string, right: string): number {
+    const limit = Math.min(left.length, right.length);
+    let index = 0;
+
+    while (index < limit && left[index] === right[index]) index += 1;
+
+    return index;
+}
+
+/** Левенштейн для коротких слов: 0-2 замен/вставок внутри корня — это опечатка, а не новая форма. */
+function editDistance(left: string, right: string): number {
+    const rows = left.length + 1;
+    const cols = right.length + 1;
+    const table: number[][] = Array.from({ length: rows }, () => new Array<number>(cols).fill(0));
+
+    for (let i = 0; i < rows; i += 1) {
+        const row = table[i];
+
+        if (row !== undefined) row[0] = i;
+    }
+
+    for (let j = 0; j < cols; j += 1) {
+        const row = table[0];
+
+        if (row !== undefined) row[j] = j;
+    }
+
+    for (let i = 1; i < rows; i += 1)
+        for (let j = 1; j < cols; j += 1) {
+            const row = table[i];
+            const previous = table[i - 1];
+
+            if (row === undefined || previous === undefined) continue;
+
+            row[j] =
+                left[i - 1] === right[j - 1]
+                    ? (previous[j - 1] ?? 0)
+                    : 1 + Math.min(previous[j] ?? 0, row[j - 1] ?? 0, previous[j - 1] ?? 0);
+        }
+
+    return table[rows - 1]?.[cols - 1] ?? 0;
+}
+
+/**
+ * Опечатка: ровно одна пара слов отличается вставкой, удалением или заменой одной-двух букв внутри общего
+ * корня (длина отличается не больше чем на 1), крайние буквы совпадают — иначе это форма или другое слово.
+ */
+function isSpelling(before: readonly string[], after: readonly string[]): boolean {
+    if (before.length === 0 || before.length !== after.length) return false;
+
+    let different = -1;
+
+    for (let index = 0; index < before.length; index += 1) {
+        if (before[index] === after[index]) continue;
+        if (different >= 0) return false;
+        different = index;
+    }
+
+    if (different < 0) return false;
+
+    const left = before[different] ?? "";
+    const right = after[different] ?? "";
+
+    if (left.length === 0 || right.length === 0) return false;
+    if (Math.abs(left.length - right.length) > 1) return false;
+    if (left[0] !== right[0] || left[left.length - 1] !== right[right.length - 1]) return false;
+    if (commonPrefixLength(left, right) < 2) return false;
+
+    return editDistance(left, right) <= 2;
 }
 
 /** Карта неправильных форм: база — то, что модель могла поправить по времени. */
@@ -648,6 +766,8 @@ export function patternOf(fragment: PatternInput, corrected: string | null): str
     if (addsArticle(before, after)) return "article";
     if (isReorder(before, after)) return "word_order";
     if (isCollocationHave(before, after)) return "collocation_have";
+    // ARCHITECT: опечатка — отдельный паттерн: сервер тренирует слово, а не правило, которое тут ни при чём.
+    if (isSpelling(before, after)) return "spelling";
 
     return fragment.errorType;
 }

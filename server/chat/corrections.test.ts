@@ -231,6 +231,26 @@ describe("buildCorrections", () => {
         );
     });
 
+    it("апостроф не делает кластер значимым: dont и don't — одна тривиальная правка", () => {
+        expect(
+            buildCorrections("I dont like tea.", "I don't like tea.", [], "en").fragments
+        ).toEqual([]);
+        expect(
+            fragmentCorrections(
+                [{ fragment: "dont", rule: "don't", examples: ["don't"], errorType: "form" }],
+                "I dont like tea"
+            )
+        ).toEqual([]);
+    });
+
+    it("перестановка склеивается в один кластер порядка", () => {
+        const reordered = buildCorrections("I like green tea", "I green tea like", [], "en");
+
+        expect(reordered.reason).toBe("diff");
+        expect(reordered.fragments).toHaveLength(1);
+        expect(reordered.fragments[0]?.errorType).toBe("order");
+    });
+
     it("без correctedMessage работает прежний алгоритм по подсказкам", () => {
         const result = buildCorrections(
             SOURCE,
@@ -309,6 +329,25 @@ describe("patternOf", () => {
         );
         expect(patternOf({ before: "I am", after: "I is", errorType: "tense" }, "I is")).toBe(
             "tense"
+        );
+    });
+
+    it("опечатка внутри корня даёт паттерн spelling, а форма слова — нет", () => {
+        expect(
+            patternOf({ before: "yesterday", after: "yestarday", errorType: "form" }, "yestarday")
+        ).toBe("spelling");
+        expect(patternOf({ before: "friend", after: "frend", errorType: "form" }, "frend")).toBe(
+            "spelling"
+        );
+        expect(
+            patternOf({ before: "because", after: "becuase", errorType: "form" }, "becuase")
+        ).toBe("spelling");
+        // Множественное число и третье лицо — форма, а не опечатка.
+        expect(
+            patternOf({ before: "friend", after: "friends", errorType: "form" }, "friends")
+        ).toBe("third_person_s");
+        expect(patternOf({ before: "drink", after: "drinks", errorType: "form" }, "drinks")).toBe(
+            "third_person_s"
         );
     });
 

@@ -98,7 +98,7 @@ describe("pacing", () => {
                 targetTurns: 14,
                 turnIndex: 0,
             })
-        ).toBe(4);
+        ).toBe(5);
         // Оценка расхода на ход сохраняется для отчёта, но урок больше не обрезается остатком бюджета.
         expect(tokensPerTurn([{ text: "a", tokens: 2000 }])).toBe(2400);
         expect(
@@ -137,7 +137,7 @@ describe("pacing", () => {
         const state = stateAt(20);
 
         expect(lessonTurnsLeft(state, 20, 1_000)).toBe(14);
-        expect(lessonTurnsLeft(state, 5, 1_000)).toBe(4);
+        expect(lessonTurnsLeft(state, 5, 1_000)).toBe(5);
         expect(lessonTurnsLeft({ ...state, turn_index: 12 }, 20, 1_000)).toBe(2);
         expect(lessonTurnsLeft(state, 20, 0)).toBe(0);
     });
@@ -679,6 +679,32 @@ describe("консолидация и терминальное состояни�
         expect(after.goal_announced).toBe(true);
     });
 
+    it("вторая повторная ошибка закрывает спор директивой closeArgument", () => {
+        const base = stateAt(10, {
+            stage: "S3",
+            turn_index: 3,
+            rule: { correct_total: 1, correct_streak: 0, mastered: false, open_error: null },
+        });
+        const once = {
+            ...base,
+            rule: {
+                ...base.rule,
+                open_error: { type: "form" as const, count: 1 },
+            },
+        };
+        const twice = {
+            ...base,
+            rule: {
+                ...base.rule,
+                open_error: { type: "form" as const, count: 2 },
+            },
+        };
+
+        expect(turnDirectives(once, 10).closeArgument).toBe(false);
+        expect(turnDirectives(twice, 10).closeArgument).toBe(true);
+        expect(turnDirectives(base, 10).closeArgument).toBe(false);
+    });
+
     it("итоговый ход отдаёт слова один раз и закрывает урок навсегда", () => {
         const wrap = applyTurn(stateAt(1), turn({ turnsLeft: 0 }));
 
@@ -768,12 +794,14 @@ describe("промпт", () => {
         expect(prompt).toContain(`до ${WORD_LIMITS.FINAL.first} слов`);
         expect(prompt).toContain("2-6 слов");
         expect(prompt).toContain("эмодзи запрещены");
+        expect(prompt).toContain("Маркер обязателен всегда");
+        expect(prompt).toContain("Хвали только целевое правило");
         // Раскрытия слова урока на первом ходу нет: оно живёт только в описании фишки последнего хода.
         expect(prompt).not.toContain("назови слово урока");
         expect(EMOJI.test(prompt)).toBe(false);
     });
 
-    it("на обязательной проверке называет тип викторины, а на итоговом ходу просит подводку", () => {
+    it("на итоговом ходу просит подводку, а при closeArgument — без повторного разбора", () => {
         const practiceState = stateAt(20, { stage: "S3", turn_index: 1 });
         const practice = promptFor(
             turnDirectives(
@@ -793,6 +821,20 @@ describe("промпт", () => {
 
         expect(wrap).toContain("последний ход урока");
         expect(wrap).toContain("вопросов не задавай");
+
+        const repeated = stateAt(10, {
+            stage: "S3",
+            rule: {
+                correct_total: 1,
+                correct_streak: 0,
+                mastered: false,
+                open_error: { type: "form", count: 2 },
+            },
+        });
+        const closing = promptFor(turnDirectives(repeated, 10));
+
+        expect(closing).toContain("одной строкой признай факт");
+        expect(closing).toContain("без повторного разбора правила");
     });
     describe("викторина по паттерну ошибки", () => {
         const state = stateAt(20, { turn_index: 1 });

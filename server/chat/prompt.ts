@@ -158,7 +158,7 @@ function lessonStateBlock(lesson: LessonDirectives): string[] {
     if (lesson.twist !== null) lines.push(`Твист урока: ${lesson.twist}.`);
     if (lesson.wordDue && lesson.nextWord !== null)
         lines.push(
-            `В этом ходу вводится слово урока ${lesson.nextWord.word} — ${lesson.nextWord.meaning}: отдай его карточкой vocabWord с примером, одним словом за ход.`
+            `В этом ходу вводится слово урока ${lesson.nextWord.word} — ${lesson.nextWord.meaning}: обязательно употреби его естественно в своей реплике этого хода, а карточку vocabWord с примером отдай после употребления — одним словом за ход.`
         );
     if (lesson.wordsPerTurn > 1)
         lines.push("В этом ходу можно ввести до двух слов урока в одном предложении викторины.");
@@ -193,6 +193,11 @@ function lessonStateBlock(lesson: LessonDirectives): string[] {
     if (lesson.wrap)
         lines.push(
             "Это последний ход урока: одна строка-подводка и одна строка о следующем шаге, вопросов не задавай и урок дальше не веди — он завершён."
+        );
+    if (!lesson.wrap) lines.push(`Пример ответа для задания: ${lesson.example}.`);
+    if (lesson.metaAnswer)
+        lines.push(
+            "Ученик задал служебный вопрос о ходе занятия: сначала одной строкой прямо ответь на него на языке объяснений, затем дай задание с примером. Отвечать на служебный вопрос репликой урока вместо ответа запрещено."
         );
     // ARCHITECT: редирект запретной темы и смена задания — директивы сервера, а не пожелание: модель только
     // формулирует их словами, спокойно и без морали (§ канон ТЗ-7).
@@ -252,6 +257,11 @@ export function buildSystemPrompt(input: PromptInput): string {
         `Целевые слова урока (ученик их не видит: не перечисляй списком, не переводи и не подсказывай; спрашивай «добавить в словарь?» нельзя): ${input.plan.targetWords.join(", ")}.`,
         ...lessonStateBlock(input.lesson),
         ...turnLines(input.turn),
+        ...(input.level === "A1" || input.level === "A2"
+            ? [
+                  `Для A1-A2 добавь одну короткую строку перевода задания на язык объяснений (${LOCALE_LINES[input.explanationLocale]}).`,
+              ]
+            : []),
         ...(input.perk === null ? [] : [perkLine(input.perk, input.plan)]),
         `Объяснения и правила давай на языке: ${LOCALE_LINES[input.explanationLocale]}, но не длиннее одного-двух предложений и только когда без них не понять. Сама речь — на английском, многословные разборы запрещены.`,
         input.autoCorrection

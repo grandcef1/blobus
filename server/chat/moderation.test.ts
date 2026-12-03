@@ -75,6 +75,7 @@ describe("classify с модельным сигналом", () => {
             insult: false,
             forbidden: false,
             changeTask: false,
+            meta: false,
         });
         expect(classify("ok", "en", INSULT_MODEL).insult).toBe(false);
     });
@@ -144,8 +145,8 @@ describe("точные словоформы: короткие стемы лож�
 
 describe("пороги и тексты", () => {
     it("счётчик растёт на оскорблении и обнуляется на чистом сообщении", () => {
-        const insult = { insult: true, forbidden: false, changeTask: false };
-        const clean = { insult: false, forbidden: false, changeTask: false };
+        const insult = { insult: true, forbidden: false, changeTask: false, meta: false };
+        const clean = { insult: false, forbidden: false, changeTask: false, meta: false };
 
         expect(nextInsultStreak(0, insult)).toBe(1);
         expect(nextInsultStreak(1, insult)).toBe(2);
@@ -171,6 +172,23 @@ describe("пороги и тексты", () => {
         expect(texts.cooldown).not.toBe(texts.warningLast);
         // Пауза наступает на пороге третьего подряд оскорбления.
         expect(INSULT_LIMIT).toBe(3);
+    });
+
+    it("служебный вопрос детектится на трёх языках и не двигает счётчик подряд", () => {
+        for (const [text, locale] of [
+            ["что дальше?", "ru"],
+            ["what should I do now?", "en"],
+            ["no entiendo, que sigue", "es"],
+        ] as const) {
+            const verdict = classifyText(text, locale);
+
+            expect(verdict.meta).toBe(true);
+            expect(nextInsultStreak(0, verdict)).toBe(0);
+        }
+
+        // Нейтральная реплика служебным вопросом не становится.
+        expect(classifyText("I walked home after work", "en").meta).toBe(false);
+        expect(classifyText("я купил продукты", "ru").meta).toBe(false);
     });
 
     it("два подряд хода модерации не дают идентичный текст", () => {

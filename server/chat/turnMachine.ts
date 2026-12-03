@@ -92,6 +92,23 @@ export function proseGap(text: string): {
     return { sentence: line.trim(), cleaned };
 }
 
+/** Строка-инструкция задания без самой фразы: пропуск живёт только в карточке. */
+const TASK_INSTRUCTION = /\b(?:fill\s+in|missing\s+word)\b|вставь|пропуск/iu;
+
+/**
+ * Убирает строку-инструкцию задания, оставшуюся без фразы (fill in / missing word / вставь / пропуск).
+ * Остальной текст сохраняется; пустой результат не допускается — возвращается исходный текст.
+ */
+export function stripTaskInstruction(text: string): string {
+    const kept = text
+        .split("\n")
+        .filter((line) => !TASK_INSTRUCTION.test(line))
+        .join("\n")
+        .trim();
+
+    return kept === "" ? text : kept;
+}
+
 /** Предложение без пропуска: по нему узнаётся, чей это пример. */
 function withoutGap(value: string): string {
     return normalizeSentence(value.replace(new RegExp(GAP.source, "g"), " "));

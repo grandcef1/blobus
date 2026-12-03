@@ -364,6 +364,24 @@ export function frameFor(index: number, turnIndex: number): string {
     return SENTENCE_FRAMES[at] ?? (SENTENCE_FRAMES[0] as string);
 }
 
+// ARCHITECT: пример ответа идёт парой к рамке и крутится тем же индексом: задание хода всегда несёт образец
+// естественной фразы, а не голую инструкцию (§3).
+const FRAME_EXAMPLES: readonly string[] = [
+    "I usually walk to work.",
+    "Yesterday I visited my friend.",
+    "If I had time, I would read.",
+    "There is a park near my home.",
+    "Before I left, I called my sister.",
+    "The last time I swam was on Friday.",
+];
+
+/** Короткий пример ответа под рамку хода: 3-8 слов, без кривых коллокаций. */
+export function frameExample(index: number, turnIndex: number): string {
+    const at = Math.abs(Math.trunc(index) + turnIndex) % FRAME_EXAMPLES.length;
+
+    return FRAME_EXAMPLES[at] ?? (FRAME_EXAMPLES[0] as string);
+}
+
 /** Значение целевого слова на языке объяснений: незнакомое слово остаётся собой, а не пустой строкой. */
 export function wordMeaning(term: string, locale: PlanLocale): string {
     const entry = WORD_BANK[term];

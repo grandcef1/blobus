@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { Quiz, VocabWord } from "./contract.ts";
 import {
     ACTIVITY_TYPES,
+    frameExample,
     frameFor,
     patternBank,
     pickSeed,
@@ -66,14 +67,16 @@ export type ModelSafety = z.infer<typeof ModelSafetySchema>;
 
 // ARCHITECT: тип-алиас, а не интерфейс: неявную индексную подпись получают только объектные типы, поэтому
 // флаги модерации кладутся в jsonb без приведения типов (§5.3, §16.13).
-/** Модерация хода: редирект запретной темы и просьба сменить задание — считает сервер, а не модель. */
+/** Модерация хода: редирект запретной темы, просьба сменить задание и служебный вопрос ученика. */
 export type LessonModeration = {
     readonly redirect: boolean;
     readonly changeTask: boolean;
+    /** Служебный вопрос («что дальше», «не понял»): ход начинается с прямого ответа. */
+    readonly meta?: boolean;
 };
 
 /** Ход без модерации: обычный урок. */
-const NO_MODERATION: LessonModeration = { redirect: false, changeTask: false };
+const NO_MODERATION: LessonModeration = { redirect: false, changeTask: false, meta: false };
 
 /** Активная задача хода: одна за раз, её id — сообщение с карточкой викторины или с вопросом. */
 export type PendingTask = {
@@ -599,6 +602,10 @@ export interface LessonDirectives {
     /** Тип викторины для обязательной проверки: «своё предложение» проверкой не является. */
     readonly quizType: ActivityType;
     readonly frame: string;
+    /** Короткий пример ответа под рамку хода: каждое задание сопровождается образцом. */
+    readonly example: string;
+    /** Ученик задал служебный вопрос: ход начинается с прямого ответа на него. */
+    readonly metaAnswer: boolean;
     readonly seedSetting: string;
     readonly seedAllows: readonly ContextTag[];
     readonly twist: string | null;
@@ -684,15 +691,30 @@ export function turnDirectives(
     // расписание слов жёсткое (2k), поэтому дедлайн сильнее мягкого гейта.
     const deadline = nextWord === null ? 0 : wordDeadline(state.words.indexOf(nextWord) + 1);
     const errorGate = state.rule.open_error !== null && pacing !== "FINAL" && turnIndex < deadline;
-    const wordDue = !wrap && nextWord !== null && state.next_word_due <= turnIndex && !errorGate;
-    const inPractice = state.stage === "S3" || state.stage === "S4";
+    // ARCHITECT: слово вводится только после освоения предыдущего: карточка без употребления не закрепляет
+    // лексику. В FINAL переносить уже некуда, поэтому гейт снимается (§ канон ТЗ-3).
+    const nextIndex = nextWord === null ? -1 : state.words.indexOf(nextWord);
+    const previousWord = nextIndex > 0 ? state.words[nextIndex - 1] : undefined;
+    const previousReady =
+        previousWord === undefined ||
+        previousWord.status === "recognized" ||
+        previousWord.status === "produced";
+    const progressionGate = pacing === "FINAL" || previousReady;
+    const wordDue =
+        !wrap &&
+        nextWord !== null &&
+        state.next_word_due <= turnIndex &&
+        !errorGate &&
+        progressionGate;
+    // ARCHITECT: викторина обязательна с S2, а не только с практики: разминка уже несёт показанное слово.
+    const quizStage = state.stage === "S2" || state.stage === "S3" || state.stage === "S4";
     // ARCHITECT: викторина обязательна только когда есть материал: показанное слово (карточкой) или открытая
     // ошибка. Иначе ход несёт открытое задание, а скрытое слово ради квиза не вводится (§спец. 5, 6).
     const quizMaterial =
         state.rule.open_error !== null || state.words.some((word) => word.status !== "hidden");
     const quizRequired =
         !wrap &&
-        inPractice &&
+        quizStage &&
         quizMaterial &&
         (state.rule.open_error !== null || turnIndex % QUIZ_EVERY_TURNS !== 0);
     const scene = sceneById(state.seed);
@@ -715,6 +737,8 @@ export function turnDirectives(
         // выбор возвращается не реже каждого третьего задания (§спец. 8).
         quizType: nextQuizType(state, state.rule.open_error?.type ?? null),
         frame: frameFor(position, turnIndex),
+        example: frameExample(position, turnIndex),
+        metaAnswer: moderation.meta === true,
         seedSetting: scene.setting,
         seedAllows: scene.allows,
         twist: state.twist ?? twistFor(position, turnIndex),
@@ -1253,6 +1277,11 @@ function mentionsWord(word: string, text: string): boolean {
 /** Слово урока, употреблённое учеником в реплике: по нему ставится статус produced. */
 export function producedWordIn(words: readonly LessonWord[], message: string): string | null {
     return words.find((word) => mentionsWord(word.word, message))?.word ?? null;
+}
+
+/** Слово встречается в тексте как отдельное слово: подстрока внутри другого слова не считается. */
+export function wordInText(word: string, text: string): boolean {
+    return mentionsWord(word, text);
 }
 
 /** Слово урока, о котором спрашивает викторина: по верному ответу оно становится узнанным. */

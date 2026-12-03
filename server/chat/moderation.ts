@@ -15,6 +15,8 @@ export interface ModerationVerdict {
     readonly insult: boolean;
     readonly forbidden: boolean;
     readonly changeTask: boolean;
+    /** Служебный вопрос ученика: что дальше, что требуется, как делать — ответ идёт прямой строкой. */
+    readonly meta: boolean;
 }
 
 /**
@@ -324,6 +326,14 @@ const CHANGE_TASK_PHRASES: Record<ModerationLocale, readonly string[]> = {
     es: ["otra tarea", "otro ejercicio", "cambia la tarea", "cambiar la tarea", "otra actividad"],
 };
 
+// ARCHITECT: служебный вопрос — это вопрос о ходе занятия, а не ответ по-английски: на него отвечает сервер
+// прямой строкой, иначе репетитор уходит в реплику урока вместо ответа (§ канон ТЗ-3).
+const META_PHRASES: Record<ModerationLocale, readonly string[]> = {
+    ru: ["что дальше", "что требуется", "что делать", "не понял", "как делать"],
+    en: ["what next", "what should i do", "what is required", "i don't understand", "how do i do"],
+    es: ["no entiendo", "que sigue", "que hago", "que se requiere", "como hacerlo"],
+};
+
 /**
  * Слово лексикона: основа со звёздочкой ловит словоформы, слово без неё совпадает целиком. Термин берётся в
  * нормализованном виде, поэтому основа со «й» («нахуй», «хуй») совпадает с нормализованной репликой.
@@ -360,6 +370,7 @@ function classifyNormalized(normalized: string, locale: ModerationLocale): Moder
             words.some((word) => matchesWord(word, FORBIDDEN_WORDS[locale])) ||
             matchesWord(squashed, FORBIDDEN_WORDS[locale]),
         changeTask: matchesPhrase(normalized, CHANGE_TASK_PHRASES[locale]),
+        meta: matchesPhrase(normalized, META_PHRASES[locale]),
     };
 }
 
@@ -374,6 +385,7 @@ export function classifyText(text: string, locale: ModerationLocale): Moderation
         insult: own.insult || layout.insult,
         forbidden: own.forbidden || layout.forbidden,
         changeTask: own.changeTask || layout.changeTask,
+        meta: own.meta || layout.meta,
     };
 }
 

@@ -48,6 +48,7 @@ import {
     closeTask,
     correctionTrace,
     extendLesson,
+    fallbackQuiz,
     fallbackWordCard,
     lessonTurnsLeft,
     nextQuizType,
@@ -64,6 +65,7 @@ import {
     turnsLeftFor,
     verifyQuizAnswer,
     withPendingTask,
+    wordInText,
 } from "../chat/lessonState.ts";
 import type { LessonState, LessonWordView, PendingTask, TurnTrace } from "../chat/lessonState.ts";
 import {
@@ -88,6 +90,7 @@ import {
     proseGap,
     quizTask,
     readQuizState,
+    stripTaskInstruction,
     withAttempt,
 } from "../chat/turnMachine.ts";
 import type { QuizState } from "../chat/turnMachine.ts";
@@ -1691,6 +1694,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         const directives = turnDirectives(state, turnsLeft, {
             redirect: false,
             changeTask: verdict.changeTask,
+            meta: verdict.meta,
         });
         // ARCHITECT: ход паузы и ход запретной темы обслуживает сервер: модель не вызывается вовсе, поэтому
         // токенов нет, а квота сообщения расходуется. Модерация урок не закрывает — он продолжается (§ канон).
@@ -2012,6 +2016,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             const modelQuiz = cards === null ? null : cards.quiz;
             const requiredQuizType = nextQuizType(state, errorType);
             const quizWanted = !cyrillic && (directives.quizRequired || hasError);
+            const offTopic = isOffTopic(message);
             // ARCHITECT: карточку после ошибки строит сервер по банку паттернов (patternOf → patternQuiz), а не по
             // предложению модели: так тренируется именно ошибка ученика, а не переписанное предложение (§ ТЗ-10).
             const pattern =
@@ -2027,10 +2032,16 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                     ? resolveLessonQuiz(state, modelQuiz, requiredQuizType, null)
                     : null;
             const quizWord = lessonWord;
-            // ARCHITECT: карточку слова модель может не отдать — тогда её собирает сервер из своих данных, и ход
-            // не теряет слово урока (§спец. 7). Карточка модели на нерасписанном ходу отбрасывается: расписание
-            // слов ведёт сервер, иначе словарь наполнялся бы каждый ход.
-            const wordAllowed = wordGate && quizWord !== null;
+            // ARCHITECT: карточка слова — только на содержательном ходу: не по-русски, не мимо темы, не грубость,
+            // не запретная тема и не финал. Иначе слово переносится на следующий ход (§ канон ТЗ-3).
+            const wordAllowed =
+                !cyrillic &&
+                !offTopic &&
+                !verdictAfter.insult &&
+                !verdictAfter.forbidden &&
+                !directives.wrap &&
+                wordGate &&
+                quizWord !== null;
             // ARCHITECT: карточку модели принимаем только на то слово урока, которое вводится этим ходом:
             // чужое слово заменяет серверная карточка, поэтому статус introduced ставится ровно за показанную
             // карточку, а не за упоминание слова в тексте (§5).
@@ -2039,8 +2050,11 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 modelWord !== null &&
                 quizWord !== null &&
                 normalizeSentence(modelWord.term) === normalizeSentence(quizWord.word);
+            // ARCHITECT: карточка идёт после употребления: репетитор обязан сам употребить слово в очищенной
+            // реплике, иначе карточка была бы карточкой слова, которого ученик не слышал.
+            const wordOnReply = quizWord !== null && wordInText(quizWord.word, replyText);
             const shownWord: VocabWord | null =
-                !wordAllowed || quizWord === null
+                !wordAllowed || quizWord === null || !wordOnReply
                     ? null
                     : onTargetWord && modelWord !== null
                       ? modelWord
@@ -2048,13 +2062,23 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             // ARCHITECT: викторину сервер строит по показанному слову, поэтому спойлера нет; скрытое слово сюда не
             // попадает — ради квиза оно не вводится.
             const quizFallbackWord = wordAllowed ? quizWord : null;
-            const requiredCard: Quiz | null = cyrillic
+            const freshFollowUp = cards === null ? null : cards.followUp;
+            const gap = !cyrillic && freshFollowUp !== null ? proseGap(freshFollowUp) : null;
+            // ARCHITECT: пропуск в прозе обязан стать карточкой: сначала прежняя цепочка, затем gap-fill из
+            // самого предложения, затем серверная карточка по введённому слову (§спец. 6, ТЗ-3).
+            const proseQuiz = gap === null ? null : gapFillFromProse(gap.sentence, state.words);
+            const fallbackGap =
+                gap !== null && proseQuiz === null && quizFallbackWord !== null
+                    ? fallbackQuiz(state, quizFallbackWord, "gap-fill")
+                    : null;
+            const baseCard: Quiz | null = cyrillic
                 ? null
                 : (patternCard ??
                   (modelQuiz !== null || quizWanted
                       ? (safeWithoutWord ??
                         resolveLessonQuiz(state, modelQuiz, requiredQuizType, quizFallbackWord))
                       : null));
+            const requiredCard: Quiz | null = baseCard ?? proseQuiz ?? fallbackGap;
             // ARCHITECT: слово попадает в словарь в тот же момент, что и карточка: иначе карточка обещала бы
             // сохранение, которого не было. Частота карточек — расписание движка, а не шаг плана.
             const addedVocabWord =
@@ -2076,7 +2100,6 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                       )
                     : null;
             const quizClosed = attempt !== null && attempt.done;
-            const offTopic = isOffTopic(message);
             // ARCHITECT: открытая задача закрывается сама, если ученик три сообщения подряд отвечает не по сути
             // (§спец. 4), и закрывается ответом по сути.
             const openGaveUp =
@@ -2094,22 +2117,14 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                     ? null
                     : await readTaskMessage(service, taskBefore.messageId);
             const released = closed ? (taskPayload?.held ?? null) : null;
-            const freshFollowUp = cards === null ? null : cards.followUp;
             // ARCHITECT: prose-задание не уходит клиенту никогда — ни сейчас, ни отложенным: пропуск живёт только
             // в карточке gap-fill, поэтому предложение с ним убирается из текста один раз (§спец. 6).
-            const gap = !cyrillic && freshFollowUp !== null ? proseGap(freshFollowUp) : null;
             const cleanedFollowUp =
                 gap === null ? freshFollowUp : gap.cleaned === "" ? null : gap.cleaned;
-            const proseQuiz: Quiz | null =
-                requiredCard === null && gap !== null
-                    ? gapFillFromProse(gap.sentence, state.words)
-                    : null;
             // ARCHITECT: упрощённый повтор — это та же задача: карточка проще, а задача остаётся открытой.
             // Отпущенная вторая часть уже сама по себе новое задание, поэтому карточку в этом ходу не выдаём.
             const shownQuiz: Quiz | null =
-                released !== null
-                    ? null
-                    : (attempt?.simplified ?? (blocked ? null : (requiredCard ?? proseQuiz)));
+                released !== null ? null : (attempt?.simplified ?? (blocked ? null : requiredCard));
             // ARCHITECT: эхо задания, ушедшего карточкой, вырезается из прозы до сохранения и до отдачи: текст
             // задания живёт только в карточке (§спец. 6, §16.8).
             replyText = withoutTaskEcho(replyText, shownQuiz);
@@ -2122,6 +2137,15 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 blocked || shownQuiz !== null ? (cleanFollowUp ?? taskPayload?.held ?? null) : null;
 
             if (held !== null) followUpText = null;
+
+            // ARCHITECT: инструкция задания без фразы не остаётся в тексте: если карточку собрать не удалось,
+            // строки fill in / missing word / вставь / пропуск вырезаются из реплики и второй части.
+            if (shownQuiz === null) {
+                replyText = stripTaskInstruction(replyText);
+
+                if (followUpText !== null) followUpText = stripTaskInstruction(followUpText);
+            }
+
             const replyId = randomUUID();
             const followUpId = followUpText === null ? null : randomUUID();
 
@@ -2134,7 +2158,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 hasError,
                 errorType,
                 quizCorrect,
-                introducedWord: wordAllowed ? (quizWord?.word ?? null) : null,
+                introducedWord: shownWord === null ? null : (quizWord?.word ?? null),
                 recognizedWord:
                     quizCorrect === true ? quizWordIn(state.words, history.lastQuiz) : null,
                 producedWord: producedWordIn(state.words, message),

@@ -83,6 +83,8 @@ const VALID_CARDS = {
 } as const;
 
 const ANSWER_TEXT = "Nice work! Your story sounds natural, keep going.";
+/** Ответ, в котором репетитор употребил первое слово урока: карточка показывается только после этого. */
+const WORD_ANSWER_TEXT = "Nice work! The deadline is clear, keep going.";
 
 // ARCHITECT: ответ модели без значимой ошибки: движок вводит слово урока только на таком ходу, поэтому
 // проверки расписания слов идут на нём (спец. 5).
@@ -417,6 +419,30 @@ async function setLessonState(
     if (updated.error !== null) throw updated.error;
 }
 
+/** Первое скрытое слово урока: именно его сервер вводит на расписанном ходу. */
+async function firstHiddenWord(sessionId: string): Promise<string> {
+    const state = await dbLessonState(sessionId);
+    const words = Array.isArray(state?.words) ? (state.words as Record<string, unknown>[]) : [];
+    const word = words.find((item) => item.status === "hidden") ?? words[0];
+    const term = word?.word;
+
+    return typeof term === "string" ? term : "";
+}
+
+/** Показанное слово считается освоенным: следующий ход расписания не блокируется гейтом предыдущего. */
+async function recognizeIntroduced(sessionId: string): Promise<void> {
+    await setLessonState(sessionId, (state) => {
+        const words = Array.isArray(state.words) ? (state.words as Record<string, unknown>[]) : [];
+
+        return {
+            ...state,
+            words: words.map((word) =>
+                word.status === "introduced" ? { ...word, status: "recognized" } : word
+            ),
+        };
+    });
+}
+
 /** Дневной лимит сообщений: 0 — исчерпанная квота, для проверки отказа. */
 async function setMessageLimit(userId: string, limit: number): Promise<void> {
     const admin = createAdminClient();
@@ -690,7 +716,7 @@ describe("POST /api/chat", () => {
 
             openRouterReply = () =>
                 sseResponse([
-                    rawReply(ANSWER_TEXT, {
+                    rawReply(WORD_ANSWER_TEXT, {
                         ...CLEAN_CARDS,
                         vocabWord: {
                             term: "deadline",
@@ -717,7 +743,8 @@ describe("POST /api/chat", () => {
     it("9: битый JSON карточек — ответ сохраняется без карточек", async () => {
         await withApp(async (app) => {
             const me = await userWithSession(app.baseUrl);
-            openRouterReply = () => sseResponse([rawReply(ANSWER_TEXT, { corrections: "oops" })]);
+            openRouterReply = () =>
+                sseResponse([rawReply(WORD_ANSWER_TEXT, { corrections: "oops" })]);
             const events = parseSse(await (await sendMessage(app, me.jar, me.sessionId)).text());
             const payload = events.find((entry) => entry.event === "done")?.data as {
                 readonly reply: string;
@@ -730,7 +757,7 @@ describe("POST /api/chat", () => {
             // клиенту и сохраняется, квота не возвращается — модель уже отработала. Разбор теряется, но слово
             // урока ход не теряет: его собирает сервер (первое слово плана B1) и сразу кладёт в словарь.
             expect(events.find((entry) => entry.event === "error")).toBeUndefined();
-            expect(payload.reply).toBe(ANSWER_TEXT);
+            expect(payload.reply).toBe(WORD_ANSWER_TEXT);
             expect(payload.corrections).toEqual([]);
             expect(payload.quiz).toBeNull();
             expect(payload.vocabWord).toMatchObject({ term: "deadline" });
@@ -777,7 +804,10 @@ describe("POST /api/chat", () => {
             // Слово урока вводится на чистом ходу: модельный ответ без значимой ошибки.
             openRouterReply = () =>
                 sseResponse([
-                    rawReply(ANSWER_TEXT, { ...CLEAN_CARDS, vocabWord: VALID_CARDS.vocabWord }),
+                    rawReply(WORD_ANSWER_TEXT, {
+                        ...CLEAN_CARDS,
+                        vocabWord: VALID_CARDS.vocabWord,
+                    }),
                 ]);
 
             await (await sendMessage(app, me.jar, me.sessionId)).text();
@@ -1181,6 +1211,149 @@ describe("POST /api/chat", () => {
         }, 30_000);
     });
 
+    describe("POST /api/chat: слова и задания", () => {
+        it("русская мета-реплика не вводит слово, а промпт просит прямой ответ", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                const target = await firstHiddenWord(me.sessionId);
+
+                openRouterReply = () =>
+                    sseResponse([
+                        rawReply(WORD_ANSWER_TEXT, {
+                            ...CLEAN_CARDS,
+                            vocabWord: {
+                                term: target,
+                                translation: "перевод",
+                                context: "In context.",
+                            },
+                        }),
+                    ]);
+
+                const response = await sendMessage(app, me.jar, me.sessionId, "что дальше?");
+                const done = doneOf(await response.text());
+                const state = await dbLessonState(me.sessionId);
+                const words = Array.isArray(state?.words)
+                    ? (state.words as Record<string, unknown>[])
+                    : [];
+                const system = (
+                    sentBodies[0]?.messages as readonly {
+                        readonly role: string;
+                        readonly content: string;
+                    }[]
+                ).find((row) => row.role === "system");
+
+                expect(response.status).toBe(200);
+                expect(done.vocabWord).toBeNull();
+                // Слово остаётся скрытым: мета-реплика не содержит содержательного ответа.
+                expect(words.every((word) => word.status === "hidden")).toBe(true);
+                // ARCHITECT: metaAnswer — директива сервера: промпт требует прямой ответ строкой.
+                expect(system?.content).toContain("прямо ответь");
+            });
+        }, 30_000);
+
+        it("карточка слова только когда репетитор употребил слово в реплике", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                const target = await firstHiddenWord(me.sessionId);
+                let replyText = "Good.";
+
+                openRouterReply = () =>
+                    sseResponse([
+                        rawReply(replyText, {
+                            ...CLEAN_CARDS,
+                            vocabWord: {
+                                term: target,
+                                translation: "перевод",
+                                context: "In context.",
+                            },
+                        }),
+                    ]);
+
+                const withoutWord = doneOf(
+                    await (await sendMessage(app, me.jar, me.sessionId)).text()
+                );
+
+                expect(withoutWord.vocabWord).toBeNull();
+
+                replyText = `Good. ${target} is useful here.`;
+
+                const withWord = doneOf(
+                    await (await sendMessage(app, me.jar, me.sessionId)).text()
+                );
+                const state = await dbLessonState(me.sessionId);
+                const words = Array.isArray(state?.words)
+                    ? (state.words as Record<string, unknown>[])
+                    : [];
+
+                expect(withWord.vocabWord).toMatchObject({ term: target });
+                expect(words[0]?.status).not.toBe("hidden");
+            });
+        }, 30_000);
+
+        it("prose-gap всегда становится карточкой gap-fill", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+
+                openRouterReply = () =>
+                    sseResponse([
+                        rawReply(ANSWER_TEXT, {
+                            ...CLEAN_CARDS,
+                            followUp: "Fill in the gap: I ___ to work every day.",
+                        }),
+                    ]);
+
+                const done = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+
+                expect(done.quiz).toMatchObject({ type: "gap-fill" });
+                expect(done.followUp).toBeNull();
+                expect(done.reply).not.toContain("Fill in");
+            });
+        }, 30_000);
+
+        it("инструкция задания без фразы вырезается из текста", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+
+                openRouterReply = () =>
+                    sseResponse([
+                        rawReply(`${ANSWER_TEXT}\nFill in the missing word.`, CLEAN_CARDS),
+                    ]);
+
+                const done = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+
+                expect(done.quiz).toBeNull();
+                expect(done.reply).not.toContain("Fill in");
+                expect(done.reply).toContain(ANSWER_TEXT);
+            });
+        }, 30_000);
+
+        it("в S2 при материале ход несёт викторину", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                await setLessonState(me.sessionId, (state) => {
+                    const words = Array.isArray(state.words)
+                        ? (state.words as Record<string, unknown>[])
+                        : [];
+
+                    return {
+                        ...state,
+                        stage: "S2",
+                        turn_index: 1,
+                        words: words.map((word, index) =>
+                            index === 0 ? { ...word, status: "introduced" } : word
+                        ),
+                    };
+                });
+
+                openRouterReply = () => sseResponse([rawReply(ANSWER_TEXT, { ...CLEAN_CARDS })]);
+
+                const done = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+
+                expect(done.quiz).not.toBeNull();
+            });
+        }, 30_000);
+    });
+
     describe("GET /api/chat/history", () => {
         /** Ссылка истории: единственный параметр, который читает роутер. */
         function historyPath(sessionId: string, extra = ""): string {
@@ -1460,17 +1633,17 @@ describe("POST /api/chat", () => {
             await withApp(async (app) => {
                 const me = await userWithSession(app.baseUrl);
                 const counts: number[] = [];
-                // ARCHITECT: каждый ход модель предлагает новое слово: одинаковое слово не добавилось бы дважды,
-                // и по числу строк нельзя было бы отличить расписание от защиты от повторов.
-                const words = ["cinema", "deadline", "improve", "reliable"];
-                let turn = 0;
+                // ARCHITECT: REPLY_TEXT содержит само слово урока: карточка показывается только после того, как
+                // репетитор употребил его в реплике (ТЗ-3). Освоение слова отмечается после хода, поэтому гейт
+                // предыдущего слова не блокирует следующий ход расписания.
+                let current = "";
 
                 openRouterReply = () =>
                     sseResponse([
-                        rawReply(ANSWER_TEXT, {
+                        rawReply(`${ANSWER_TEXT} ${current}.`, {
                             ...CLEAN_CARDS,
                             vocabWord: {
-                                term: words[turn++ % words.length],
+                                term: current,
                                 translation: "перевод",
                                 context: "In context.",
                             },
@@ -1478,9 +1651,11 @@ describe("POST /api/chat", () => {
                     ]);
 
                 for (let sent = 0; sent < 4; sent += 1) {
-                    await (await sendMessage(app, me.jar, me.sessionId)).text();
+                    current = await firstHiddenWord(me.sessionId);
 
+                    await (await sendMessage(app, me.jar, me.sessionId)).text();
                     counts.push((await dbVocabulary(me.id)).length);
+                    await recognizeIntroduced(me.sessionId);
                 }
 
                 // ARCHITECT: слово k вводится не позже хода 2k: карточка выходит на первом и третьем ходу,
@@ -1495,7 +1670,7 @@ describe("POST /api/chat", () => {
                 // Слово урока приходит на чистом ходу, поэтому карточка действительно показывается.
                 openRouterReply = () =>
                     sseResponse([
-                        rawReply(ANSWER_TEXT, {
+                        rawReply(WORD_ANSWER_TEXT, {
                             ...CLEAN_CARDS,
                             vocabWord: {
                                 term: "deadline",
@@ -1523,7 +1698,7 @@ describe("POST /api/chat", () => {
 
                 openRouterReply = () =>
                     sseResponse([
-                        rawReply(ANSWER_TEXT, {
+                        rawReply(WORD_ANSWER_TEXT, {
                             ...CLEAN_CARDS,
                             vocabWord: { term: "the", translation: "артикль", context: "the" },
                         }),

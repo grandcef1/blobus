@@ -31,6 +31,7 @@ import {
     turnsLeftFor,
     verifyQuizAnswer,
     wordDeadline,
+    wordInText,
     wordTarget,
 } from "./lessonState.ts";
 import type { LessonState, LessonTurnInput } from "./lessonState.ts";
@@ -165,13 +166,14 @@ describe("расписание слов", () => {
         expect([1, 2, 3, 4, 5].map(wordTarget)).toEqual([1, 3, 5, 7, 9]);
     });
 
-    it("все пять слов вводятся по расписанию: при ошибке слово переносится, но не позже дедлайна", () => {
+    it("все пять слов вводятся по расписанию, когда предыдущее освоено", () => {
         let state = stateAt(12);
 
         for (let index = 0; index < 9; index += 1) {
             const directives = turnDirectives(state, 12 - index);
             // ARCHITECT: ходы 2, 4 и 6 идут с ошибкой по правилу: слово на них вводится только по дедлайну.
             const hasError = index % 2 === 1 && index < 6;
+            const introduced = directives.nextWord === null ? null : directives.nextWord.word;
 
             state = applyTurn(
                 state,
@@ -179,23 +181,61 @@ describe("расписание слов", () => {
                     message: `Sentence number ${index}.`,
                     hasError,
                     errorType: hasError ? "form" : null,
-                    introducedWord: directives.nextWord === null ? null : directives.nextWord.word,
+                    introducedWord: introduced,
+                    // Архитектура гейта: следующее слово ждёт recognized/produced предыдущего.
+                    recognizedWord: introduced,
+                    quizCorrect: introduced === null ? null : true,
                     turnsLeft: 12 - index,
                 })
             );
         }
 
         expect(state.words.map((word) => word.status)).toEqual([
-            "introduced",
-            "introduced",
-            "introduced",
-            "introduced",
-            "introduced",
+            "recognized",
+            "recognized",
+            "recognized",
+            "recognized",
+            "recognized",
         ]);
         // Расписание выполнено: следующего слова уже нет.
         expect(turnDirectives(state, 1).nextWord).toBeNull();
     });
 
+    it("слово переносится, пока предыдущее не recognized или produced, а в FINAL вводится без гейта", () => {
+        const words = stateAt(20).words.map((word, index) =>
+            index === 0 ? { ...word, status: "introduced" as const } : word
+        );
+        const blocked = {
+            ...stateAt(20),
+            stage: "S3" as const,
+            turn_index: 3,
+            next_word_due: 1,
+            words,
+        };
+
+        // Предыдущее слово показано, но не освоено: следующее не вводится.
+        expect(turnDirectives(blocked, 20).wordDue).toBe(false);
+        expect(turnDirectives(blocked, 20).nextWord).toBeNull();
+
+        const recognized = {
+            ...blocked,
+            words: words.map((word, index) =>
+                index === 0 ? { ...word, status: "recognized" as const } : word
+            ),
+        };
+
+        expect(turnDirectives(recognized, 20).wordDue).toBe(true);
+
+        // FINAL переносить слово уже некуда: гейт снимается.
+        expect(turnDirectives(blocked, 3).wordDue).toBe(true);
+    });
+
+    it("wordInText видит слово только целиком и без учёта регистра", () => {
+        expect(wordInText("tea", "I like tea.")).toBe(true);
+        expect(wordInText("Tea", "we drink TEA daily")).toBe(true);
+        expect(wordInText("tea", "I like teach")).toBe(false);
+        expect(wordInText("go", "going home")).toBe(false);
+    });
     it("сиды исключаются по последним урокам", () => {
         const first = pickSeed(0, []);
         const second = pickSeed(0, [first.id]);
@@ -392,6 +432,13 @@ describe("викторины", () => {
         expect(turnDirectives({ ...introduced, turn_index: 0 }, 20).quizRequired).toBe(true);
         expect(turnDirectives({ ...introduced, turn_index: 1 }, 19).quizRequired).toBe(true);
         expect(turnDirectives({ ...introduced, turn_index: 2 }, 18).quizRequired).toBe(false);
+        // S2 — уже урок с материалом: викторина обязательна и в разминке.
+        expect(turnDirectives({ ...introduced, stage: "S2", turn_index: 1 }, 19).quizRequired).toBe(
+            true
+        );
+        expect(turnDirectives({ ...practice, stage: "S2", turn_index: 1 }, 19).quizRequired).toBe(
+            false
+        );
         // Без материала (все слова hidden, открытой ошибки нет) обязательной викторины нет.
         expect(turnDirectives({ ...practice, turn_index: 0 }, 20).quizRequired).toBe(false);
         expect(turnDirectives(stateAt(20), 20).quizRequired).toBe(false);

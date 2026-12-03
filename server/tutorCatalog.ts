@@ -85,6 +85,63 @@ export interface Tutor {
 }
 
 /** Порядок массива задаёт порядок карточек на выборе репетитора и на странице «Репетиторы». */
+// ARCHITECT: черты характера — часть карточки знакомства, поэтому у каждой локали свой короткий чип-набор.
+// Источник один: этот каталог; персона в промпте остаётся русской, а карточка показывает перевод.
+export type TutorLocale = "ru" | "en" | "es";
+
+const TUTOR_TRAITS_I18N: Record<string, Record<"en" | "es", TutorPersonaTraits>> = {
+    miya: {
+        en: ["responsive", "gentle", "notices details"],
+        es: ["atenta", "amable", "nota los detalles"],
+    },
+    oscar: {
+        en: ["thorough", "patient", "likes order"],
+        es: ["metódico", "paciente", "le gusta el orden"],
+    },
+    luna: {
+        en: ["calm", "attentive", "supportive"],
+        es: ["tranquila", "atenta", "comprensiva"],
+    },
+    max: {
+        en: ["sharp-tongued", "quick", "skeptical of excuses"],
+        es: ["irónico", "rápido", "escéptico de excusas"],
+    },
+    alex: {
+        en: ["sociable", "easy-going", "talkative"],
+        es: ["sociable", "animado", "hablador"],
+    },
+    zoe: {
+        en: ["quick", "witty", "hates boredom"],
+        es: ["rápida", "ingeniosa", "odia el aburrimiento"],
+    },
+    nova: {
+        en: ["demanding", "precise", "fair"],
+        es: ["exigente", "precisa", "justa"],
+    },
+    kai: {
+        en: ["skeptical", "meticulous", "dry humour"],
+        es: ["escéptico", "meticuloso", "humor seco"],
+    },
+    lira: {
+        en: ["direct", "caring", "no flattery"],
+        es: ["directa", "atenta", "sin halagos"],
+    },
+    orion: {
+        en: ["level-headed", "ironic", "loves explaining"],
+        es: ["sensato", "irónico", "le gusta explicar"],
+    },
+};
+
+/** Две-три короткие черты репетитора на языке карточки знакомства. */
+export function traitsFor(tutorId: string, locale: TutorLocale): readonly string[] {
+    const tutor = getTutorById(tutorId);
+
+    if (tutor === undefined) return [];
+    if (locale === "ru") return tutor.persona.traits;
+
+    return TUTOR_TRAITS_I18N[tutor.id]?.[locale] ?? tutor.persona.traits;
+}
+
 export const TUTORS: readonly Tutor[] = [
     {
         id: "miya",

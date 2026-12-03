@@ -1,4 +1,14 @@
 {
+  "opening": {
+    "title": "Meet your tutor",
+    "mode": "Mode",
+    "traits": "Style",
+    "goal": "Lesson goal",
+    "rule": "Lesson rule",
+    "scene": "Scene",
+    "task": "First task",
+    "example": "Example: {{text}}"
+  },
   "plan": {
     "title": "Lesson goal",
     "rule": "Rule: {{rule}}",
@@ -104,12 +114,13 @@
       "check": "Quiz me on this topic"
     }
   },
+  "vocab": {
+    "example": "Example"
+  },
   "vocabularyCard": {
     "newWord": "New word",
     "listen": "Listen",
-    "examples": "Examples",
     "similar": "Similar:",
-    "context": "Used in the lesson",
     "added": "Added to vocabulary",
     "save": "Save to vocabulary",
     "remove": "Remove from vocabulary",

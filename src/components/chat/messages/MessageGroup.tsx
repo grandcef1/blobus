@@ -12,6 +12,7 @@ import { LessonWrapBlock } from "../LessonWrapBlock";
 import { CorrectionsRow } from "./CorrectionsRow";
 import type { ChatGroup, ChatGroupEntry } from "./grouping";
 import { formatFeedTime } from "./grouping";
+import { LessonOpeningCard } from "./LessonOpeningCard";
 import { MessageBubble } from "./MessageBubble";
 import { QuizRow } from "./QuizRow";
 import { VocabRow } from "./VocabRow";
@@ -127,15 +128,19 @@ function GroupEntry({
 
     return (
         <div className="flex flex-col gap-3">
-            <MessageBubble
-                message={toBubbleMessage(message, session.id)}
-                session={session}
-                position={position}
-                highlights={isUser ? fragmentsOf(corrections, "error") : NO_TEXT}
-                polish={polish}
-                voice={voice}
-                animate={animate}
-            />
+            {message.opening !== undefined && message.opening !== null ? (
+                <LessonOpeningCard opening={message.opening} />
+            ) : (
+                <MessageBubble
+                    message={toBubbleMessage(message, session.id)}
+                    session={session}
+                    position={position}
+                    highlights={isUser ? fragmentsOf(corrections, "error") : NO_TEXT}
+                    polish={polish}
+                    voice={voice}
+                    animate={animate}
+                />
+            )}
 
             {message.cards !== null && (
                 <div className="flex flex-col gap-3 pl-11">

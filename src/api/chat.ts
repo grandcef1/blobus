@@ -78,6 +78,35 @@ export interface ChatWordView {
     readonly status: WordStatus;
 }
 
+/**
+ * Карточка знакомства первого сообщения урока: личность репетитора, урок, сцена и первое задание с примером.
+ * Сервер пишет её в payload приветствия один раз; лента рисует карточку вместо пузыря (§ ТЗ-4).
+ */
+export interface ChatOpening {
+    readonly tutorId: string;
+    readonly mode: string;
+    readonly goal: string;
+    readonly rule: string;
+    readonly scene: string;
+    readonly task: string;
+    readonly example: string;
+    /** Перевод задания на язык объяснений: null — ученик читает английский (locale en). */
+    readonly translation: string | null;
+    readonly traits: readonly string[];
+}
+
+const OPENING_KEYS = [
+    "tutorId",
+    "mode",
+    "goal",
+    "rule",
+    "scene",
+    "task",
+    "example",
+    "translation",
+    "traits",
+] as const;
+
 /** Активная задача хода: одна за раз. Пока она открыта, следующее задание сервер не выдаёт (§спец. 1). */
 export interface ChatPending {
     readonly kind: "quiz" | "open";
@@ -567,6 +596,8 @@ export interface ChatHistoryMessage {
     readonly createdAt: number;
     /** Блок слов итогового хода: пусто — урок ещё идёт. */
     readonly words: readonly ChatWordView[];
+    /** Карточка знакомства первого сообщения: null — обычный пузырь или старая запись. */
+    readonly opening: ChatOpening | null;
     /** Состояние задания: null — задания в сообщении не было или ответа ещё нет. */
     readonly quizState: ChatQuizState | null;
 }
@@ -610,6 +641,45 @@ function readStoredWords(payload: unknown): ChatWordView[] {
     return record === null ? [] : (readWords(record.words) ?? []);
 }
 
+// ARCHITECT: opening — данные сервера, но и они проверяются strict-схемой вручную: ровно девять полей, чужая
+// форма или лишний ключ читаются как «карточки нет», а лента не ломается (§16.8).
+/** Карточка знакомства из payload: null — формы нет, она битая или написана старой версией сервера. */
+function readOpening(value: unknown): ChatOpening | null {
+    const record = asRecord(value);
+
+    if (record === null) return null;
+
+    const keys = Object.keys(record);
+
+    if (keys.length !== OPENING_KEYS.length || !OPENING_KEYS.every((key) => key in record))
+        return null;
+
+    const tutorId = readString(record.tutorId, 64);
+    const mode = readString(record.mode, 64);
+    const goal = readString(record.goal, 400);
+    const rule = readString(record.rule, 400);
+    const scene = readString(record.scene, 400);
+    const task = readString(record.task, 300);
+    const example = readString(record.example, 300);
+    const rawTranslation = record.translation;
+    const translation = rawTranslation === null ? null : readString(rawTranslation, 300);
+    const traits = readStringList(record.traits, 64, 3);
+
+    if (tutorId === null || mode === null || goal === null || rule === null) return null;
+    if (scene === null || task === null || example === null) return null;
+    if (translation === null && rawTranslation !== null) return null;
+    if (traits === null || traits.length < 2) return null;
+
+    return { tutorId, mode, goal, rule, scene, task, example, translation, traits };
+}
+
+/** Карточка знакомства из payload сообщения: чужая форма — null, пузырь остаётся текстом. */
+function readStoredOpening(payload: unknown): ChatOpening | null {
+    const record = asRecord(payload);
+
+    return record === null ? null : readOpening(record.opening);
+}
+
 // ARCHITECT: состояние задания читается из payload теми же полями, что пишет сервер, но без счётчика попыток:
 // битая форма значит «ответа не было», и карточка остаётся проходимой (§16.8).
 function readStoredQuizState(payload: unknown): ChatQuizState | null {
@@ -649,6 +719,8 @@ function readHistoryMessage(value: unknown): ChatHistoryMessage | null {
         // ARCHITECT: время сохраняется для группировки: по нему лента решает, где кончается группа (§спец. 1).
         createdAt: readTimestamp(record.createdAt),
         words: role === "assistant" ? readStoredWords(record.payload) : [],
+        // ARCHITECT: карточка знакомства приходит из payload приветствия: лента рисует её вместо пузыря.
+        opening: role === "assistant" ? readStoredOpening(record.payload) : null,
         // ARCHITECT: состояние задания переживает перезагрузку: по нему карточка запирается (§спец. 9).
         quizState: role === "assistant" ? readStoredQuizState(record.payload) : null,
     };
@@ -712,6 +784,19 @@ export interface ChatHistory {
     readonly lessons: readonly ChatLessonBoundary[];
 }
 
+/** Мок-карточка знакомства: та же структура, что пишет сервер в payload приветствия (§ ТЗ-4). */
+const MOCK_OPENING: ChatOpening = {
+    tutorId: "miya",
+    mode: "Разговор",
+    goal: "speak about your day in three connected sentences",
+    rule: "Present Simple for habits and routines",
+    scene: "аэропорт: стойка регистрации, задержанный рейс, разговор у выхода",
+    task: "I usually ___.",
+    example: "I usually walk to work.",
+    translation: "Обычно я хожу на работу пешком.",
+    traits: ["отзывчивая", "мягкая", "замечает мелочи"],
+};
+
 // ARCHITECT: история читается cookie-сессией через apiFetch (CSRF GET-у не нужен, 401 обновляется транспортом).
 // Чужая и несуществующая сессия отвечают 404: для ленты это «диалог не найден», и хук показывает полосу ошибки.
 export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> {
@@ -720,7 +805,19 @@ export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> 
         await delayMock();
 
         return {
-            messages: [],
+            messages: [
+                {
+                    id: "mock-opening",
+                    role: "assistant",
+                    content: MOCK_OPENING.task,
+                    cards: null,
+                    voiceId: null,
+                    createdAt: Date.now(),
+                    words: [],
+                    opening: MOCK_OPENING,
+                    quizState: null,
+                },
+            ],
             plan: null,
             cooldownUntil: null,
             wordsIntroduced: null,

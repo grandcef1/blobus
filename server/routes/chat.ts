@@ -39,7 +39,7 @@ import {
 } from "../chat/lessonPlan.ts";
 import type { LessonLevel, LessonPlan, PlanLocale } from "../chat/lessonPlan.ts";
 import { loadRoadmap } from "../chat/roadmap.ts";
-import { buildGreeting, buildOpening } from "../chat/greeting.ts";
+import { buildLessonGreeting, buildOpening } from "../chat/greeting.ts";
 import { buildCorrections, patternOf } from "../chat/corrections.ts";
 import {
     MONTHLY_TOKEN_BUDGET,
@@ -320,6 +320,15 @@ function isCannedGreeting(payload: unknown): boolean {
     );
 }
 
+/** Приветствие несёт карточку знакомства: такое сообщение из ленты не удаляется (§ ТЗ-4). */
+function hasOpeningPayload(payload: unknown): boolean {
+    return (
+        typeof payload === "object" &&
+        payload !== null &&
+        (payload as { readonly opening?: unknown }).opening !== undefined
+    );
+}
+
 /** Предыдущая реплика ученика: она нужна, чтобы «верно по правилу» считалось только в другом предложении. */
 function previousMessageOf(messages: readonly ChatHistoryMessage[]): string | null {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -387,7 +396,10 @@ async function readHistory(
         messages: ordered.map((row) => ({ role: row.role, content: row.content })),
         lastQuiz,
         greetingId:
-            first !== undefined && first.role === "assistant" && isCannedGreeting(first.payload)
+            first !== undefined &&
+            first.role === "assistant" &&
+            isCannedGreeting(first.payload) &&
+            !hasOpeningPayload(first.payload)
                 ? first.id
                 : null,
     };
@@ -762,13 +774,20 @@ export async function startNextLesson(
     if (!lesson.success) throw lesson.error;
 
     // ARCHITECT: приветствие и opening помечены так же, как в сессии: opening сортируется после приветствия,
-    // а canned-приветствие остаётся первым в ленте нового урока.
+    // а карточка знакомства остаётся первым сообщением нового урока (§ ТЗ-4).
+    const greeting = buildLessonGreeting({
+        tutor: input.tutor,
+        mode: input.mode,
+        locale,
+        plan,
+        sceneId: scene.seed,
+    });
     const inserted = await client.from("messages").insert([
         {
             lesson_id: lesson.data.id,
             role: "assistant",
-            content: buildGreeting({ tutor: input.tutor, mode: input.mode, locale, plan }),
-            payload: { voiceId: input.tutor.voiceId },
+            content: greeting.content,
+            payload: { voiceId: input.tutor.voiceId, opening: greeting.opening },
         },
         ...(opening === ""
             ? []

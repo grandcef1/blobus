@@ -21,6 +21,7 @@ import type {
     ChatHistory,
     ChatLessonBoundary,
     ChatLessonPlan,
+    ChatOpening,
     ChatQuizState,
     ChatWordView,
 } from "@/api/chat";
@@ -43,6 +44,8 @@ export interface ChatFeedMessage {
     readonly createdAt: number;
     /** Блок слов итогового хода: пусто — урок ещё идёт, список слов не раскрыт. */
     readonly words: readonly ChatWordView[];
+    /** Карточка знакомства первого сообщения урока: null — пузырь или старая запись. */
+    readonly opening?: ChatOpening | null;
     /**
      * id сохранённого сообщения: по нему уходит ответ на задание отдельным вызовом. null — задания в реплике
      * нет (реплика ученика или карточек сервер не прислал).
@@ -302,6 +305,7 @@ function useRealChat(sessionId: string): RealChatResult {
                     voiceId: message.voiceId,
                     createdAt: message.createdAt,
                     words: message.words,
+                    opening: message.opening,
                     // ARCHITECT: у записи истории клиентский id совпадает с серверным: по нему уходит ответ
                     // на задание, не пережившее перезагрузку (§спец. 9).
                     serverId: message.id,
@@ -380,6 +384,7 @@ function useRealChat(sessionId: string): RealChatResult {
                 voiceId: null,
                 createdAt: Date.now(),
                 words: [],
+                opening: null,
                 serverId: null,
                 quizState: null,
                 live: true,
@@ -395,6 +400,7 @@ function useRealChat(sessionId: string): RealChatResult {
                     voiceId: null,
                     createdAt: Date.now(),
                     words: [],
+                    opening: null,
                     serverId: null,
                     quizState: null,
                     live: true,
@@ -493,6 +499,7 @@ function useRealChat(sessionId: string): RealChatResult {
                                     voiceId: reply.voiceId,
                                     createdAt: Date.now(),
                                     words: [],
+                                    opening: null,
                                     serverId: null,
                                     quizState: null,
                                     live: true,
@@ -589,6 +596,7 @@ function useRealChat(sessionId: string): RealChatResult {
                                     ?.voiceId ?? null,
                             createdAt: Date.now(),
                             words: [],
+                            opening: null,
                             serverId: null,
                             quizState: null,
                             live: true,

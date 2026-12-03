@@ -7,10 +7,18 @@ import { z } from "zod";
 
 import { buildLessonPlan, modeOf, LESSON_LEVELS } from "./lessonPlan.ts";
 import type { LessonLevel, LessonPlan, PlanLocale } from "./lessonPlan.ts";
-import { sceneOpening } from "./lessonCatalog.ts";
+import {
+    frameExample,
+    frameFor,
+    frameTranslation,
+    sceneById,
+    seedPosition,
+    sceneOpening,
+} from "./lessonCatalog.ts";
 import { loadRoadmap } from "./roadmap.ts";
 import { buildLessonState } from "./lessonState.ts";
 import type { createServiceClient } from "../supabase.ts";
+import { traitsFor } from "../tutorCatalog.ts";
 import type { Tutor } from "../tutorCatalog.ts";
 import type { ExplanationLocale } from "./prompt.ts";
 
@@ -76,6 +84,60 @@ export interface OpeningInput {
     readonly sceneId: string;
     readonly level: LessonLevel;
     readonly locale: PlanLocale;
+}
+
+/** Номер первого хода: карточка знакомства показывает задание первой рамки урока. */
+const OPENING_TURN_INDEX = 1;
+
+/** Структура первого сообщения-карточки: личность репетитора, урок и первое задание с примером. */
+export type LessonOpening = {
+    readonly tutorId: string;
+    readonly mode: string;
+    readonly goal: string;
+    readonly rule: string;
+    readonly scene: string;
+    readonly task: string;
+    readonly example: string;
+    readonly translation: string | null;
+    readonly traits: string[];
+};
+
+export interface LessonGreetingInput {
+    readonly tutor: Tutor;
+    readonly mode: string;
+    readonly locale: PlanLocale;
+    readonly plan: LessonPlan;
+    readonly sceneId: string;
+}
+
+/** Текст-носитель и структура карточки знакомства: старый клиент видит задание, новый — карточку. */
+export interface LessonGreeting {
+    readonly content: string;
+    readonly opening: LessonOpening;
+}
+
+/**
+ * Первое сообщение урока: матовая карточка знакомства. content — задание первой рамки, чтобы старые клиенты
+ * видели его текстом; payload.opening несёт структуру, а не только строку (§ ТЗ-4).
+ */
+export function buildLessonGreeting(input: LessonGreetingInput): LessonGreeting {
+    const position = seedPosition(input.sceneId);
+    const task = frameFor(position, OPENING_TURN_INDEX);
+
+    return {
+        content: task,
+        opening: {
+            tutorId: input.tutor.id,
+            mode: MODE_LABELS[input.locale][input.mode] ?? input.mode,
+            goal: input.plan.goal,
+            rule: input.plan.rule,
+            scene: sceneById(input.sceneId).setting,
+            task,
+            example: frameExample(position, OPENING_TURN_INDEX),
+            translation: frameTranslation(position, OPENING_TURN_INDEX, input.locale),
+            traits: [...traitsFor(input.tutor.id, input.locale)],
+        },
+    };
 }
 
 /**
@@ -188,6 +250,19 @@ export async function writeSessionGreeting(
         plan === null
             ? null
             : { plan, state: scene === null || opening === "" ? scene : { ...scene, opening } };
+    // ARCHITECT: первое сообщение — карточка знакомства: Матовая панель без blur, а content остаётся заданием,
+    // чтобы старые клиенты видели текст. Без плана/сцены карточку собрать не из чего — остаётся словесное
+    // приветствие (§ ТЗ-4).
+    const greeting =
+        plan !== null && scene !== null
+            ? buildLessonGreeting({
+                  tutor: input.tutor,
+                  mode: input.mode,
+                  locale: row.data.locale,
+                  plan,
+                  sceneId: scene.seed,
+              })
+            : null;
 
     const created = await client
         .from("lessons")
@@ -211,13 +286,19 @@ export async function writeSessionGreeting(
         {
             lesson_id: lesson.data.id,
             role: "assistant",
-            content: buildGreeting({
-                tutor: input.tutor,
-                mode: input.mode,
-                locale: row.data.locale,
-                plan,
-            }),
-            payload: { voiceId: input.tutor.voiceId },
+            content:
+                greeting === null
+                    ? buildGreeting({
+                          tutor: input.tutor,
+                          mode: input.mode,
+                          locale: row.data.locale,
+                          plan,
+                      })
+                    : greeting.content,
+            payload:
+                greeting === null
+                    ? { voiceId: input.tutor.voiceId }
+                    : { voiceId: input.tutor.voiceId, opening: greeting.opening },
         },
         ...(opening === ""
             ? []

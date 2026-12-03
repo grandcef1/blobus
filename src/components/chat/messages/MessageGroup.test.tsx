@@ -9,6 +9,7 @@ import { MessageGroup } from "@/components/chat/messages/MessageGroup";
 import { GROUP_GAP_MS, groupMessages } from "@/components/chat/messages/grouping";
 import { bubbleShape } from "@/components/chat/messages/messageShape";
 import type { ChatFeedMessage } from "@/hooks/useChat";
+import type { ChatOpening } from "@/api/chat";
 import { renderWithProviders } from "@/test/utils";
 import type { EnhancedChatSession } from "@/types/session";
 
@@ -135,5 +136,47 @@ describe("MessageGroup", () => {
         // Время группы одно и стоит под последней репликой.
         expect(container.querySelectorAll("time")).toHaveLength(1);
         expect(container.querySelector("time")?.dateTime).toBe(new Date(AT + 1000).toISOString());
+    });
+
+    it("opening рендерится карточкой знакомства, а не пузырём", () => {
+        const opening: ChatOpening = {
+            tutorId: "miya",
+            mode: "Разговор",
+            goal: "говорить связно о своём дне",
+            rule: "Present Simple для привычек",
+            scene: "аэропорт: стойка регистрации",
+            task: "I usually ___.",
+            example: "I usually walk to work.",
+            translation: "Обычно я хожу на работу пешком.",
+            traits: ["отзывчивая", "мягкая", "замечает мелочи"],
+        };
+        const openingMessage: ChatFeedMessage = {
+            ...message("assistant", opening.task, AT),
+            opening,
+        };
+        const group = groupMessages([openingMessage])[0];
+
+        if (group === undefined) throw new Error("группа не собралась");
+
+        renderWithProviders(
+            <MessageGroup
+                group={group}
+                session={SESSION}
+                level="B1"
+                voiceEnabled={false}
+                proPlan={false}
+                animateLast={false}
+                streamingLast={false}
+                onQuizAnswered={() => undefined}
+            />
+        );
+
+        expect(screen.getByLabelText("Знакомство с репетитором")).toBeInTheDocument();
+        expect(screen.getByText("говорить связно о своём дне")).toBeInTheDocument();
+        expect(screen.getByText("Present Simple для привычек")).toBeInTheDocument();
+        expect(screen.getByText(/аэропорт: стойка регистрации/)).toBeInTheDocument();
+        expect(screen.getByText("Пример: I usually walk to work.")).toBeInTheDocument();
+        expect(screen.getByText("Обычно я хожу на работу пешком.")).toBeInTheDocument();
+        expect(screen.getByText("замечает мелочи")).toBeInTheDocument();
     });
 });

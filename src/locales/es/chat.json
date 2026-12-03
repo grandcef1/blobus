@@ -1,4 +1,14 @@
 {
+  "opening": {
+    "title": "Conoce a tu tutor",
+    "mode": "Modo",
+    "traits": "Estilo",
+    "goal": "Objetivo",
+    "rule": "Regla",
+    "scene": "Escena",
+    "task": "Primera tarea",
+    "example": "Ejemplo: {{text}}"
+  },
   "plan": {
     "title": "Objetivo de la lección",
     "rule": "Regla: {{rule}}",
@@ -104,12 +114,13 @@
       "check": "Pregúntame sobre este tema"
     }
   },
+  "vocab": {
+    "example": "Ejemplo"
+  },
   "vocabularyCard": {
     "newWord": "Palabra nueva",
     "listen": "Escuchar",
-    "examples": "Ejemplos",
     "similar": "Similares:",
-    "context": "Ejemplo de la lección",
     "added": "Añadida al vocabulario",
     "save": "Guardar en el vocabulario",
     "remove": "Quitar del vocabulario",

@@ -160,11 +160,21 @@ function deltaText(events: readonly SseEvent[]): string {
 /** Пользователь с сессией: чат требует и сессию, и результат теста уровня. */
 async function userWithSession(
     baseUrl: string,
-    options: { readonly placement?: boolean } = {}
+    options: { readonly placement?: boolean; readonly locale?: "ru" | "en" | "es" } = {}
 ): Promise<{ readonly id: string; readonly jar: Jar; readonly sessionId: string }> {
     const email = `${EMAIL_PREFIX}-${randomUUID()}@example.test`;
     const id = await createConfirmedUser(email, PASSWORD);
     const jar = await loginSession(baseUrl, email, PASSWORD);
+
+    // ARCHITECT: локаль профиля выбирает язык карточки знакомства: приветствие пишется при создании сессии.
+    if (options.locale !== undefined) {
+        const updated = await createAdminClient()
+            .from("profiles")
+            .update({ locale: options.locale })
+            .eq("id", id);
+
+        if (updated.error !== null) throw updated.error;
+    }
 
     if (options.placement !== false) {
         const inserted = await createAdminClient()
@@ -700,6 +710,7 @@ describe("POST /api/chat", () => {
             expect(messages.map((row) => row.role).sort()).toEqual([
                 "assistant",
                 "assistant",
+                "assistant",
                 "user",
             ]);
             expect(answerPayloads(messages)[0]).toMatchObject({
@@ -764,7 +775,7 @@ describe("POST /api/chat", () => {
 
             const messages = await dbMessages(me.sessionId);
 
-            expect(messages).toHaveLength(3);
+            expect(messages).toHaveLength(4);
             expect(answerPayloads(messages)[0]).toMatchObject({ cards: { corrections: [] } });
             expect((await dbUsage(me.id)).messages_used).toBe(1);
             expect(await dbVocabulary(me.id)).toEqual(["deadline"]);
@@ -781,7 +792,7 @@ describe("POST /api/chat", () => {
             expect(deltaText(events)).toBe(ANSWER_TEXT);
             expect(
                 (await dbMessages(me.sessionId)).filter((row) => row.role === "assistant")
-            ).toHaveLength(2);
+            ).toHaveLength(3);
         });
     }, 30_000);
 
@@ -816,7 +827,7 @@ describe("POST /api/chat", () => {
             expect(await dbVocabulary(me.id)).toEqual(["deadline"]);
             expect((await dbUsage(me.id)).messages_used).toBe(2);
             // ARCHITECT: две пары хода без canned-приветствия: его заменило модельное, opening остаётся (§спец. 7).
-            expect(await dbMessages(me.sessionId)).toHaveLength(5);
+            expect(await dbMessages(me.sessionId)).toHaveLength(6);
         });
     }, 30_000);
 
@@ -1424,26 +1435,90 @@ describe("POST /api/chat", () => {
                 };
 
                 expect(response.status).toBe(200);
-                // ARCHITECT: первым идёт открывающее задание (opening), затем пара хода: canned-приветствие C-6
-                // заменено модельным, поэтому реплика ученика стоит второй (§спец. 7, ТЗ-4).
+                // ARCHITECT: первым идёт карточка знакомства, затем opening сцены, реплика ученика и ответ модели:
+                // карточка не удаляется после первого хода (§спец. 7, ТЗ-4).
                 expect(body.messages.map((message) => message.role)).toEqual([
+                    "assistant",
                     "assistant",
                     "user",
                     "assistant",
                 ]);
                 expect(body.messages[0]?.payload).toMatchObject({ voiceId: "en-US-female" });
-                expect(body.messages[1]?.content).toBe(MESSAGE);
-                expect(body.messages[1]?.payload).toEqual({});
-                expect(body.messages[2]?.content).toBe(ANSWER_TEXT);
-                expect(body.messages[2]?.payload).toMatchObject({ voiceId: "en-US-female" });
-                // ARCHITECT: карточки и usage — те же данные, что ушли событием done: история отдаёт их как payload.
-                // Викторину после ошибки строит сервер по банку паттернов: тип — пропуск (§ ТЗ-10).
-                expect(body.messages[2]?.payload.cards).toMatchObject({
+                expect(body.messages[2]?.content).toBe(MESSAGE);
+                expect(body.messages[2]?.payload).toEqual({});
+                expect(body.messages[3]?.content).toBe(ANSWER_TEXT);
+                expect(body.messages[3]?.payload).toMatchObject({ voiceId: "en-US-female" });
+                expect(body.messages[3]?.payload.cards).toMatchObject({
                     quiz: { type: "gap-fill" },
                 });
-                expect(body.messages[2]?.payload.usage).toMatchObject({
+                expect(body.messages[3]?.payload.usage).toMatchObject({
                     model: DEFAULT_MODEL_PRIMARY,
                 });
+            });
+        }, 30_000);
+
+        it("открытие урока: payload первого сообщения несёт карточку знакомства и не удаляется", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                const openingRows = async (): Promise<
+                    readonly { readonly content: string; readonly payload: unknown }[]
+                > =>
+                    (await dbMessages(me.sessionId)).filter(
+                        (row) =>
+                            row.role === "assistant" &&
+                            typeof row.payload === "object" &&
+                            row.payload !== null &&
+                            "opening" in row.payload
+                    );
+
+                const first = await openingRows();
+                const greeting = first[0];
+
+                expect(greeting).toBeDefined();
+
+                const opening = (greeting?.payload as { readonly opening?: unknown }).opening;
+
+                expect(greeting?.content).toContain("___");
+                expect(opening).toMatchObject({
+                    tutorId: "miya",
+                    mode: "разговор",
+                    goal: expect.any(String),
+                    rule: expect.any(String),
+                    scene: expect.any(String),
+                    task: expect.any(String),
+                    example: expect.any(String),
+                    translation: expect.any(String),
+                    traits: expect.any(Array),
+                });
+
+                await (await sendMessage(app, me.jar, me.sessionId)).text();
+
+                // ARCHITECT: карточка знакомства остаётся в ленте навсегда: первый модельный ход её не удаляет.
+                expect(await openingRows()).toHaveLength(1);
+            });
+        }, 30_000);
+
+        it("en: в карточке знакомства перевод примера null", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl, { locale: "en" });
+                const greeting = (await dbMessages(me.sessionId)).find(
+                    (row) =>
+                        row.role === "assistant" &&
+                        typeof row.payload === "object" &&
+                        row.payload !== null &&
+                        "opening" in row.payload
+                );
+                const opening = (greeting?.payload as { readonly opening?: unknown }).opening as
+                    | {
+                          readonly mode: string;
+                          readonly translation: unknown;
+                          readonly traits: readonly string[];
+                      }
+                    | undefined;
+
+                expect(opening?.mode).toBe("speaking");
+                expect(opening?.translation).toBeNull();
+                expect(opening?.traits.length).toBeGreaterThanOrEqual(2);
             });
         }, 30_000);
 
@@ -1512,7 +1587,7 @@ describe("POST /api/chat", () => {
                       }
                     | undefined;
 
-                expect(rows).toHaveLength(3);
+                expect(rows).toHaveLength(4);
                 expect(reply?.held).toBe(FOLLOW_UP);
                 // Викторину по ошибке строит сервер (банк паттернов), тип — пропуск (§ ТЗ-10).
                 expect(reply?.cards?.quiz).toMatchObject({ type: "gap-fill" });

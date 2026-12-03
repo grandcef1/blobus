@@ -48,7 +48,9 @@ export function VocabularyCardMessage({ card, session }: VocabularyCardMessagePr
                         <button
                             type="button"
                             onClick={() => setSaved(!saved)}
-                            aria-label={saved ? t("vocabularyCard.remove") : t("vocabularyCard.save")}
+                            aria-label={
+                                saved ? t("vocabularyCard.remove") : t("vocabularyCard.save")
+                            }
                             className={cn(
                                 "flex size-11 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]",
                                 saved
@@ -72,7 +74,9 @@ export function VocabularyCardMessage({ card, session }: VocabularyCardMessagePr
                         </span>
                     </div>
 
-                    <p className="mt-2 text-sm leading-[1.6] text-[#f0f0f5]/70">{card.translation}</p>
+                    <p className="mt-2 text-sm leading-[1.6] text-[#f0f0f5]/70">
+                        {card.translation}
+                    </p>
 
                     <button
                         type="button"
@@ -83,7 +87,7 @@ export function VocabularyCardMessage({ card, session }: VocabularyCardMessagePr
                     </button>
 
                     <div className="mt-4 border-t border-white/5 pt-3">
-                        <p className={EYEBROW}>{t("vocabularyCard.examples")}</p>
+                        <p className={EYEBROW}>{t("vocab.example")}</p>
                         <ul className="mt-2 flex flex-col gap-2">
                             {card.examples.map((example, index) => (
                                 <li key={index} className="text-sm leading-[1.6] text-[#f0f0f5]/80">
@@ -100,7 +104,9 @@ export function VocabularyCardMessage({ card, session }: VocabularyCardMessagePr
 
                     {card.relatedWords && card.relatedWords.length > 0 && (
                         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] text-[#f0f0f5]/30">{t("vocabularyCard.similar")}</span>
+                            <span className="text-[10px] text-[#f0f0f5]/30">
+                                {t("vocabularyCard.similar")}
+                            </span>
                             {card.relatedWords.map((word) => (
                                 <span
                                     key={word}

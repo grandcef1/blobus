@@ -28,7 +28,7 @@ export function VocabRow({ word }: VocabRowProps) {
 
             {word.context !== "" && (
                 <div className="mt-4 border-t border-white/5 pt-3">
-                    <p className={EYEBROW}>{t("vocabularyCard.context")}</p>
+                    <p className={EYEBROW}>{t("vocab.example")}</p>
                     <p className="mt-2 text-sm leading-[1.6] text-[#f0f0f5]/80">{word.context}</p>
                 </div>
             )}

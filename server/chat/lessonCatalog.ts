@@ -382,6 +382,39 @@ export function frameExample(index: number, turnIndex: number): string {
     return FRAME_EXAMPLES[at] ?? (FRAME_EXAMPLES[0] as string);
 }
 
+/** Перевод рамки задания на язык объяснений: для английского перевода нет. */
+const FRAME_TRANSLATIONS: Record<"ru" | "es", readonly string[]> = {
+    ru: [
+        "Обычно я хожу на работу пешком.",
+        "Вчера я навестил друга.",
+        "Если бы у меня было время, я бы читал.",
+        "Рядом с моим домом есть парк.",
+        "Перед уходом я позвонил сестре.",
+        "В последний раз я плавал в пятницу.",
+    ],
+    es: [
+        "Normalmente voy al trabajo caminando.",
+        "Ayer visité a mi amigo.",
+        "Si tuviera tiempo, leería.",
+        "Hay un parque cerca de mi casa.",
+        "Antes de irme, llamé a mi hermana.",
+        "La última vez que nadé fue el viernes.",
+    ],
+};
+
+/** Перевод рамки хода на ru/es; для en — null (ученик уже читает английский). */
+export function frameTranslation(
+    index: number,
+    turnIndex: number,
+    locale: PlanLocale
+): string | null {
+    if (locale === "en") return null;
+
+    const at = Math.abs(Math.trunc(index) + turnIndex) % FRAME_TRANSLATIONS[locale].length;
+
+    return FRAME_TRANSLATIONS[locale][at] ?? null;
+}
+
 /** Значение целевого слова на языке объяснений: незнакомое слово остаётся собой, а не пустой строкой. */
 export function wordMeaning(term: string, locale: PlanLocale): string {
     const entry = WORD_BANK[term];

@@ -126,6 +126,22 @@ describe("нормализация: регистр, ё, повторы, раск
     });
 });
 
+describe("точные словоформы: короткие стемы ложных срабатываний не дают", () => {
+    it("сукно, суккулент, бляха и ребята оскорблением не считаются", () => {
+        expect(classifyText("сукно на пальто", "ru").insult).toBe(false);
+        expect(classifyText("суккулент на подоконнике", "ru").insult).toBe(false);
+        expect(classifyText("бляха на ремне", "ru").insult).toBe(false);
+        expect(classifyText("мы ребята из школы", "ru").insult).toBe(false);
+    });
+
+    it("точные словоформы сук- и бля-семейств детектятся", () => {
+        expect(classifyText("ты сука", "ru").insult).toBe(true);
+        expect(classifyText("все суки", "ru").insult).toBe(true);
+        expect(classifyText("вот сучка", "ru").insult).toBe(true);
+        expect(classifyText("ну блять", "ru").insult).toBe(true);
+    });
+});
+
 describe("пороги и тексты", () => {
     it("счётчик растёт на оскорблении и обнуляется на чистом сообщении", () => {
         const insult = { insult: true, forbidden: false, changeTask: false };

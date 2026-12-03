@@ -97,7 +97,7 @@
     "popular": "Best value",
     "perMonth": "/mo",
     "perYear": "/yr",
-    "yearlyHint": "${{price}}/mo billed yearly",
+    "yearlyHint": "{{price}}/mo billed yearly",
     "features": {
       "lessons": "Lessons with an AI tutor",
       "lessonsLimit": "1 new a day",

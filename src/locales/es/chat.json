@@ -9,6 +9,9 @@
     "task": "Primera tarea",
     "example": "Ejemplo: {{text}}"
   },
+  "notice": {
+    "quotaReset": "Límite de mensajes renovado: empezó un nuevo día."
+  },
   "plan": {
     "title": "Objetivo de la lección",
     "rule": "Regla: {{rule}}",

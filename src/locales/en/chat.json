@@ -9,6 +9,9 @@
     "task": "First task",
     "example": "Example: {{text}}"
   },
+  "notice": {
+    "quotaReset": "Message limit refreshed: a new day started."
+  },
   "plan": {
     "title": "Lesson goal",
     "rule": "Rule: {{rule}}",

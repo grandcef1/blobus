@@ -2520,6 +2520,70 @@ describe("дорожная карта: два урока подряд", () => {
     }, 60_000);
 });
 
+describe("entitlements: бюджет плана", () => {
+    /** Новый подтверждённый пользователь без сессии: строка entitlements создаётся тестом явно. */
+    async function freshUser(): Promise<string> {
+        return createConfirmedUser(`${EMAIL_PREFIX}-budget-${randomUUID()}@example.test`, PASSWORD);
+    }
+
+    it("insert pro без бюджета даёт 5M, явный положительный бюджет сохраняется", async () => {
+        const admin = createAdminClient();
+        const proId = await freshUser();
+        const explicitId = await freshUser();
+        const pro = await admin
+            .from("entitlements")
+            .insert({ user_id: proId, plan: "pro" })
+            .select("monthly_token_budget")
+            .single();
+        const explicit = await admin
+            .from("entitlements")
+            .insert({ user_id: explicitId, plan: "pro", monthly_token_budget: 1_234_567 })
+            .select("monthly_token_budget")
+            .single();
+
+        expect(pro.error).toBeNull();
+        expect(pro.data?.monthly_token_budget).toBe(5_000_000);
+        expect(explicit.error).toBeNull();
+        expect(explicit.data?.monthly_token_budget).toBe(1_234_567);
+    }, 30_000);
+
+    it("update free→pro даёт 5M, pro→free даёт 300k", async () => {
+        const admin = createAdminClient();
+        const userId = await freshUser();
+        const created = await admin.rpc("get_or_create_entitlements", { p_user_id: userId });
+
+        expect(created.error).toBeNull();
+
+        const free = await admin
+            .from("entitlements")
+            .select("monthly_token_budget")
+            .eq("user_id", userId)
+            .single();
+
+        expect(free.data?.monthly_token_budget).toBe(300_000);
+
+        const upgraded = await admin
+            .from("entitlements")
+            .update({ plan: "pro" })
+            .eq("user_id", userId)
+            .select("monthly_token_budget")
+            .single();
+
+        expect(upgraded.error).toBeNull();
+        expect(upgraded.data?.monthly_token_budget).toBe(5_000_000);
+
+        const downgraded = await admin
+            .from("entitlements")
+            .update({ plan: "free" })
+            .eq("user_id", userId)
+            .select("monthly_token_budget")
+            .single();
+
+        expect(downgraded.error).toBeNull();
+        expect(downgraded.data?.monthly_token_budget).toBe(300_000);
+    }, 30_000);
+});
+
 describe("модерация чата", () => {
     /** Строка модерации пользователя: счётчик подряд и срок паузы. */
     async function moderationRow(userId: string) {

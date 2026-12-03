@@ -35,8 +35,10 @@ export const PLANS: Readonly<Record<PlanId, Plan>> = {
     },
     pro: {
         id: "pro",
-        priceUsd: 3,
-        yearlyPriceUsd: 29,
+        // ARCHITECT: маркетинговая цена Pro — 6.99 usd в месяц; годовая сохраняет прежнюю скидку (29/3 от 3 usd),
+        // поэтому пересчитана от новой цены и округлена до двух знаков: 6.99 * 29 / 3 = 67.57.
+        priceUsd: 6.99,
+        yearlyPriceUsd: 67.57,
         messagesLimit: 300,
         lessonsLimit: 10,
         featureKeys: ["lessons", "modes", "memory", "voice"],

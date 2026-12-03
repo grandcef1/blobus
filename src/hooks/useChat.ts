@@ -68,6 +68,8 @@ interface ChatCommon {
     readonly turnsLeft: number | null;
     /** Слова, употреблённые учеником сами: отдельный смысл от «показано»; null — данных нет. */
     readonly wordsProduced: number | null;
+    /** Смена дня: остаток сообщений вырос относительно прошлого чтения; мок-лента — false. */
+    readonly quotaResetNotice: boolean;
     readonly send: (text: string) => void;
     /**
      * Ответ на задание: отдельный вызов /chat/quiz-answer. Верность считает сервер, а полученная вторая часть
@@ -198,6 +200,8 @@ function useMockChat(sessionId: string): MockChatResult {
         // ARCHITECT: мок-лента серверных счётчиков не имеет: null для ходов и ноль употреблённых слов.
         turnsLeft: null,
         wordsProduced: 0,
+        // ARCHITECT: мок-лента не знает серверной квоты: подсказки о смене дня нет.
+        quotaResetNotice: false,
         session,
         send,
         // ARCHITECT: в мок-ленте задание проверяется на месте (QuizCard): отдельного вызова у неё нет.
@@ -273,6 +277,12 @@ function useRealChat(sessionId: string): RealChatResult {
     // ARCHITECT: пауза и счётчики шапки приходят от сервера (история и done): клиент их только показывает,
     // поэтому они живут рядом с состоянием, а не считаются из ленты (§16.8, ТЗ-8).
     const [header, setHeader] = useState<ChatHeaderState>(NO_HEADER);
+    // ARCHITECT: остаток прошлого чтения: рост messagesLeft означает смену дня (UTC), и подсказка ставится один раз.
+    const messagesLeftRef = useRef<{
+        readonly sessionId: string;
+        readonly value: number | null;
+    } | null>(null);
+    const [quotaResetNotice, setQuotaResetNotice] = useState(false);
     const abortRef = useRef<AbortController | null>(null);
     // ARCHITECT: последний отправленный текст живёт в ref: после обрыва повтор отправляет именно его, а не
     // то, что пользователь успел набрать в поле заново.
@@ -281,8 +291,28 @@ function useRealChat(sessionId: string): RealChatResult {
     // ARCHITECT: 401 терминальный (apiStream уже пробовал refresh) уходит в общий хук: тост и редирект — его.
     useAuthExpiry(expired, expired === null);
 
+    /** Остаток новой истории/ответа: рост относительно прошлого значения — один раз на смену дня. */
+    const trackMessagesLeft = useCallback(
+        (next: number | null): void => {
+            const previous = messagesLeftRef.current;
+
+            if (
+                previous !== null &&
+                previous.sessionId === sessionId &&
+                previous.value !== null &&
+                next !== null &&
+                next > previous.value
+            )
+                setQuotaResetNotice(true);
+
+            messagesLeftRef.current = { sessionId, value: next };
+        },
+        [sessionId]
+    );
+
     const applyHistory = useCallback(
         (history: ChatHistory): void => {
+            trackMessagesLeft(history.messagesLeft);
             // ARCHITECT: пауза и счётчики из истории: пауза переживает перезагрузку ленты (§ ТЗ-8).
             setHeader({
                 cooldownUntil: history.cooldownUntil,
@@ -320,7 +350,7 @@ function useRealChat(sessionId: string): RealChatResult {
                 error: null,
             }));
         },
-        [sessionId]
+        [sessionId, trackMessagesLeft]
     );
 
     const applyHistoryFailure = useCallback(
@@ -374,6 +404,8 @@ function useRealChat(sessionId: string): RealChatResult {
             const controller = new AbortController();
             abortRef.current = controller;
             pendingRef.current = { content };
+            // ARCHITECT: подсказка о смене дня живёт до следующей отправки ученика.
+            setQuotaResetNotice(false);
 
             const assistantId = crypto.randomUUID();
             const placeholder: ChatFeedMessage = {
@@ -473,6 +505,7 @@ function useRealChat(sessionId: string): RealChatResult {
                     turnsLeft: reply.turnsLeft ?? null,
                     messagesLeft: reply.messagesLeft ?? reply.usage.messagesRemaining,
                 });
+                trackMessagesLeft(reply.messagesLeft ?? reply.usage.messagesRemaining);
 
                 // ARCHITECT: вторая часть хода — отдельное сообщение: сначала читают разбор, потом появляется
                 // следующая активность. Обрыв во время паузы её не показывает, но сервер её уже сохранил, и
@@ -538,7 +571,7 @@ function useRealChat(sessionId: string): RealChatResult {
                 }));
             }
         },
-        [sessionId, t]
+        [sessionId, t, trackMessagesLeft]
     );
 
     // ARCHITECT: ответ на задание — отдельный вызов /chat/quiz-answer: верность сверяет сервер, а отпущенная
@@ -548,6 +581,7 @@ function useRealChat(sessionId: string): RealChatResult {
         async (serverId: string, answer: string): Promise<void> => {
             const controller = new AbortController();
             abortRef.current = controller;
+            setQuotaResetNotice(false);
 
             try {
                 const result = await sendQuizAnswer({ messageId: serverId, answer });
@@ -677,13 +711,14 @@ function useRealChat(sessionId: string): RealChatResult {
                 wordsTotal: extended.wordsTotal,
                 messagesLeft: extended.messagesLeft,
             }));
+            trackMessagesLeft(extended.messagesLeft);
             await reloadHistory();
         } catch (failure) {
             if (!controller.signal.aborted) await lessonFailure(failure);
         } finally {
             abortRef.current = null;
         }
-    }, [lessonFailure, reloadHistory, sessionId]);
+    }, [lessonFailure, reloadHistory, sessionId, trackMessagesLeft]);
 
     // ARCHITECT: новый урок: план берётся из ответа, офер снимается, история перечитывается — приветствие и
     // первое задание нового урока встают в ленту без перезагрузки страницы.
@@ -758,6 +793,7 @@ function useRealChat(sessionId: string): RealChatResult {
         wordsProduced: header.wordsProduced,
         turnsLeft: header.turnsLeft,
         messagesLeft: header.messagesLeft,
+        quotaResetNotice,
         isAwaitingFollowUp: live.awaitingFollowUp,
         error: live.error,
         messagesRemaining: live.messagesRemaining,

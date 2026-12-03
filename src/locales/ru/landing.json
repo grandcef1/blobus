@@ -97,7 +97,7 @@
     "popular": "Лучшая цена",
     "perMonth": "/мес",
     "perYear": "/год",
-    "yearlyHint": "${{price}}/мес при оплате за год",
+    "yearlyHint": "{{price}}/мес при оплате за год",
     "features": {
       "lessons": "Уроки с ИИ-репетитором",
       "lessonsLimit": "1 новый в день",

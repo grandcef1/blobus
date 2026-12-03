@@ -26,15 +26,11 @@ export interface Feature {
 export interface PricingPlan {
     readonly id: PlanId;
     readonly nameKey: "pricing.plans.free.name" | "pricing.plans.pro.name";
-    readonly descriptionKey:
-        | "pricing.plans.free.description"
-        | "pricing.plans.pro.description";
+    readonly descriptionKey: "pricing.plans.free.description" | "pricing.plans.pro.description";
     readonly monthlyPrice: number;
     readonly yearlyPrice: number;
     readonly ctaKey: "pricing.plans.free.cta" | "pricing.plans.pro.cta";
-    readonly ctaSecondaryKey:
-        | "pricing.plans.free.ctaSecondary"
-        | "pricing.plans.pro.ctaSecondary";
+    readonly ctaSecondaryKey: "pricing.plans.free.ctaSecondary" | "pricing.plans.pro.ctaSecondary";
     readonly highlighted: boolean;
 }
 
@@ -80,4 +76,3 @@ export const PRICING_PLANS: readonly PricingPlan[] = [
         highlighted: PLANS.pro.highlighted,
     },
 ];
-

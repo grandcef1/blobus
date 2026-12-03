@@ -97,7 +97,7 @@
     "popular": "Mejor precio",
     "perMonth": "/mes",
     "perYear": "/año",
-    "yearlyHint": "${{price}}/mes con pago anual",
+    "yearlyHint": "{{price}}/mes con pago anual",
     "features": {
       "lessons": "Clases con un tutor de IA",
       "lessonsLimit": "1 nueva al día",

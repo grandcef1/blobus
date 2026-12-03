@@ -218,7 +218,17 @@ export function RealChatView() {
                     </p>
                 </div>
             ) : (
-                <ChatInput disabled={chat.isStreaming} onSend={chat.send} />
+                <>
+                    {chat.quotaResetNotice && (
+                        <p
+                            aria-live="polite"
+                            className="shrink-0 px-3 pt-2 text-xs text-[#f0f0f5]/50 md:px-6"
+                        >
+                            {tChat("notice.quotaReset")}
+                        </p>
+                    )}
+                    <ChatInput disabled={chat.isStreaming} onSend={chat.send} />
+                </>
             )}
         </div>
     );

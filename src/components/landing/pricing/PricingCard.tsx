@@ -9,6 +9,7 @@
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { useAuthStore } from "@/store/auth";
+import { formatUsd } from "@/lib/format";
 import type { PricingPlan, BillingPeriod } from "./data";
 import { FEATURES } from "./data";
 import { FeatureTable } from "./FeatureTable";
@@ -29,7 +30,7 @@ const QUIET_SURFACE = "border-white/10 bg-black";
 
 export function PricingCard({ plan, billingPeriod }: PricingCardProps) {
     const navigate = useNavigate();
-    const { t } = useTranslation("landing");
+    const { t, i18n } = useTranslation("landing");
     const isAuthenticated = useAuthStore((state) => state.user !== null);
 
     const handleCTA = () => {
@@ -87,13 +88,15 @@ export function PricingCard({ plan, billingPeriod }: PricingCardProps) {
 
                         <div className="mb-6 text-center">
                             <div className="flex items-baseline justify-center gap-1">
-                                <span className="text-5xl font-bold text-[#f0f0f5]">${price}</span>
+                                <span className="text-5xl font-bold text-[#f0f0f5]">
+                                    {formatUsd(price, i18n.language)}
+                                </span>
                                 <span className="text-sm text-[#f0f0f5]/60">{period}</span>
                             </div>
                             {billingPeriod === "year" && plan.yearlyPrice > 0 && (
                                 <p className="mt-1 text-xs text-[#f0f0f5]/40">
                                     {t("pricing.yearlyHint", {
-                                        price: Math.round(plan.yearlyPrice / 12),
+                                        price: formatUsd(plan.yearlyPrice / 12, i18n.language),
                                     })}
                                 </p>
                             )}

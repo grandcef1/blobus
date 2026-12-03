@@ -66,18 +66,63 @@ describe("classifyText", () => {
 });
 
 describe("classify с модельным сигналом", () => {
-    it("модель добавляет срабатывание, но не отменяет серверное", () => {
-        expect(
-            classify("ok", "en", { tone: "insult", topic: "neutral", changeTask: false })
-        ).toMatchObject({ insult: true, forbidden: false });
+    // ARCHITECT: с ТЗ-9 решение принимает только серверный лексикон: модельный сигнал safety остаётся в ответе
+    // модели для наблюдаемости, но вердикт и счётчик подряд не двигает.
+    const INSULT_MODEL = { tone: "insult" as const, topic: "neutral" as const, changeTask: false };
+
+    it("модельный safety insult не меняет вердикт сервера", () => {
+        expect(classify("всё хорошо", "ru", INSULT_MODEL)).toEqual({
+            insult: false,
+            forbidden: false,
+            changeTask: false,
+        });
+        expect(classify("ok", "en", INSULT_MODEL).insult).toBe(false);
+    });
+
+    it("модельный safety insult не поднимает счётчик подряд", () => {
+        expect(nextInsultStreak(0, classify("всё хорошо", "ru", INSULT_MODEL))).toBe(0);
+    });
+
+    it("вердикт решает серверный лексикон и без модели", () => {
         expect(
             classify("politics now", "en", { tone: "neutral", topic: "neutral", changeTask: false })
         ).toMatchObject({ insult: false, forbidden: true });
-        // ARCHITECT: лексикон сервера приоритетнее: «отговорить» сервер от детекта модель не может.
         expect(
             classify("ты идиот", "ru", { tone: "neutral", topic: "neutral", changeTask: false })
         ).toMatchObject({ insult: true });
         expect(classify("another task please", "en", null).changeTask).toBe(true);
+    });
+});
+
+describe("нормализация: регистр, ё, повторы, раскладка", () => {
+    it("мат в верхнем регистре и с ё детектится", () => {
+        expect(classifyText("ТЫ ИДИОТ", "ru").insult).toBe(true);
+        expect(classifyText("ёбаный день", "ru").insult).toBe(true);
+        expect(classifyText("ты хуёвый", "ru").insult).toBe(true);
+    });
+
+    it("повторы букв внутри слова не обходят детект", () => {
+        expect(classifyText("ты идиоооот", "ru").insult).toBe(true);
+        expect(classifyText("сууука", "ru").insult).toBe(true);
+        expect(normalizeModerationText("идиооот")).toBe("идиот");
+    });
+
+    it("пробелы и дефис внутри слова не обходят детект", () => {
+        expect(classifyText("х у й", "ru").insult).toBe(true);
+        expect(classifyText("ду-рак", "ru").insult).toBe(true);
+        expect(normalizeModerationText("ду-рак")).toBe("дурак");
+    });
+
+    it("неверная раскладка qwerty→йцукен детектится тем же лексиконом", () => {
+        // «rhtnby» — это «кретин», набранное в английской раскладке.
+        expect(classifyText("rhtnby", "ru").insult).toBe(true);
+        expect(classifyText("lehfr", "ru").insult).toBe(true);
+    });
+
+    it("нейтральный текст раскладкой не ломается и не детектится", () => {
+        expect(classifyText("I pay the rent every month", "en").insult).toBe(false);
+        expect(classifyText("это скучно и неинтересно, не хочу", "ru").insult).toBe(false);
+        expect(classifyText("hello again", "ru").insult).toBe(false);
     });
 });
 

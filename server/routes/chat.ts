@@ -43,6 +43,7 @@ import {
     applyTurn,
     buildLessonState,
     closeTask,
+    correctionTrace,
     errorQuiz,
     extendLesson,
     fallbackWordCard,
@@ -50,6 +51,7 @@ import {
     normalizeSentence,
     producedWordIn,
     quizSentenceOf,
+    quizTrace,
     quizWordIn,
     readLessonDocument,
     resolveLessonQuiz,
@@ -59,7 +61,7 @@ import {
     verifyQuizAnswer,
     withPendingTask,
 } from "../chat/lessonState.ts";
-import type { LessonState, LessonWordView, PendingTask } from "../chat/lessonState.ts";
+import type { LessonState, LessonWordView, PendingTask, TurnTrace } from "../chat/lessonState.ts";
 import {
     COOLDOWN_SECONDS,
     INSULT_LIMIT,
@@ -203,6 +205,20 @@ function writeSse(res: Response, event: "delta" | "done" | "error", data: unknow
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
+// ARCHITECT: одна строка лога на ход: источник викторины и правок видно без текста сообщений и PII (§16.11).
+// Идемпотентность: строка пишется ровно один раз на ход, повторов и дублей trace нет.
+function logTurnTrace(lessonId: string, turnIndex: number, trace: TurnTrace): void {
+    console.log(
+        JSON.stringify({
+            level: "info",
+            msg: "chat.turn_trace",
+            lessonId,
+            turnIndex,
+            trace,
+        })
+    );
+}
+
 /** Резерв не состоялся из-за лимита: отказ по квоте отличается от сбоя БД по тексту исключения. */
 function isQuotaExhausted(error: { readonly message?: string } | null): boolean {
     return error !== null && (error.message ?? "").includes(QUOTA_EXHAUSTED);
@@ -296,7 +312,10 @@ function previousMessageOf(messages: readonly ChatHistoryMessage[]): string | nu
     return null;
 }
 
-/** История сессии читается пользовательским клиентом под RLS select-own (§16.5). */
+// ARCHITECT: история читается только текущего урока (последняя строка lessons), а не сессии целиком: промпт,
+// lastQuiz, previousMessage и canned-приветствие нового урока не тянут задания прошлых — урок изолирован. Лента
+// GET /history по-прежнему собирается по всем урокам сессии.
+/** История текущего урока читается пользовательским клиентом под RLS select-own (§16.5). */
 async function readHistory(
     env: SupabaseEnv,
     accessToken: string,
@@ -309,7 +328,7 @@ async function readHistory(
         .eq("session_id", sessionId)
         .order("started_at", { ascending: false })
         .order("id", { ascending: false })
-        .limit(10);
+        .limit(1);
 
     if (lessons.error !== null) throw lessons.error;
 
@@ -502,6 +521,39 @@ async function recentSeeds(
     return seeds;
 }
 
+/**
+ * Память последних пяти уроков пользователя для старта нового урока: сцены и открывающие вопросы, которые он
+ * не повторяет. Читается сервисным клиентом после проверки владения сессией (как и старт урока), поэтому в
+ * память попадают уроки только этого ученика.
+ */
+async function recentLessonMemory(
+    client: ServiceClient,
+    userId: string
+): Promise<{ readonly seeds: string[]; readonly openings: string[] }> {
+    const rows = await client
+        .from("lessons")
+        .select("plan, sessions!inner(user_id)")
+        .eq("sessions.user_id", userId)
+        .order("started_at", { ascending: false })
+        .limit(RECENT_SEED_LESSONS);
+
+    if (rows.error !== null) throw rows.error;
+
+    const seeds: string[] = [];
+    const openings: string[] = [];
+
+    for (const row of rows.data ?? []) {
+        const state = readLessonDocument(row.plan)?.state;
+
+        if (state === null || state === undefined) continue;
+
+        seeds.push(state.seed);
+        if (state.opening !== null) openings.push(state.opening);
+    }
+
+    return { seeds, openings };
+}
+
 /** Урок сессии: строка в БД, план карточки цели и состояние движка (null — состояние ещё не собиралось). */
 interface ResolvedLesson {
     readonly id: string;
@@ -640,10 +692,38 @@ export async function startNextLesson(
         locale,
         roadmap: await loadRoadmap(client, { userId: input.userId, level, mode, locale }),
     });
-    // ARCHITECT: состояние нового урока собирается так же, как в приветствии: opening сцены пишет сервер,
-    // поэтому первый экран урока не пустой, а сцена первого хода совпадает с записанной.
-    const scene = buildLessonState({ level, mode, locale, plan, turnsLeft: 0 });
-    const opening = buildOpening({ sceneId: scene.seed, level, locale });
+    // ARCHITECT: состояние нового урока собирается заново (buildLessonState — свежее, без pendingTask): первый
+    // экран не пустой, а сцена первого хода совпадает с записанной. Сцены последних пяти уроков исключаются,
+    // поэтому новый урок не тащит сцену прошлого и не повторяет открывающий вопрос.
+    const memory = await recentLessonMemory(client, input.userId);
+    let scene = buildLessonState({
+        level,
+        mode,
+        locale,
+        plan,
+        turnsLeft: 0,
+        excludeSeeds: memory.seeds,
+        lessonIndex: memory.seeds.length,
+    });
+    let opening = buildOpening({ sceneId: scene.seed, level, locale });
+    // ARCHITECT: открытие совпадает с прошлым только если сцены исчерпаны: тогда сцена сдвигается, пока вопрос
+    // не станет новым. Обычно достаточно исключения сцен — вопрос у каждой сцены свой.
+    for (
+        let step = 0;
+        step < memory.seeds.length && opening !== "" && memory.openings.includes(opening);
+        step += 1
+    ) {
+        scene = buildLessonState({
+            level,
+            mode,
+            locale,
+            plan,
+            turnsLeft: 0,
+            excludeSeeds: [...memory.seeds, scene.seed],
+            lessonIndex: memory.seeds.length,
+        });
+        opening = buildOpening({ sceneId: scene.seed, level, locale });
+    }
     const document =
         opening === "" ? { plan, state: scene } : { plan, state: { ...scene, opening } };
     const created = await client
@@ -1643,6 +1723,21 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             for (const [name, value] of Object.entries(SSE_HEADERS)) res.setHeader(name, value);
 
             res.flushHeaders();
+            // ARCHITECT: trace хода паузы и редиректа: викторину собрал сервер (или её нет), правок у сервера нет.
+            const trace: TurnTrace = {
+                stage: directives.stage,
+                pacing: directives.pacing,
+                quizSource: quiz === null ? "none" : "bank",
+                quizReason: quiz === null ? "none" : "missing",
+                corrSource: "none",
+                corrReason: "none",
+                wordDue: directives.wordDue,
+                wrap: directives.wrap,
+                offer: nextState.wrap_offer,
+            };
+
+            logTurnTrace(lesson.id, directives.turnIndex, trace);
+
             writeSse(res, "done", {
                 reply: replyText,
                 followUp: null,
@@ -1657,6 +1752,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 reveal: null,
                 words: [],
                 voiceId: tutor.voiceId,
+                trace,
                 usage: {
                     promptTokens: 0,
                     completionTokens: 0,
@@ -2074,7 +2170,34 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 if (removed.error !== null) throw removed.error;
             }
 
-            const done: ChatDonePayload = {
+            // ARCHITECT: trace хода — источник и причина викторины и правок, режим, слово и итог: диагностика
+            // без текста сообщений. Источники считают чистые классификаторы движка, поэтому логика не дублируется.
+            const quizInfo = quizTrace(state, {
+                shown: shownQuiz,
+                modelQuiz,
+                errorCard,
+                fallbackWord: quizFallbackWord,
+                required: quizWanted || directives.quizRequired,
+            });
+            const corrInfo = correctionTrace({
+                count: corrections.length,
+                cyrillic,
+                hasCards: cards !== null,
+                hasCorrected: (cards?.correctedMessage ?? "").trim() !== "",
+            });
+            const trace: TurnTrace = {
+                stage: directives.stage,
+                pacing: directives.pacing,
+                quizSource: quizInfo.source,
+                quizReason: quizInfo.reason,
+                corrSource: corrInfo.source,
+                corrReason: corrInfo.reason,
+                wordDue: directives.wordDue,
+                wrap: directives.wrap,
+                offer: nextState.wrap_offer,
+            };
+            // ARCHITECT: trace уходит клиенту аддитивным полем done: контракт не меняется, поле только добавляется.
+            const done: ChatDonePayload & { readonly trace: TurnTrace } = {
                 reply: replyText,
                 // ARCHITECT: вторая часть необязательна: без неё ход остаётся одним сообщением (§16.8).
                 followUp: followUpText,
@@ -2094,9 +2217,11 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 // не уходят — в этом и единственный момент, когда список раскрывается (§16.6).
                 words: wrappedWords,
                 voiceId: tutor.voiceId,
+                trace,
                 usage: { ...usage, messagesRemaining: reserve.data.messages_remaining },
             };
 
+            logTurnTrace(lesson.id, directives.turnIndex, trace);
             writeSse(res, "done", done);
         } catch {
             // ARCHITECT: отказ, обрыв и битый ответ возвращают резерв, а прерванная пара сообщений не

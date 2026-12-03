@@ -18,8 +18,9 @@ export interface ModerationVerdict {
 }
 
 /**
- * Нормализация текста: регистр, диакритика, ё и знаки — сравнение идёт по словам, а не по подстрокам, поэтому
- * «идиот!» и «ИДИОТ» срабатывают одинаково.
+ * Нормализация текста: регистр, диакритика, ё, схлопывание повторов букв и дефисы внутри слова — сравнение идёт
+ * по словам, а не по подстрокам, поэтому «идиот!», «ИДИОТ» и «идиооот» срабатывают одинаково, а «ду-рак» — как
+ * «дурак».
  */
 export function normalizeModerationText(text: string): string {
     return (
@@ -28,6 +29,11 @@ export function normalizeModerationText(text: string): string {
             .normalize("NFD")
             .replace(/[\u0300-\u036f]/g, "")
             .replace(/ё/g, "е")
+            // ARCHITECT: растянутые буквы («идиооот», «сууука») схлопываются до одной: иначе лишняя буква
+            // обходила бы лексикон (§ канон ТЗ-9).
+            .replace(/([a-zа-я])\1{2,}/gu, "$1")
+            // ARCHITECT: дефис внутри слова склеивает его: «ду-рак» — то же слово, что «дурак».
+            .replace(/-/g, "")
             // ARCHITECT: кириллица входит в разрешённый набор: иначе русская реплика нормализовалась бы в пустую
             // строку и лексикон не увидел бы ни одного слова (§ канон ТЗ-7).
             .replace(/[^a-z0-9а-я\s]+/g, " ")
@@ -36,13 +42,64 @@ export function normalizeModerationText(text: string): string {
     );
 }
 
+/**
+ * Термин лексикона приводится к тому же виду, что и текст: нормализация убирает диакритику (в том числе у «й»),
+ * поэтому основа со «й» совпала бы с нормализованной репликой только в нормализованном виде. Звёздочка основы
+ * сохраняется.
+ */
+function normalizedTerm(term: string): string {
+    const stem = term.endsWith("*");
+    const base = normalizeModerationText(stem ? term.slice(0, -1) : term);
+
+    return `${base}${stem ? "*" : ""}`;
+}
+
+// ARCHITECT: латинская буква на той же физической клавише, что и русская: так выглядит реплика, набранная в
+// английской раскладке вместо русской («rhtnby» — «кретин»). Вердикт решает лексикон, а раскладка лишь даёт
+// ему канонический вид.
+const QWERTY_TO_JCUKEN: Record<string, string> = {
+    q: "й",
+    w: "ц",
+    e: "у",
+    r: "к",
+    t: "е",
+    y: "н",
+    u: "г",
+    i: "ш",
+    o: "щ",
+    p: "з",
+    a: "ф",
+    s: "ы",
+    d: "в",
+    f: "а",
+    g: "п",
+    h: "р",
+    j: "о",
+    k: "л",
+    l: "д",
+    z: "я",
+    x: "ч",
+    c: "с",
+    v: "м",
+    b: "и",
+    n: "т",
+    m: "ь",
+};
+
+/** Переводит латиницу в раскладку йцукен: остальные символы остаются собой, поэтому кириллица не портится. */
+function toCyrillicLayout(text: string): string {
+    return text.toLowerCase().replace(/[a-z]/g, (char) => QWERTY_TO_JCUKEN[char] ?? char);
+}
+
 // ARCHITECT: лексикон — прямые оскорбления и нецензурная брань. Сексуальная лексика и обычная грубость без
 // оскорбления сюда не входят: это не запрещённая тема, и наказывать за них нечего (§ канон).
 // Слова со звёздочкой — основы: они ловят словоформы («идиотка», «идиоты»).
 const INSULT_WORDS: Record<ModerationLocale, readonly string[]> = {
     ru: [
-        "дурак",
-        "дура",
+        // ARCHITECT: основы без звёздочки и со звёздочкой вместе: звёздочка ловит словоформы, поэтому «дурак*»
+        // покрывает и «дураки», а «сук*» — и «сука». Растянутые и разорванные буквы снимает нормализация.
+        "дурак*",
+        "дура*",
         "идиот*",
         "дебил*",
         "кретин*",
@@ -52,19 +109,29 @@ const INSULT_WORDS: Record<ModerationLocale, readonly string[]> = {
         "тупость",
         "придур*",
         "мудак*",
+        "мудил*",
         "мразь",
         "тварь",
-        "ублюдок",
+        "ублюдок*",
         "лох",
         "хуй*",
+        "хуя*",
         "хуе*",
+        "хуев*",
+        "хуйн*",
         "бля*",
-        "сука",
+        "бляд*",
+        "сука*",
+        "сук*",
         "пизд*",
         "говно",
         "дерьмо",
-        "нахуй",
+        "нахуй*",
+        "еба*",
         "ебан*",
+        "ебать*",
+        "заеб*",
+        "гондон*",
         "заткнись",
     ],
     en: [
@@ -244,47 +311,71 @@ const CHANGE_TASK_PHRASES: Record<ModerationLocale, readonly string[]> = {
     es: ["otra tarea", "otro ejercicio", "cambia la tarea", "cambiar la tarea", "otra actividad"],
 };
 
-/** Слово лексикона: основа со звёздочкой ловит словоформы, слово без неё совпадает целиком. */
+/**
+ * Слово лексикона: основа со звёздочкой ловит словоформы, слово без неё совпадает целиком. Термин берётся в
+ * нормализованном виде, поэтому основа со «й» («нахуй», «хуй») совпадает с нормализованной репликой.
+ */
 function matchesWord(word: string, terms: readonly string[]): boolean {
-    return terms.some((term) =>
-        term.endsWith("*") ? word.startsWith(term.slice(0, -1)) : word === term
-    );
+    return terms.some((term) => {
+        const normalized = normalizedTerm(term);
+
+        return normalized.endsWith("*")
+            ? word.startsWith(normalized.slice(0, -1))
+            : word === normalized;
+    });
 }
 
 /** Срабатывание по фразам: сверяется нормализованная строка целиком. */
 function matchesPhrase(text: string, phrases: readonly string[]): boolean {
-    return phrases.some((phrase) => text.includes(phrase));
+    return phrases.some((phrase) => text.includes(normalizedTerm(phrase)));
 }
 
-/** Что сервер видит в реплике ученика сам, без модели: оскорбление, запретная тема, просьба сменить задание. */
-export function classifyText(text: string, locale: ModerationLocale): ModerationVerdict {
-    const normalized = normalizeModerationText(text);
+/**
+ * Вердикт по нормализованному тексту: слова, склейка без пробелов и фразы. Склейка ловит реплику с пробелами
+ * внутри слова («х у й», «ду рак»): тем же лексиконом она сверяется как одно слово, а подстрокой внутри неё — нет.
+ */
+function classifyNormalized(normalized: string, locale: ModerationLocale): ModerationVerdict {
     const words = normalized === "" ? [] : normalized.split(" ");
+    const squashed = normalized.replace(/ /g, "");
 
     return {
         insult:
             words.some((word) => matchesWord(word, INSULT_WORDS[locale])) ||
+            matchesWord(squashed, INSULT_WORDS[locale]) ||
             matchesPhrase(normalized, INSULT_PHRASES[locale]),
-        forbidden: words.some((word) => matchesWord(word, FORBIDDEN_WORDS[locale])),
+        forbidden:
+            words.some((word) => matchesWord(word, FORBIDDEN_WORDS[locale])) ||
+            matchesWord(squashed, FORBIDDEN_WORDS[locale]),
         changeTask: matchesPhrase(normalized, CHANGE_TASK_PHRASES[locale]),
     };
 }
 
-// ARCHITECT: лексикон сервера приоритетнее модели: сигнал safety может добавить срабатывание, но не отменить
-// серверное. Модель не «отговаривает» сервер от детекта (§16.8).
-/** Вердикт хода: серверный лексикон плюс необязательный модельный сигнал safety. */
+/** Что сервер видит в реплике ученика сам, без модели: оскорбление, запретная тема, просьба сменить задание. */
+export function classifyText(text: string, locale: ModerationLocale): ModerationVerdict {
+    const own = classifyNormalized(normalizeModerationText(text), locale);
+    // ARCHITECT: латинская реплика в русской раскладке — тот же текст, набранный вслепую: лексикон решает по
+    // кириллической версии, поэтому смена раскладки обходом не является (§ канон ТЗ-9).
+    const layout = classifyNormalized(normalizeModerationText(toCyrillicLayout(text)), locale);
+
+    return {
+        insult: own.insult || layout.insult,
+        forbidden: own.forbidden || layout.forbidden,
+        changeTask: own.changeTask || layout.changeTask,
+    };
+}
+
+// ARCHITECT: решение о ходу принимает только серверный лексикон: модельный сигнал safety остаётся в ответе
+// модели для наблюдаемости, но вердикт и счётчик подряд больше не двигает (§16.8). Параметр не читается
+// намеренно — сигнал не входит в решение.
+/** Вердикт хода: решение принимает серверный лексикон, модельный сигнал в него не входит. */
 export function classify(
     text: string,
     locale: ModerationLocale,
     model: ModelSafety | null
 ): ModerationVerdict {
-    const own = classifyText(text, locale);
+    void model;
 
-    return {
-        insult: own.insult || model?.tone === "insult",
-        forbidden: own.forbidden || model?.topic === "forbidden",
-        changeTask: own.changeTask || model?.changeTask === true,
-    };
+    return classifyText(text, locale);
 }
 
 /** Счётчик подряд: растёт на оскорбительном ходу и обнуляется на любом чистом (§ канон). */

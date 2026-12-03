@@ -226,6 +226,37 @@ export type LessonWordView = {
     readonly status: LessonWordStatus;
 };
 
+// ARCHITECT: диагностика хода (ТЗ-9): источник викторины и правок и причина каждого — их видно в логе без текста
+// сообщений. Схемы состояния и переходы это не меняет: trace живёт только в ответе и в строке лога.
+/** Источник викторины хода: из ошибки ученика, из банка слова, от модели или без викторины. */
+export type QuizSource = "error" | "bank" | "model" | "none";
+
+/** Почему модельная викторина не годится: повтор, пример карточки, скрытое слово или чужое слово. */
+export type QuizRejection = "repeat" | "example" | "hidden" | "unknown";
+
+/** Причина викторины: повод, по которому источник именно такой (нет материала, отказ модели, ошибка). */
+export type QuizReason =
+    "error" | "model" | "repeat" | "example" | "hidden" | "unknown" | "missing" | "empty" | "none";
+
+/** Источник правок: из диффа исправленного предложения, из подсказок модели или без правок. */
+export type CorrectionSource = "diff" | "hints" | "none";
+
+/** Причина правок: почему карточек нет или откуда они взялись. */
+export type CorrectionReason = "diff" | "hints" | "cyrillic" | "filtered" | "none";
+
+/** Диагностика хода: этап, темп, источник и причина викторины и правок, слово, итог и офер. */
+export interface TurnTrace {
+    readonly stage: LessonStage;
+    readonly pacing: PacingMode;
+    readonly quizSource: QuizSource;
+    readonly quizReason: QuizReason;
+    readonly corrSource: CorrectionSource;
+    readonly corrReason: CorrectionReason;
+    readonly wordDue: boolean;
+    readonly wrap: boolean;
+    readonly offer: boolean;
+}
+
 // ARCHITECT: строка jsonb пишется нашим кодом, но читается как недоверенная: битая форма — null, и состояние
 // собирается заново (§16.13). Границы совпадают с проверками схемы урока в БД.
 const LessonWordSchema = z.strictObject({
@@ -992,15 +1023,20 @@ export function fallbackQuiz(
  * Модельная викторина безопасна, если она не спойлерит и не повторяется: слово квиза не hidden (введено
  * ранее или карточкой этого хода), предложение новое и не равно примеру карточки. Квиз, не задевающий целевые
  * слова, спойлерить нечего — принимается как есть, а тип модели не перетирается маппингом (§6).
+ * null — карточка годится; иначе причина отказа, по ней роутер пишет trace.
  */
-function isSafeModelQuiz(state: LessonState, quiz: Quiz, currentWord: LessonWord | null): boolean {
+export function modelQuizRejection(
+    state: LessonState,
+    quiz: Quiz,
+    currentWord: LessonWord | null
+): QuizRejection | null {
     const signature = quizSentenceOf(quiz);
 
-    if (state.used_quiz_sentences.includes(signature)) return false;
+    if (state.used_quiz_sentences.includes(signature)) return "repeat";
 
     const term = quizWordIn(state.words, quiz);
 
-    if (term === null) return true;
+    if (term === null) return null;
 
     const word =
         state.words.find((item) => normalizeSentence(item.word) === normalizeSentence(term)) ??
@@ -1008,13 +1044,13 @@ function isSafeModelQuiz(state: LessonState, quiz: Quiz, currentWord: LessonWord
     const introducedThisTurn =
         currentWord !== null && normalizeSentence(currentWord.word) === normalizeSentence(term);
 
-    if (word === null) return false;
-    if (word.status === "hidden" && !introducedThisTurn) return false;
+    if (word === null) return "unknown";
+    if (word.status === "hidden" && !introducedThisTurn) return "hidden";
 
     const exampleFull = normalizeSentence(word.example);
     const exampleGap = normalizeSentence(gapOf(word.example, word.word));
 
-    return signature !== exampleFull && signature !== exampleGap;
+    return signature !== exampleFull && signature !== exampleGap ? null : "example";
 }
 
 /**
@@ -1028,7 +1064,8 @@ export function resolveLessonQuiz(
     type: ActivityType,
     fallbackWord: LessonWord | null = null
 ): Quiz | null {
-    if (modelQuiz !== null && isSafeModelQuiz(state, modelQuiz, fallbackWord)) return modelQuiz;
+    if (modelQuiz !== null && modelQuizRejection(state, modelQuiz, fallbackWord) === null)
+        return modelQuiz;
 
     // ARCHITECT: обязательная викторина не исчезает на ранних ходах: если введённых слов ещё нет, берём слово,
     // которое сервер вводит этим ходом (карточка показана выше), поэтому викторина строится из его банка.
@@ -1046,6 +1083,67 @@ export function resolveLessonQuiz(
     }
 
     return null;
+}
+
+/** Факты хода для trace викторины: что показал ход и почему сервер собрал её сам. */
+export interface QuizTraceInput {
+    /** Викторина, которая ушла клиенту: null — ход без викторины. */
+    readonly shown: Quiz | null;
+    /** Викторина модели: она же источник, если ушла клиенту без замены. */
+    readonly modelQuiz: Quiz | null;
+    /** Викторина, собранная из ошибки ученика. */
+    readonly errorCard: Quiz | null;
+    /** Слово, показанное карточкой этого хода: по нему строится серверная викторина. */
+    readonly fallbackWord: LessonWord | null;
+    /** Викторина была обязательна: без неё причина «нет материала». */
+    readonly required: boolean;
+}
+
+/**
+ * Источник и причина викторины хода для trace: ошибка ученика, принятая карточка модели или серверный банк
+ * (с причиной отказа модели). Логика отказа не дублируется — она в modelQuizRejection.
+ */
+export function quizTrace(
+    state: LessonState,
+    input: QuizTraceInput
+): { readonly source: QuizSource; readonly reason: QuizReason } {
+    if (input.errorCard !== null) return { source: "error", reason: "error" };
+    if (input.shown === null) return { source: "none", reason: input.required ? "empty" : "none" };
+    if (input.modelQuiz !== null && input.shown === input.modelQuiz)
+        return { source: "model", reason: "model" };
+    if (input.modelQuiz === null) return { source: "bank", reason: "missing" };
+
+    return {
+        source: "bank",
+        reason: modelQuizRejection(state, input.modelQuiz, input.fallbackWord) ?? "missing",
+    };
+}
+
+/** Факты хода для trace правок: сколько их и по какой ветке они собраны. */
+export interface CorrectionTraceInput {
+    /** Сколько правок ушло клиенту. */
+    readonly count: number;
+    /** Реплика кириллицей: правки не разбираются. */
+    readonly cyrillic: boolean;
+    /** Карточки модели пришли: отказ правок при них — отброс незначимого и выдуманного. */
+    readonly hasCards: boolean;
+    /** Модель дала исправленное предложение: правки собраны диффом, иначе — по подсказкам. */
+    readonly hasCorrected: boolean;
+}
+
+/** Источник и причина правок хода для trace: дифф, подсказки модели или отсутствие. */
+export function correctionTrace(input: CorrectionTraceInput): {
+    readonly source: CorrectionSource;
+    readonly reason: CorrectionReason;
+} {
+    if (input.count > 0)
+        return input.hasCorrected
+            ? { source: "diff", reason: "diff" }
+            : { source: "hints", reason: "hints" };
+    if (input.cyrillic) return { source: "none", reason: "cyrillic" };
+    if (!input.hasCards) return { source: "none", reason: "none" };
+
+    return { source: "none", reason: "filtered" };
 }
 
 /** Фрагмент правки глазами викторины по ошибке: «как было» и «как верно» ([fragment.after]). */

@@ -143,7 +143,7 @@ function GroupEntry({
             )}
 
             {message.cards !== null && (
-                <div className="flex flex-col gap-3 pl-11">
+                <div className="flex flex-col gap-4 pl-11">
                     <CorrectionsRow
                         corrections={message.cards.corrections.filter(
                             (correction) => correction.kind === "error"

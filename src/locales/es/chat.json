@@ -135,7 +135,8 @@
   "wrap": {
     "doneTitle": "Lección terminada",
     "progress": "Mostradas {{shown}} de {{total}} · usadas {{produced}}",
-    "nextTopic": "Próxima lección: {{topic}}",
+    "lead": "Lección terminada: {{rule}}.",
+    "next": "Siguiente lección: {{topic}}.",
     "paused": "Chat en pausa:",
     "newLesson": "Nueva lección",
     "consolidate": "Consolidar",
@@ -150,8 +151,6 @@
     }
   },
   "header": {
-    "words": "Palabras: {{introduced}}/{{total}}",
-    "messages": "Mensajes: {{left}}",
     "wordsShown": "Mostradas {{shown}} de {{total}}",
     "wordsProduced": "Usadas {{count}}",
     "turnsLeft": "Turnos de lección: {{count}}",

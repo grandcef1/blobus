@@ -78,7 +78,7 @@ describe("LessonWrapBlock", () => {
         );
 
         expect(
-            screen.getByText("Следующий урок: Past Simple для рассказа о прошлом")
+            screen.getByText("Следующий урок: Past Simple для рассказа о прошлом.")
         ).toBeInTheDocument();
     });
 

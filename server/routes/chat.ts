@@ -186,8 +186,37 @@ const HistoryMessageRowSchema = z.strictObject({
 /** Лимит тела: 6 сообщений в минуту на пользователя (middleware считает то же окно по IP). */
 const CHAT_WINDOW_MS = 60_000;
 const CHAT_MAX = 6;
-/** Длина content в схеме messages: ответ модели длиннее быть не может, но обрезка защищает вставку. */
+/** Лимит длины content в схеме messages: ответ модели длиннее быть не может, но обрезка защищает вставку. */
 const MESSAGE_MAX_CHARS = 4000;
+
+// ARCHITECT: детерминированный финал пишет сервер, а не модель: ровно две локализованные строки — правило урока
+// и отличная следующая тема. Тон без лести и без абзацев, поэтому итог не зависит от ответа модели (§ ТЗ-5).
+const WRAP_LINES: Record<
+    ExplanationLocale,
+    { readonly lead: (rule: string) => string; readonly next: (topic: string) => string }
+> = {
+    ru: {
+        lead: (rule) => `Урок завершён: ${rule}.`,
+        next: (topic) => `Следующий урок: ${topic}.`,
+    },
+    en: {
+        lead: (rule) => `Lesson finished: ${rule}.`,
+        next: (topic) => `Next lesson: ${topic}.`,
+    },
+    es: {
+        lead: (rule) => `Lección terminada: ${rule}.`,
+        next: (topic) => `Siguiente lección: ${topic}.`,
+    },
+};
+
+/** Текст итогового хода: строка правила и строка следующей темы из плана. */
+function wrapReply(plan: LessonPlan, locale: ExplanationLocale): string {
+    const lines = [WRAP_LINES[locale].lead(plan.rule)];
+
+    if (plan.nextTopic !== null) lines.push(WRAP_LINES[locale].next(plan.nextTopic));
+
+    return lines.join("\n");
+}
 /** Сколько ходов добавляет одно продление: не больше шести ходов и не меньше одного. */
 const MAX_EXTEND_TURNS = 6;
 /** Код Postgres «нарушение уникальности»: unique (user_id, lower(term)) гасит повтор слова. */
@@ -1863,6 +1892,124 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             return;
         }
 
+        // ARCHITECT: итоговый ход обслуживает сервер: модель не вызывается, токенов нет, текст — две
+        // детерминированные строки. Слова уходят блоком, а closed/offer считает applyTurn по тем же ресурсам,
+        // поэтому терминальная логика не меняется (§ ТЗ-5).
+        if (directives.wrap) {
+            const replyId = randomUUID();
+            const nextPlan = advancePlan(lesson.plan, { studentMessage: message, hasError: false });
+            const advanced = applyTurn(state, {
+                message,
+                previousMessage: previousMessageOf(history.messages),
+                hasError: false,
+                errorType: null,
+                quizCorrect: null,
+                introducedWord: null,
+                recognizedWord: null,
+                producedWord: producedWordIn(state.words, message),
+                pattern: null,
+                quizSentence: null,
+                tokens: 0,
+                turnsLeft: turnsLeftFor({
+                    messagesRemaining: reserve.data.messages_remaining,
+                    tokensMonth,
+                    recent: state.recent_contexts,
+                    targetTurns: state.target_turns,
+                    turnIndex: state.turn_index,
+                    monthlyBudget: limits.monthlyBudget,
+                }),
+                dailyRemaining: reserve.data.messages_remaining,
+                budgetLeft: limits.monthlyBudget - tokensMonth,
+            });
+            const nextState = await persistLesson(
+                service,
+                lesson.id,
+                nextPlan,
+                closeTask(advanced)
+            );
+            const wrappedWords = toWordViews(nextState);
+            const replyText = wrapReply(nextPlan, explanationLocale);
+            const cards: Omit<ChatCards, "correctedMessage"> = {
+                corrections: [],
+                quiz: null,
+                vocabWord: null,
+                followUp: null,
+                safety: null,
+            };
+            const saved = await service.from("messages").insert([
+                {
+                    id: randomUUID(),
+                    lesson_id: lesson.id,
+                    role: "user",
+                    content: message,
+                    payload: {},
+                },
+                {
+                    id: replyId,
+                    lesson_id: lesson.id,
+                    role: "assistant",
+                    content: replyText.slice(0, MESSAGE_MAX_CHARS),
+                    payload: {
+                        cards,
+                        usage: { promptTokens: 0, completionTokens: 0, model: "server" },
+                        voiceId: tutor.voiceId,
+                        words: wrappedWords,
+                    },
+                },
+            ]);
+
+            if (saved.error !== null) throw saved.error;
+
+            res.status(200);
+
+            for (const [name, value] of Object.entries(SSE_HEADERS)) res.setHeader(name, value);
+
+            res.flushHeaders();
+
+            const budgetLeft = Math.max(0, limits.monthlyBudget - tokensMonth);
+            const counters = headerCounters(nextState, reserve.data.messages_remaining, budgetLeft);
+            const trace: TurnTrace = {
+                stage: directives.stage,
+                pacing: directives.pacing,
+                quizSource: "none",
+                quizReason: "none",
+                corrSource: "none",
+                corrReason: "none",
+                wordDue: directives.wordDue,
+                wrap: directives.wrap,
+                offer: nextState.wrap_offer,
+                closeArgument: directives.closeArgument,
+                budgetLeft,
+                turnsLeft: counters.turnsLeft,
+            };
+
+            logTurnTrace(lesson.id, directives.turnIndex, trace, null);
+
+            writeSse(res, "done", {
+                reply: replyText,
+                followUp: null,
+                corrections: [],
+                quiz: null,
+                vocabWord: null,
+                plan: toLessonPlanDto(nextPlan, nextState),
+                cooldownUntil: moderationRow.cooldown_until,
+                ...counters,
+                messageId: replyId,
+                pending: pendingView(nextState.pendingTask),
+                reveal: null,
+                words: wrappedWords,
+                voiceId: tutor.voiceId,
+                trace,
+                usage: {
+                    promptTokens: 0,
+                    completionTokens: 0,
+                    model: "server",
+                    messagesRemaining: reserve.data.messages_remaining,
+                },
+            });
+            res.end();
+            return;
+        }
         // (§спец. 5).
         const cyrillic = isMostlyCyrillic(message);
         // ARCHITECT: первый ход урока — тот, где ученик ещё не писал: по нему модель приветствует в характере и

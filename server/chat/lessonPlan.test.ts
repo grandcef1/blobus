@@ -256,8 +256,9 @@ describe("дорожная карта", () => {
         expect(plan.nextTopic).toBe("вопросы и отрицания в Past Simple");
     });
 
-    it("без карты план прежний: правило режима, первые пять слов пула, темы нет", () => {
+    it("без карты план прежний: правило режима, первые пять слов пула, тема следующая", () => {
         const plan = buildLessonPlan({ level: "B1", mode: "speaking", locale: "ru" });
+        const repeat = buildLessonPlan({ level: "B1", mode: "speaking", locale: "ru" });
 
         expect(plan.rule).toBe("Present Simple для привычек и рутины");
         expect(plan.targetWords).toEqual([
@@ -267,6 +268,35 @@ describe("дорожная карта", () => {
             "reliable",
             "opportunity",
         ]);
-        expect(plan.nextTopic).toBeNull();
+        // ARCHITECT: карта исчерпана — тема берётся из следующего варианта режима и не совпадает с правилом.
+        expect(plan.nextTopic).not.toBeNull();
+        expect(plan.nextTopic).not.toBe(plan.rule);
+        expect(repeat.nextTopic).toBe(plan.nextTopic);
+    });
+
+    it("nextTopic не повторяет текущее правило: ротация по режимам детерминированна", () => {
+        const roadmap = {
+            rule: "Past Simple для рассказа о прошлом",
+            targetWords: ["insight", "budget", "concern", "approach", "handle"],
+            nextTopic: "Past Simple для рассказа о прошлом",
+            weakPatterns: [],
+        };
+        const exhausted = buildLessonPlan({
+            level: "B1",
+            mode: "speaking",
+            locale: "ru",
+            roadmap,
+        });
+        const distinct = buildLessonPlan({
+            level: "B1",
+            mode: "speaking",
+            locale: "ru",
+            roadmap: { ...roadmap, nextTopic: "вопросы и отрицания в Past Simple" },
+        });
+
+        // Исчерпанная карта обещает ту же тему — сервер заменяет её следующим вариантом режима.
+        expect(exhausted.nextTopic).not.toBe(exhausted.rule);
+        expect(exhausted.nextTopic).not.toBeNull();
+        expect(distinct.nextTopic).toBe("вопросы и отрицания в Past Simple");
     });
 });

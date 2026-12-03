@@ -1513,12 +1513,14 @@ describe("POST /api/chat", () => {
                           readonly mode: string;
                           readonly translation: unknown;
                           readonly traits: readonly string[];
+                          readonly scene: string;
                       }
                     | undefined;
 
                 expect(opening?.mode).toBe("speaking");
                 expect(opening?.translation).toBeNull();
                 expect(opening?.traits.length).toBeGreaterThanOrEqual(2);
+                expect(opening?.scene).not.toMatch(/[а-яё]/i);
             });
         }, 30_000);
 
@@ -1987,6 +1989,45 @@ describe("POST /api/chat", () => {
             });
         }, 30_000);
 
+        it("29.1 итоговый ход пишет сервер: две строки, без модели, счётчики сходятся с блоком", async () => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                // Лимит дня 1: ход сразу итоговый, модель вызываться не должна.
+                await setMessageLimit(me.id, 1);
+
+                const before = sentBodies.length;
+                const payload = donePayload(
+                    parseSse(await (await sendMessage(app, me.jar, me.sessionId)).text())
+                );
+                const plan = payload.plan as { readonly rule: string; readonly nextTopic: string };
+                const reply = payload.reply as string;
+                const words = payload.words as readonly { readonly status: string }[];
+                const usage = payload.usage as { readonly model: string };
+                const trace = payload.trace as { readonly wrap: boolean };
+
+                // ARCHITECT: модель на итоговом ходу не вызывается и токенов не тратит.
+                expect(sentBodies.length).toBe(before);
+                expect(usage.model).toBe("server");
+                expect(trace.wrap).toBe(true);
+
+                // ARCHITECT: ровно две строки в лимитах — правило урока и следующая тема.
+                const lines = reply.split("\n");
+                expect(lines).toHaveLength(2);
+                for (const line of lines) expect(line.length).toBeLessThan(200);
+                expect(reply).toContain(plan.rule);
+                expect(reply).toContain(plan.nextTopic);
+                expect(plan.nextTopic).not.toBe(plan.rule);
+
+                // Счётчики шапки совпадают с блоком слов итога.
+                expect(payload.wordsIntroduced).toBe(
+                    words.filter((word) => word.status !== "hidden").length
+                );
+                expect(payload.wordsProduced).toBe(
+                    words.filter((word) => word.status === "produced").length
+                );
+            });
+        }, 30_000);
+
         describe("машина хода", () => {
             it("30: вторая часть уходит только после верного ответа на викторину", async () => {
                 await withApp(async (app) => {
@@ -2440,9 +2481,9 @@ describe("дорожная карта: два урока подряд", () => {
 
             expect(next?.plan.rule).not.toBe(first?.plan.rule);
             expect(next?.state.seed).not.toBe(first?.state.seed);
-            // ARCHITECT: итог урока 1 написан при его старте, когда исход ещё неизвестен: тема следующего урока
-            // консервативна и обещает закрепление того же правила (§ ТЗ-11).
-            expect(first?.plan.nextTopic).toBe(first?.plan.rule);
+            // ARCHITECT: следующая тема не повторяет текущее правило: исчерпанная карта даёт следующий вариант режима.
+            expect(first?.plan.nextTopic).not.toBeNull();
+            expect(first?.plan.nextTopic).not.toBe(first?.plan.rule);
         });
     }, 60_000);
 
@@ -2468,8 +2509,9 @@ describe("дорожная карта: два урока подряд", () => {
 
             expect(next?.plan.rule).toBe(first?.plan.rule);
             expect(next?.state.seed).not.toBe(first?.state.seed);
-            // Тема итога урока 1 совпадает с правилом плана урока 2: закрепление.
-            expect(first?.plan.nextTopic).toBe(next?.plan.rule);
+            // Неосвоенное правило повторяется уроком, но тема итога всё равно не равна текущему правилу.
+            expect(first?.plan.nextTopic).not.toBeNull();
+            expect(first?.plan.nextTopic).not.toBe(first?.plan.rule);
             // Слова закрепления — те, что ученик видел карточкой, но сам не употребил.
             if (seen !== undefined) expect(next?.plan.targetWords).toContain(seen.word);
         });

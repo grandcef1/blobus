@@ -281,19 +281,40 @@ function activitiesFor(level: LessonLevel, mode: LessonMode): LessonActivityId[]
     );
 }
 
+/** Следующая тема: пункт карты, отличный от текущего правила; иначе следующий вариант режима. */
+function nextTopicFor(
+    rule: string,
+    roadmapTopic: string | null,
+    locale: PlanLocale,
+    mode: LessonMode
+): string {
+    if (roadmapTopic !== null && roadmapTopic.trim() !== "" && roadmapTopic !== rule)
+        return roadmapTopic;
+
+    // ARCHITECT: исчерпанная карта не обещает то же правило: детерминированно берётся следующий вариант режима
+    // по кругу LESSON_MODES; случайности нет, поэтому два одинаковых урока дают одну тему (§ ТЗ-5).
+    const alternatives = LESSON_MODES.map((item) => MODE_RULES[locale][item]).filter(
+        (topic) => topic !== rule
+    );
+    const start = Math.max(0, LESSON_MODES.indexOf(mode));
+
+    return alternatives[start % alternatives.length] ?? MODE_GOALS[locale][mode];
+}
+
 /** План урока по уровню и режиму: то же сочетание всегда даёт тот же план. */
 export function buildLessonPlan(input: LessonPlanInput): LessonPlan {
     const band = BAND_BY_LEVEL[input.level];
     // ARCHITECT: дорожная карта сильнее выбора по уровню: правило и слова берутся из пройденного, а без карты
     // план собирается по уровню и режиму — как до карты (§ дорожная карта).
     const roadmap = input.roadmap ?? null;
+    const rule = roadmap?.rule ?? MODE_RULES[input.locale][input.mode];
 
     return {
         version: 1,
         mode: input.mode,
         level: input.level,
         goal: `${MODE_GOALS[input.locale][input.mode]} ${BAND_FOCUS[input.locale][band]}`,
-        rule: roadmap?.rule ?? MODE_RULES[input.locale][input.mode],
+        rule,
         targetWords: [
             ...(roadmap?.targetWords ?? BAND_WORD_POOL[band].slice(0, LESSON_WORD_COUNT)),
         ],
@@ -302,7 +323,7 @@ export function buildLessonPlan(input: LessonPlanInput): LessonPlan {
         step: 0,
         streak: 0,
         completed: false,
-        nextTopic: roadmap?.nextTopic ?? null,
+        nextTopic: nextTopicFor(rule, roadmap?.nextTopic ?? null, input.locale, input.mode),
         weakPatterns: [...(roadmap?.weakPatterns ?? [])],
     };
 }

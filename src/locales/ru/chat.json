@@ -135,7 +135,8 @@
   "wrap": {
     "doneTitle": "Урок завершён",
     "progress": "Введено {{shown}} из {{total}} · употреблено {{produced}}",
-    "nextTopic": "Следующий урок: {{topic}}",
+    "lead": "Урок завершён: {{rule}}.",
+    "next": "Следующий урок: {{topic}}.",
     "paused": "Чат на паузе:",
     "newLesson": "Новый урок",
     "consolidate": "Закрепить",
@@ -150,8 +151,6 @@
     }
   },
   "header": {
-    "words": "Слова: {{introduced}}/{{total}}",
-    "messages": "Сообщений: {{left}}",
     "wordsShown": "Показано {{shown}} из {{total}}",
     "wordsProduced": "Употреблено {{count}}",
     "turnsLeft": "Ходов в уроке: {{count}}",

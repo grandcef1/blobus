@@ -135,7 +135,8 @@
   "wrap": {
     "doneTitle": "Lesson complete",
     "progress": "Shown {{shown}} of {{total}} · used {{produced}}",
-    "nextTopic": "Next lesson: {{topic}}",
+    "lead": "Lesson finished: {{rule}}.",
+    "next": "Next lesson: {{topic}}.",
     "paused": "Chat is paused:",
     "newLesson": "New lesson",
     "consolidate": "Consolidate",
@@ -150,8 +151,6 @@
     }
   },
   "header": {
-    "words": "Words: {{introduced}}/{{total}}",
-    "messages": "Messages: {{left}}",
     "wordsShown": "Shown {{shown}} of {{total}}",
     "wordsProduced": "Used {{count}}",
     "turnsLeft": "Lesson turns left: {{count}}",

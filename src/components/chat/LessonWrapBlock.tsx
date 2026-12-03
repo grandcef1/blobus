@@ -33,7 +33,7 @@ export function LessonWrapBlock({ words, plan = null }: LessonWrapBlockProps) {
 
             {plan !== null && (
                 <p className="mt-2 text-sm leading-relaxed text-[#f0f0f5]/70">
-                    {plan.goal} {plan.rule}
+                    {t("wrap.lead", { rule: plan.rule })}
                 </p>
             )}
 
@@ -56,7 +56,7 @@ export function LessonWrapBlock({ words, plan = null }: LessonWrapBlockProps) {
             {/* ARCHITECT: тему следующего урока присылает сервер только в итоговом ходу: клиент её не выводит. */}
             {plan?.nextTopic ? (
                 <p className="mt-3 text-xs text-[#f0f0f5]/60">
-                    {t("wrap.nextTopic", { topic: plan.nextTopic })}
+                    {t("wrap.next", { topic: plan.nextTopic })}
                 </p>
             ) : null}
 

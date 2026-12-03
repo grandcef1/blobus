@@ -336,6 +336,99 @@ export function seedPosition(id: string): number {
     return at < 0 ? 0 : at;
 }
 
+// ARCHITECT: обстановка сцены — часть карточки знакомства, поэтому у en/es есть свой перевод. Русский каталог
+// остаётся источником для ru; неизвестная локаль ведёт себя как ru, а непустая строка не теряется (§ ТЗ-5).
+const SCENE_I18N: Record<string, { readonly en: string; readonly es: string }> = {
+    airport: {
+        en: "airport: check-in desk, a delayed flight, a talk by the gate",
+        es: "aeropuerto: mostrador de facturación, vuelo retrasado, charla junto a la puerta",
+    },
+    "call-centre": {
+        en: "call centre: a customer complaint and an agent looking for a solution",
+        es: "centro de llamadas: queja de un cliente y un agente buscando solución",
+    },
+    "rush-cafe": {
+        en: "café at rush hour: a queue, a free table, an order on the go",
+        es: "café en hora punta: cola, mesa libre, pedido para llevar",
+    },
+    stadium: {
+        en: "stadium: the last minute of the match and a talk on the stand",
+        es: "estadio: último minuto del partido y charla en la grada",
+    },
+    "moving-day": {
+        en: "moving day: boxes and the first day in a new flat",
+        es: "mudanza: cajas y primer día en un piso nuevo",
+    },
+    "space-station": {
+        en: "space station: a crew change and talks with mission control",
+        es: "estación espacial: cambio de tripulación y contacto con el control",
+    },
+    museum: {
+        en: "museum: a hall with one exhibit everyone walks past",
+        es: "museo: sala con una pieza que todos evitan",
+    },
+    "cooking-show": {
+        en: "cooking show: one minute before the dish goes to the judges",
+        es: "concurso de cocina: un minuto antes de servir a los jueces",
+    },
+    "tail-job": {
+        en: "surveillance: two cars, one crossroads and a radio",
+        es: "seguimiento: dos coches, un cruce y una radio",
+    },
+    "zoo-webcam": {
+        en: "zoo webcam: a keeper at the screen and an animal behaving strangely",
+        es: "cámara del zoo: cuidador ante la pantalla y un animal que actúa raro",
+    },
+    festival: {
+        en: "festival: the stage, an organiser and a musician running late",
+        es: "festival: escenario, organizador y músico con retraso",
+    },
+    "broken-call": {
+        en: "video call with a glitch: the sound drops and you have to ask again",
+        es: "videollamada con fallos: se corta el sonido y hay que repetir",
+    },
+    "film-set": {
+        en: "film set: a take, the light and a line nobody hears",
+        es: "rodaje: toma, luz y una frase que nadie oye",
+    },
+    "holiday-post": {
+        en: "post office in the holidays: a queue for a parcel and a relief courier",
+        es: "oficina de correos en fiestas: cola por un paquete y un mensajero de refuerzo",
+    },
+    "mountain-hut": {
+        en: "mountain hut: fog, a map and an unfamiliar companion",
+        es: "refugio de montaña: niebla, mapa y un compañero desconocido",
+    },
+    newsroom: {
+        en: "newsroom: a story is due in twenty minutes",
+        es: "redacción: una noticia se entrega en veinte minutos",
+    },
+    warehouse: {
+        en: "warehouse: an invoice, a missing box and a storekeeper",
+        es: "almacén: albarán, caja que falta y un almacenista",
+    },
+    "dance-school": {
+        en: "dance school: a first class and a partner who forgets the steps",
+        es: "escuela de baile: primera clase y una pareja que olvida los pasos",
+    },
+    "beach-patrol": {
+        en: "beach patrol: the morning report and a found bag",
+        es: "patrulla de playa: informe matutino y una bolsa encontrada",
+    },
+    "night-shift": {
+        en: "night shift: an empty office, a strange sound and a duty officer",
+        es: "turno de noche: oficina vacía, un ruido extraño y el responsable",
+    },
+};
+
+/** Обстановка сцены на языке интерфейса: ru — каталог, en/es — перевод, неизвестная локаль — ru. */
+export function sceneSetting(seed: string, locale: PlanLocale): string {
+    if (locale === "en") return SCENE_I18N[seed]?.en ?? sceneById(seed).setting;
+    if (locale === "es") return SCENE_I18N[seed]?.es ?? sceneById(seed).setting;
+
+    return sceneById(seed).setting;
+}
+
 /** Сцена по индексу с исключением последних уроков: пропущенная сцена сдвигает выбор, а не отменяет его. */
 export function pickSeed(index: number, exclude: readonly string[]): SeedScene {
     const offset = Math.abs(Math.trunc(index)) % SEED_SCENES.length;

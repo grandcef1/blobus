@@ -2,7 +2,14 @@
 // deadline), обязаны покрывать формы deadline и не повторять пример карточки. Тест герметичный: только каталог.
 import { describe, expect, it } from "vitest";
 
-import { WORD_BANK, WORD_QUIZ_BANK, quizBank, wordExample } from "./lessonCatalog.ts";
+import {
+    SEED_SCENES,
+    WORD_BANK,
+    WORD_QUIZ_BANK,
+    quizBank,
+    sceneSetting,
+    wordExample,
+} from "./lessonCatalog.ts";
 import { normalizeSentence } from "./lessonState.ts";
 
 /** Ложная коллокация, которую репетитор потом сам исправлял: запрещена в любом регистре. */
@@ -25,6 +32,19 @@ function gapSignature(sentence: string, term: string): string {
         sentence.replace(new RegExp(`\\b${escapeRegExp(term)}\\b`, "i"), "___")
     );
 }
+
+describe("sceneSetting", () => {
+    it("сцена карточки знакомства локализована: en/es без кириллицы, ru — каталог", () => {
+        for (const scene of SEED_SCENES) {
+            expect(sceneSetting(scene.id, "ru")).toBe(scene.setting);
+            expect(sceneSetting(scene.id, "en")).not.toMatch(/[а-яё]/i);
+            expect(sceneSetting(scene.id, "es")).not.toMatch(/[а-яё]/i);
+        }
+
+        // Неизвестная локаль в рантайме ведёт себя как русская.
+        expect(sceneSetting("airport", "de" as "ru")).toBe(SEED_SCENES[0]?.setting);
+    });
+});
 
 describe("контент банка викторин", () => {
     const terms = Object.keys(WORD_BANK);

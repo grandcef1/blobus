@@ -11,9 +11,9 @@ import {
     frameExample,
     frameFor,
     frameTranslation,
-    sceneById,
-    seedPosition,
+    sceneSetting,
     sceneOpening,
+    seedPosition,
 } from "./lessonCatalog.ts";
 import { loadRoadmap } from "./roadmap.ts";
 import { buildLessonState } from "./lessonState.ts";
@@ -131,7 +131,7 @@ export function buildLessonGreeting(input: LessonGreetingInput): LessonGreeting 
             mode: MODE_LABELS[input.locale][input.mode] ?? input.mode,
             goal: input.plan.goal,
             rule: input.plan.rule,
-            scene: sceneById(input.sceneId).setting,
+            scene: sceneSetting(input.sceneId, input.locale),
             task,
             example: frameExample(position, OPENING_TURN_INDEX),
             translation: frameTranslation(position, OPENING_TURN_INDEX, input.locale),

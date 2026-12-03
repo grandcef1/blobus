@@ -10,6 +10,7 @@ import { GROUP_GAP_MS, groupMessages } from "@/components/chat/messages/grouping
 import { bubbleShape } from "@/components/chat/messages/messageShape";
 import type { ChatFeedMessage } from "@/hooks/useChat";
 import type { ChatOpening } from "@/api/chat";
+import type { ChatCards } from "@/api/chat";
 import { renderWithProviders } from "@/test/utils";
 import type { EnhancedChatSession } from "@/types/session";
 
@@ -178,5 +179,57 @@ describe("MessageGroup", () => {
         expect(screen.getByText("Пример: I usually walk to work.")).toBeInTheDocument();
         expect(screen.getByText("Обычно я хожу на работу пешком.")).toBeInTheDocument();
         expect(screen.getByText("замечает мелочи")).toBeInTheDocument();
+    });
+
+    it("блоки идут по приоритету: исправление, задание, новое слово", () => {
+        const cards: ChatCards = {
+            corrections: [
+                {
+                    fragment: "I go to",
+                    rule: "Past Simple",
+                    examples: ["I went to"],
+                    kind: "error",
+                },
+            ],
+            quiz: { type: "gap-fill", prompt: "Fill in the gap: I ___ home.", answer: "went" },
+            vocabWord: {
+                term: "deadline",
+                translation: "срок",
+                context: "The deadline is Friday.",
+            },
+        };
+        const response: ChatFeedMessage = {
+            ...message("assistant", "Разбор реплики.", AT + 1000),
+            cards,
+        };
+        const groups = groupMessages([message("user", "I go to work.", AT), response]);
+        const group = groups[groups.length - 1];
+
+        if (group === undefined) throw new Error("группа не собралась");
+
+        const { container } = renderWithProviders(
+            <MessageGroup
+                group={group}
+                session={SESSION}
+                level="B1"
+                voiceEnabled={false}
+                proPlan={false}
+                animateLast={false}
+                streamingLast={false}
+                onQuizAnswered={() => undefined}
+            />
+        );
+
+        const correction = screen.getByText("Исправление");
+        const task = screen.getByText("Задание");
+        const word = screen.getByText("deadline");
+
+        // ARCHITECT: порядок DOM — исправление, задание, новое слово: визуальный приоритет блоков.
+        expect(
+            correction.compareDocumentPosition(task) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        expect(task.compareDocumentPosition(word) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        // Между блоками gap-4: тот же ритм, что между карточками ответа.
+        expect(container.querySelector(".gap-4")).not.toBeNull();
     });
 });

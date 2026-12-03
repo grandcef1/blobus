@@ -842,7 +842,7 @@ describe("промпт", () => {
         expect(prompt).toContain("2-6 слов");
         expect(prompt).toContain("эмодзи запрещены");
         expect(prompt).toContain("Маркер обязателен всегда");
-        expect(prompt).toContain("Хвали только целевое правило");
+        expect(prompt).toContain("Похвала — не больше одного придаточного");
         // Раскрытия слова урока на первом ходу нет: оно живёт только в описании фишки последнего хода.
         expect(prompt).not.toContain("назови слово урока");
         expect(EMOJI.test(prompt)).toBe(false);

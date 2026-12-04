@@ -3,6 +3,8 @@ Guidelines for AI code generation
 
 Priority of rules: this file overrides default model habits. If a task description conflicts with this file, follow this file and report the conflict.
 
+The lesson stage contract lives in docs/stage-spec.md. It is the single source of truth for stage layout, states, timings and accessibility.
+
 
 1. CORE PHILOSOPHY
 
@@ -92,6 +94,7 @@ Principle: every element must carry meaning. If removing an element changes noth
 - Centering is allowed only for empty states and auth screens.
 - Asymmetry is structural: columns of different width according to data importance (for example main area 2/3 and side area 1/3), not three identical cards in a row.
 - No random offsets, rotations or random delays.
+- The lesson stage is a scene, not a data screen. The tutor character may be centered while no task card is active. When cards are present the layout is asymmetric (main area 2/3, side area 1/3). All other screens keep the existing layout rules.
 
 3.8 Loading states
 - Skeletons for page loads and large datasets. They repeat the final layout.
@@ -190,15 +193,18 @@ src/
 7.1 Philosophy
 - Only functional animation: page appearance, state change, panel expand and collapse.
 - No continuous or decorative animation: no pulsing, floating, bounce, endless shimmer.
+- Exception for the lesson stage only. The tutor character is a state-bearing element, not decoration. Allowed: one idle breathing loop (scale amplitude up to 2 percent, period 3.5 to 4.5 s), gaze shifts, event-driven one-shot reactions, speech-synced squash up to 2 percent, and slow concentric rings behind the tutor while thinking or listening (opacity up to 0.10, transform and opacity only). One calm radial background field up to 6 percent opacity may drift by transform up to 2 percent over 20 s or slower. Every loop must pause when the tab is hidden, the stage is offscreen, or prefers-reduced-motion is set. No other continuous animation is allowed anywhere.
 - No scale or lift on hover for cards.
 - No cascade appearance of every block. Stagger only for lists where order helps reading, with a fixed small delay.
 - Duration 200-300 ms. easeOut for entrances, easeInOut for continuous transitions.
 - Respect prefers-reduced-motion.
+- On the lesson stage, tutor voice and one quiet card-arrival click are allowed, with a single visible mute control. Playback starts only after the first user gesture.
 
 7.2 Performance
 - whileInView with viewport={{ once: true, amount: 0.3 }}.
 - Prefer CSS transforms over position changes.
 - Use the layout prop for layout animations.
+- Character state animation and the tutor presence field on the lesson stage are functional, not decorative. Gamification chrome, confetti, particles and neon accents remain forbidden.
 
 7.3 Transform conflicts
 - Never apply several transforms to one element.
@@ -257,6 +263,7 @@ Example:
 - Write tests only when asked.
 - Focus on critical flows (auth, payments, core features).
 - Vitest and React Testing Library.
+- Headless Playwright screenshot checks of the lesson stage are allowed as a separate npm script, outside the mandatory gate chain. No interactive browser use.
 
 
 10. RESPONSIVE DESIGN

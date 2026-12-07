@@ -1,31 +1,31 @@
 // ARCHITECT: реальный чат: сессия и её репетитор читаются из GET /api/sessions (общий кэш со списком сессий),
-// а лента строится из SSE-потока useChat. Истории с сервера нет — сообщения живут в состоянии страницы, как и
-// в мок-режиме, где они лежат в памяти хранилища.
-// ARCHITECT: в шапке есть меню сессии: переименование и смена репетитора идут в PATCH /api/sessions/:id, сброс —
-// в POST /api/sessions/:id/reset, удаление — в DELETE. Прогресс не показывается: его нет в сводке сессии.
+// а сцена урока строится из серверного stage (useChat) и сообщений. Лента и старая шапка больше не рендерятся —
+// вместо них LessonStage; их файлы сохранены и ждут отдельной уборки.
+// ARCHITECT: меню сессии (переименование, смена репетитора, сброс, удаление) переезжает в следующее ТЗ вместе
+// со своими функциями: сейчас оно не рендерится, поэтому и не импортируется.
 
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useReducedMotion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
 import type { ChatLessonPlan } from "@/api/chat";
 import { getBlobatarById } from "@/api/mocks/blobatars";
 import { fetchSessionSummaries } from "@/api/sessions";
-import { fetchSettings } from "@/api/settings";
-import { ChatHeader } from "@/components/chat/ChatHeader";
 import { ChatInput } from "@/components/chat/ChatInput";
 import { ChatNotFound } from "@/components/chat/ChatNotFound";
-import { RealChatFeed } from "@/components/chat/RealChatFeed";
+import { LessonStage } from "@/components/lesson-stage/LessonStage";
+import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
 import { ChatSkeleton } from "@/components/dashboard/skeletons/ChatSkeleton";
 import { useAuthExpiry } from "@/hooks/useAuthExpiry";
 import { useChat } from "@/hooks/useChat";
+import type { ChatFeedMessage } from "@/hooks/useChat";
 import { useProgress } from "@/hooks/useProgress";
 import { useSessionActions } from "@/hooks/useSessionActions";
-import { getModeLabelKey } from "@/lib/sessionTitle";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
-import type { EnhancedChatSession } from "@/types/session";
+import type { EnglishLevel } from "@/types/onboarding";
 
 const CHAT_HEIGHT = "h-[calc(100dvh-3.5rem)] md:h-dvh";
 // ARCHITECT: сетевые сбои и 5xx повторяем один раз; 4xx (включая 401 и 429) — нет, как у остальных чтений.
@@ -41,14 +41,51 @@ function isClientError(error: unknown): boolean {
     return error instanceof ApiError && error.statusCode >= 400 && error.statusCode < 500;
 }
 
+/**
+ * View-model колонки карточек: собран из серверного message-payload — правки, викторина, слово и блок слов
+ * берутся у последнего ответа репетитора, а обработчик ответа — у его же serverId. Логику не дублирует.
+ */
+function buildStageCards(
+    messages: readonly ChatFeedMessage[],
+    plan: ChatLessonPlan | null,
+    level: EnglishLevel | null,
+    terminal: boolean,
+    answerQuiz: (serverId: string, answer: string) => void
+): StageCardsModel {
+    const withCards = [...messages]
+        .reverse()
+        .find((message) => message.role === "assistant" && message.cards !== null);
+    const withWords = [...messages]
+        .reverse()
+        .find((message) => message.role === "assistant" && message.words.length > 0);
+    const serverId = withCards?.serverId ?? null;
+    const at = withCards === undefined ? -1 : messages.indexOf(withCards);
+    const source =
+        at > 0
+            ? ([...messages.slice(0, at)].reverse().find((message) => message.role === "user")
+                  ?.content ?? null)
+            : null;
+
+    return {
+        corrections: withCards?.cards?.corrections ?? [],
+        quiz: withCards?.cards?.quiz ?? null,
+        quizState: withCards?.quizState ?? null,
+        vocabWord: withCards?.cards?.vocabWord ?? null,
+        words: withWords?.words ?? [],
+        plan,
+        source,
+        level,
+        terminal,
+        answer: serverId === null ? undefined : (value) => answerQuiz(serverId, value),
+    };
+}
+
 export function RealChatView() {
     const { sessionId = "" } = useParams<{ sessionId: string }>();
-    const { t } = useTranslation("dashboard");
     const { t: tChat } = useTranslation("chat");
     const navigate = useNavigate();
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const userId = useAuthStore((state) => state.user?.id ?? null);
-    // ARCHITECT: ключ ["sessions", userId] тот же, что у списка сессий: переход из списка в чат не делает
-    // второй запрос, а созданная сессия появляется в кэше после инвалидации на шаге мастера.
     const { data, isLoading, error, isSuccess } = useQuery({
         queryKey: ["sessions", userId],
         queryFn: fetchSessionSummaries,
@@ -58,30 +95,19 @@ export function RealChatView() {
 
     useAuthExpiry(error, isSuccess);
 
-    // ARCHITECT: ключ ["settings"] тот же, что у страницы настроек: переход между экранами не делает второй
-    // запрос, а переключатель озвучки в настройках виден чату без перезагрузки страницы.
-    const { data: settings } = useQuery({
-        queryKey: ["settings"],
-        queryFn: fetchSettings,
-        enabled: userId !== null,
-    });
-
     const chat = useChat(sessionId);
     // ARCHITECT: уровень нужен карточке исправления: на A1-A2 под примерами показывается перевод. Он берётся из
     // той же сводки прогресса, что и на других экранах — отдельного запроса чат не делает.
     const { progress } = useProgress();
-    // ARCHITECT: ответ на задание идёт отдельным вызовом, а вторая часть хода встаёт в ленту сама: странице
-    // нечего хранить между репликами, поэтому выбранный ответ здесь не живёт (§спец. 3).
-    // ARCHITECT: действия сессии — реальные: PATCH/DELETE/reset с оптимистичным кэшем и инвалидацией. Сброс
-    // перечитывает историю (в ней уже новое приветствие), удаление уводит в список сессий.
+    // ARCHITECT: действия сессии (PATCH/DELETE/reset) сохранены: панель сессии вернётся вместе со своим ТЗ.
     const actions = useSessionActions(sessionId, {
         onReset: chat.kind === "real" ? chat.reload : undefined,
         onRemoved: () => navigate("/app/sessions"),
     });
+    void actions;
 
     // ARCHITECT: уроки живут внутри одного чата: «Закрепить» и «Новый урок» — действия хука, а не создание
-    // сессии. Блокировка снимается сменой ссылки плана: ответ урока и перечитывание истории дают новый объект,
-    // поэтому производного признака хватает без записи в эффекте, а серверный 409 остаётся второй защитой.
+    // сессии. Блокировка снимается сменой ссылки плана: ответ урока и перечитывание истории дают новый объект.
     const [pendingPlan, setPendingPlan] = useState<{
         readonly plan: ChatLessonPlan | null;
     } | null>(null);
@@ -115,23 +141,19 @@ export function RealChatView() {
     if (summary === undefined) return <ChatNotFound />;
 
     const tutor = getBlobatarById(summary.tutorId);
-    const modeKey = getModeLabelKey(summary.mode);
-    const session: EnhancedChatSession = {
-        id: summary.id,
-        userId,
-        // ARCHITECT: своё название пользователя, иначе имя репетитора: подпись под заголовком — режим.
-        title: summary.title ?? tutor?.name ?? t("sessions.card.tutorFallback"),
-        createdAt: Date.parse(summary.createdAt),
-        repetitorId: summary.tutorId,
-        learningMode: summary.mode,
-        progress: { completedLessons: 0, totalLessons: 0, wordsLearned: 0, streakDays: 0 },
-        lastActivityAt: Date.parse(summary.updatedAt),
-        messages: [],
-    };
+
+    if (tutor === undefined) return <ChatNotFound />;
 
     // ARCHITECT: панель финала показывает серверные факты: закрытый урок или офер закрепления. Клиент их не
     // выводит из ленты, поэтому у панели ровно две формы.
     const isTerminal = chat.isLessonClosed || chat.wrapOffer;
+    const cards = buildStageCards(
+        chat.messages,
+        chat.plan,
+        progress?.level ?? null,
+        isTerminal,
+        chat.answerQuiz
+    );
 
     const runLessonAction = (action: () => void): void => {
         setPendingPlan({ plan: lessonPlan });
@@ -140,37 +162,18 @@ export function RealChatView() {
 
     return (
         <div className={cn("relative flex min-h-0 flex-col overflow-clip bg-black", CHAT_HEIGHT)}>
-            <ChatHeader
-                session={session}
-                actions={actions}
-                showProgress={false}
-                subtitle={modeKey === null ? summary.mode : t(modeKey)}
-                wordsIntroduced={chat.wordsIntroduced}
-                wordsTotal={chat.wordsTotal}
-                wordsProduced={chat.wordsProduced}
-                turnsLeft={chat.turnsLeft}
-                messagesLeft={chat.messagesLeft}
-            />
-            <RealChatFeed
-                messages={chat.messages}
-                session={session}
-                plan={chat.plan}
-                lessons={chat.lessons}
-                isStreaming={chat.isStreaming}
-                isAwaitingFollowUp={chat.isAwaitingFollowUp}
-                terminal={isTerminal}
-                error={chat.error}
-                messagesRemaining={chat.messagesRemaining}
+            <LessonStage
+                stage={chat.stage}
+                tutor={tutor}
+                tutorLine={chat.tutorLine}
+                cards={cards}
+                isAwaiting={chat.isStreaming}
                 isLoading={chat.isLoading}
-                voiceEnabled={settings?.preferences.voiceEnabled ?? false}
-                proPlan={settings?.plan === "pro"}
-                level={progress?.level ?? null}
-                onRetry={chat.retry}
-                onStop={chat.stop}
-                onQuizAnswered={chat.answerQuiz}
+                reducedMotion={shouldReduceMotion}
+                visible
             />
-            {/* ARCHITECT: урок не принимает ходов в финале: композер скрыт. При офере ученик выбирает закрепление
-                или новый урок, при закрытом уроке — только новый; новой сессии при этом не создаётся. */}
+            {/* ARCHITECT: урок не принимает ходов в финале: композер скрыт. При офере ученик выбирает
+                закрепление или новый урок, при закрытом уроке — только новый; новой сессии не создаётся. */}
             {isTerminal ? (
                 <div className="shrink-0 border-t border-white/5 px-3 py-4 md:px-6">
                     <div className="mx-auto flex max-w-3xl flex-col items-center gap-3">

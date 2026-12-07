@@ -81,6 +81,9 @@ function chat(extra: Partial<RealChatResult> = {}): RealChatResult {
         kind: "real",
         messages: [],
         plan: PLAN,
+        // ARCHITECT: сцена и реплика — новые поля контракта: стартовый кадр строит хук, а реплику даёт история.
+        stage: null,
+        tutorLine: "",
         cooldownUntil: null,
         wordsIntroduced: null,
         wordsTotal: null,
@@ -242,31 +245,33 @@ describe("RealChatView", () => {
         expect(screen.getByRole("textbox")).toBeInTheDocument();
     });
 
-    it("9.4 счётчики шапки показываются из серверных данных и скрываются без них", async () => {
+    it("9.4 счётчики из серверных данных показываются сценой, а старая шапка их больше не рисует", async () => {
         chatMock.mockReturnValue(
             chat({
-                wordsIntroduced: 2,
-                wordsTotal: 5,
-                wordsProduced: 1,
-                turnsLeft: 4,
+                plan: { ...PLAN, closed: false },
+                isLessonClosed: false,
                 messagesLeft: 7,
+                stage: {
+                    tutorEvent: "task",
+                    expects: "text",
+                    progress: {
+                        goal: "говорить свободнее",
+                        rule: "Present Simple",
+                        completion: 0.4,
+                        wordsLearned: 2,
+                        messagesLeft: 7,
+                    },
+                    cards: [],
+                    annotation: null,
+                },
             })
         );
-        const first = renderWithProviders(<RealChatView />);
-
-        expect(await screen.findByText("Показано 2 из 5")).toBeInTheDocument();
-        expect(screen.getByText("Употреблено 1")).toBeInTheDocument();
-        expect(screen.getByText("Ходов в уроке: 4")).toBeInTheDocument();
-        expect(screen.getByText("Сообщений сегодня: 7")).toBeInTheDocument();
-        first.unmount();
-
-        chatMock.mockReturnValue(chat({ plan: { ...PLAN, closed: false }, isLessonClosed: false }));
         renderWithProviders(<RealChatView />);
 
-        expect(await screen.findByRole("textbox")).toBeInTheDocument();
+        // ARCHITECT: счётчики переехали в полосу сцены; старые счётчики шапки больше не рендерятся (ТЗ-4).
+        expect(await screen.findByText("Сообщений сегодня: 7")).toBeInTheDocument();
+        expect(screen.getByText("Употреблено 2")).toBeInTheDocument();
         expect(screen.queryByText(/Показано/)).not.toBeInTheDocument();
-        expect(screen.queryByText(/Употреблено/)).not.toBeInTheDocument();
         expect(screen.queryByText(/Ходов в уроке/)).not.toBeInTheDocument();
-        expect(screen.queryByText(/Сообщений сегодня/)).not.toBeInTheDocument();
     });
 });

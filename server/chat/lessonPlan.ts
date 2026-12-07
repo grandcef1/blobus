@@ -74,43 +74,47 @@ const BAND_BY_LEVEL: Record<LessonLevel, LevelBand> = {
 };
 
 /** Задача урока по режиму: одна строка, которую объявляет репетитор. */
+// ARCHITECT: цель — отглагольное существительное, а не инфинитив: полоса и приветствие читаются как тема
+// урока («расширение лексики»), а не как приказ («расширять лексику»). Формулировки короткие, без точки.
 const MODE_GOALS: Record<PlanLocale, Record<LessonMode, string>> = {
     ru: {
-        interview: "отвечать на вопросы собеседования уверенно и по структуре",
-        speaking: "говорить свободнее в повседневном диалоге",
-        grammar: "применять правило сразу в речи",
-        general: "расширять повседневную лексику",
+        interview: "ответ на вопросы собеседования",
+        speaking: "свободная речь в диалоге",
+        grammar: "применение правила в речи",
+        general: "расширение повседневной лексики",
     },
     en: {
-        interview: "answer interview questions with a clear structure",
-        speaking: "speak more freely in everyday conversation",
-        grammar: "use the rule straight away in speech",
-        general: "grow everyday vocabulary",
+        interview: "answers to interview questions",
+        speaking: "free speech in everyday dialogue",
+        grammar: "application of the rule in speech",
+        general: "everyday vocabulary growth",
     },
     es: {
-        interview: "responder con estructura a las preguntas de entrevista",
-        speaking: "hablar con más soltura en conversaciones diarias",
-        grammar: "usar la regla directamente al hablar",
-        general: "ampliar el vocabulario cotidiano",
+        interview: "respuestas a preguntas de entrevista",
+        speaking: "habla libre en el diálogo diario",
+        grammar: "aplicación de la regla al hablar",
+        general: "ampliación del vocabulario cotidiano",
     },
 };
 
 /** Как звучит цель на полосе уровня: длина ответа и связность. */
+// ARCHITECT: полоса уровня дополняет цель тем же существительным строем: «цель + в связных фразах» остаётся
+// одной фразой до 60 символов и не превращается во второе предложение с точкой.
 const BAND_FOCUS: Record<PlanLocale, Record<LevelBand, string>> = {
     ru: {
-        basic: "короткими простыми фразами.",
-        middle: "связными фразами на два-три предложения.",
-        advanced: "развёрнуто, с аргументом и связками.",
+        basic: "в простых фразах",
+        middle: "в связных фразах",
+        advanced: "в развёрнутой форме",
     },
     en: {
-        basic: "in short simple sentences.",
-        middle: "in two or three connected sentences.",
-        advanced: "at length, with reasons and linkers.",
+        basic: "in simple phrases",
+        middle: "in connected phrases",
+        advanced: "in extended form",
     },
     es: {
-        basic: "con frases cortas y simples.",
-        middle: "con dos o tres frases conectadas.",
-        advanced: "con detalle, argumentos y conectores.",
+        basic: "en frases simples",
+        middle: "en frases conectadas",
+        advanced: "en forma extendida",
     },
 };
 

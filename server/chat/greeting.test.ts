@@ -33,6 +33,14 @@ describe("приветствие старта", () => {
         expect(text).toContain(TUTOR.name);
         expect(text.length).toBeGreaterThan(0);
     });
+
+    it("цель урока входит в приветствие как существительное, без точки в конце", () => {
+        const plan = buildLessonPlan({ level: "B1", mode: "general", locale: "ru" });
+        const text = buildGreeting({ tutor: TUTOR, mode: "general", locale: "ru", plan });
+
+        expect(text).toContain(plan.goal);
+        expect(plan.goal.endsWith(".")).toBe(false);
+    });
 });
 
 describe("открывающее задание", () => {

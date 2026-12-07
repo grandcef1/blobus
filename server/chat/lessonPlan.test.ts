@@ -19,6 +19,17 @@ import { buildLessonState } from "./lessonState.ts";
 const MODES = ["interview", "speaking", "grammar", "general"] as const;
 const LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;
 
+// ARCHITECT: цель обязана быть отглагольным существительным: у русской цели первое слово не оканчивается на
+// -ть/-ться, у английской нет частицы to, у испанской первое слово не инфинитив на -ar/-er/-ir.
+function startsWithInfinitive(locale: "ru" | "en" | "es", goal: string): boolean {
+    const first = goal.split(" ")[0] ?? "";
+
+    if (locale === "ru") return /(ть|ться)$/.test(first);
+    if (locale === "en") return first === "to";
+
+    return /(ar|er|ir)$/.test(first);
+}
+
 describe("buildLessonPlan", () => {
     it("детерминирован по уровню и режиму", () => {
         const first = buildLessonPlan({ level: "B1", mode: "speaking", locale: "ru" });
@@ -46,7 +57,30 @@ describe("buildLessonPlan", () => {
         const en = buildLessonPlan({ level: "B1", mode: "grammar", locale: "en" });
 
         expect(ru.goal).not.toBe(en.goal);
-        expect(en.goal).toContain("in two or three connected sentences");
+        expect(en.goal).toContain("in connected phrases");
+    });
+
+    it("цели — существительные: до 60 символов, без точки и инфинитива", () => {
+        for (const locale of ["ru", "en", "es"] as const) {
+            for (const level of LEVELS) {
+                for (const mode of MODES) {
+                    const goal = buildLessonPlan({ level, mode, locale }).goal;
+                    const label = `${locale} ${level} ${mode}`;
+
+                    expect(goal.length, label).toBeLessThanOrEqual(60);
+                    expect(goal.endsWith("."), label).toBe(false);
+                    expect(goal, label).not.toMatch(/[!?]/);
+                    expect(startsWithInfinitive(locale, goal), label).toBe(false);
+                }
+            }
+        }
+    });
+
+    it("уровень меняет формулировку цели внутри одного режима", () => {
+        const basic = buildLessonPlan({ level: "A1", mode: "general", locale: "ru" }).goal;
+        const advanced = buildLessonPlan({ level: "C1", mode: "general", locale: "ru" }).goal;
+
+        expect(basic).not.toBe(advanced);
     });
 
     it("активности идут по кругу: подряд не повторяются и за урок не возвращаются", () => {

@@ -97,6 +97,8 @@
     "startRecording": "Start recording",
     "send": "Send message",
     "hint": "Enter — send, Shift+Enter — new line",
+    "hintChoice": "Pick an option or ask the tutor about the rule",
+    "hintText": "Answer with a short English phrase",
     "record": {
       "listening": "Listening…",
       "cancel": "Cancel recording",
@@ -157,7 +159,8 @@
     "wordsShown": "Shown {{shown}} of {{total}}",
     "wordsProduced": "Used {{count}}",
     "turnsLeft": "Lesson turns left: {{count}}",
-    "messagesLeft": "Messages today: {{count}}"
+    "messagesLeft": "Messages today: {{count}}",
+    "messagesRemaining": "messages left"
   },
   "quiz": {
     "title": "Task",

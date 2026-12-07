@@ -97,6 +97,8 @@
     "startRecording": "Empezar a grabar",
     "send": "Enviar mensaje",
     "hint": "Enter — enviar, Shift+Enter — nueva línea",
+    "hintChoice": "Elige una opción o pregunta al tutor por la regla",
+    "hintText": "Responde con una frase corta en inglés",
     "record": {
       "listening": "Escuchando…",
       "cancel": "Cancelar la grabación",
@@ -157,7 +159,8 @@
     "wordsShown": "Mostradas {{shown}} de {{total}}",
     "wordsProduced": "Usadas {{count}}",
     "turnsLeft": "Turnos de lección: {{count}}",
-    "messagesLeft": "Mensajes hoy: {{count}}"
+    "messagesLeft": "Mensajes hoy: {{count}}",
+    "messagesRemaining": "mensajes restantes"
   },
   "quiz": {
     "title": "Tarea",

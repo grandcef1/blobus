@@ -268,10 +268,13 @@ describe("RealChatView", () => {
         );
         renderWithProviders(<RealChatView />);
 
-        // ARCHITECT: счётчики переехали в полосу сцены; старые счётчики шапки больше не рендерятся (ТЗ-4).
-        expect(await screen.findByText("Сообщений сегодня: 7")).toBeInTheDocument();
-        expect(screen.getByText("Употреблено 2")).toBeInTheDocument();
+        // ARCHITECT: полоса сцены — три блока: кто ведёт, цель с правилом и остаток сообщений; счётчиков слов
+        // и ходов в ней больше нет (§ ТЗ-8).
+        expect(await screen.findByText("сообщений осталось")).toBeInTheDocument();
+        expect(screen.getByText("7")).toBeInTheDocument();
+        expect(screen.queryByText(/Употреблено/)).not.toBeInTheDocument();
         expect(screen.queryByText(/Показано/)).not.toBeInTheDocument();
         expect(screen.queryByText(/Ходов в уроке/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Сообщений сегодня/)).not.toBeInTheDocument();
     });
 });

@@ -9,8 +9,8 @@ import { StudentAnnotation } from "@/components/lesson-stage/StudentAnnotation";
 import { StageCards } from "@/components/lesson-stage/StageCards";
 import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
 import { StageProgress } from "@/components/lesson-stage/StageProgress";
+import { StageSkeleton } from "@/components/lesson-stage/StageSkeleton";
 import { TutorPresence } from "@/components/lesson-stage/TutorPresence";
-import { Skeleton } from "@/components/ui/skeleton";
 import type { StageDto, StageTutorEvent } from "@/lib/lesson-stage/contract";
 import { resolveStagePose } from "@/lib/lesson-stage/pose";
 import type { ActiveCard, StagePhase } from "@/lib/lesson-stage/pose";
@@ -79,21 +79,6 @@ function cardsPresent(cards: StageCardsModel): boolean {
     );
 }
 
-/** Скелетон повторяет форму сцены: полоса, персонаж по центру и колонка справа. */
-function StageSkeleton() {
-    return (
-        <div className="flex min-h-0 flex-1 flex-col gap-6 px-3 py-4 md:px-6" aria-busy="true">
-            <Skeleton className="h-14 w-full rounded-2xl" />
-            <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 lg:grid-cols-3">
-                <div className="flex items-center justify-center lg:col-span-2">
-                    <Skeleton className="size-56 rounded-full" />
-                </div>
-                <Skeleton className="h-40 w-full rounded-2xl" />
-            </div>
-        </div>
-    );
-}
-
 /** Пустое состояние сцены: одна короткая строка без иллюстрации (§3.11). */
 function StageEmpty() {
     const { t } = useTranslation("chat");
@@ -119,7 +104,14 @@ export function LessonStage({
     const [focusedCorrectionId, setFocusedCorrectionId] = useState<string | null>(null);
     const isDesktop = useIsDesktop();
 
-    if (isLoading) return <StageSkeleton />;
+    // ARCHITECT: скелетон повторяет форму сцены и показывается только на затянувшемся ожидании; колонка
+    // заглушек нужна, когда карточки ожидаются — то есть пока неизвестно, что их нет (§ ТЗ-8).
+    if (isLoading)
+        return (
+            <StageSkeleton
+                withCards={stage === null || stage.cards.length > 0 || cardsPresent(cards)}
+            />
+        );
     if (stage === null) return <StageEmpty />;
 
     const transient = TRANSIENT_BY_EVENT[stage.tutorEvent];
@@ -162,7 +154,6 @@ export function LessonStage({
                 tutorName={tutor.name}
                 goal={stage.progress.goal}
                 rule={stage.progress.rule}
-                wordsLearned={stage.progress.wordsLearned}
                 messagesLeft={stage.progress.messagesLeft}
                 completion={stage.progress.completion}
             />

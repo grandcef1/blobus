@@ -97,6 +97,8 @@
     "startRecording": "Начать запись",
     "send": "Отправить сообщение",
     "hint": "Enter — отправить, Shift+Enter — новая строка",
+    "hintChoice": "Выберите вариант или спросите репетитора о правиле",
+    "hintText": "Ответьте короткой фразой на английском",
     "record": {
       "listening": "Слушаю…",
       "cancel": "Отменить запись",
@@ -157,7 +159,8 @@
     "wordsShown": "Показано {{shown}} из {{total}}",
     "wordsProduced": "Употреблено {{count}}",
     "turnsLeft": "Ходов в уроке: {{count}}",
-    "messagesLeft": "Сообщений сегодня: {{count}}"
+    "messagesLeft": "Сообщений сегодня: {{count}}",
+    "messagesRemaining": "сообщений осталось"
   },
   "quiz": {
     "title": "Задание",

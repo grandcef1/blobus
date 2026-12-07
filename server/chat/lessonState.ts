@@ -268,12 +268,17 @@ export interface TurnTrace {
     readonly wordDue: boolean;
     readonly wrap: boolean;
     readonly offer: boolean;
-    /** Повторная ошибка: модель признаёт факт одной строкой и идёт дальше без нового разбора. */
+    /** Повторная ошибка: модель признаёт факт одной строкой и идёт дальше без нового разбор. */
     readonly closeArgument: boolean;
     /** Остаток бюджета плана после хода: 0 — месячный бюджет исчерпан, урок закрыт. */
     readonly budgetLeft: number;
     /** Остаток ходов урока после хода: подпись шапки и диагностика совпадают. */
     readonly turnsLeft: number;
+    /** ТЗ-2b: флаги санитизации прозы репетитора, только булевы для trace */
+    readonly sanitizedProse?: boolean;
+    readonly sanitizedSummary?: boolean;
+    readonly sanitizedDictionary?: boolean;
+    readonly sanitizedPersonality?: boolean;
 }
 
 // ARCHITECT: строка jsonb пишется нашим кодом, но читается как недоверенная: битая форма — null, и состояние

@@ -123,6 +123,226 @@ export type Quiz = z.infer<typeof QuizSchema>;
 const MIXED_WORDS_LINE = /\bmixed words\s*:/i;
 const SENTENCE_BREAK = /(?<=[.!?])\s+/;
 
+// ARCHITECT: банк нейтральных строк для пустых ответов после серверной фильтрации прозы.
+// Линейный порядок для детерминизма, многоязычность для ротации и нейтральности (§16.8).
+export const NEUTRAL_LINES = [
+    "I'll let you try it first.",
+    "What would you say here?",
+    "How would you put it?",
+    "I'm listening.",
+    "Let's see what you come up with.",
+    "I'm curious to hear your version.",
+    "Déjalo ahí para que lo intentes primero.",
+    "¿Qué dirías aquí?",
+    "Vamos a ver qué se te ocurre.",
+    "Скажи, как бы ты выразил это.",
+    "Попробуй сказать это сам.",
+    "Интересно услышать твой вариант.",
+] as const;
+
+// ARCHITECT: многоязычные паттерны авторской прозы моделей — задания, итоги, словарные вопросы, личное.
+// Модель не должна пересказывать задания и подводить итоги текстом (§ ТЗ-10).
+const PROSE_TASK_PATTERNS = [
+    // Задания на выбор (английский)
+    /\b(please\s+)?(choose|select|pick)\s+(the\s+)?(correct|right|proper)\s+(one|answer|option|word|form)\b/i,
+    /\b(which\s+)?(one|option|word)\s+(is\s+)?(correct|right|appropriate)\b/i,
+    /\b(make|take)\s+your\s+choice\b/i,
+    /\bmark\s+your\s+answer\b/i,
+    // Задания на пропуск (английский)
+    /\b(fill\s+(in|out)|complete)\s+the\s+(gap|blank|sentence)\b/i,
+    /\b(insert|enter|write)\s+the\s+(missing|correct)\s+word\b/i,
+    /\bwhat\s+(word\s+)?(goes|fits)\s+here\b/i,
+    // Задания на порядок слов (английский)
+    /\b(put|arrange|order)\s+the\s+words\s+(in\s+)?(correct|right|proper)\s+order\b/i,
+    /\b(reorder|rearrange)\s+the\s+(words|sentence)\b/i,
+    // Испанские паттерны
+    /\b(elige|selecciona|marca)\s+(la\s+)?opción\s+(correcta|adecuada)\b/iu,
+    /\b(completa|rellena)\s+el\s+(espacio|hueco)\b/iu,
+    /\b(coloca|ordena)\s+las\s+palabras\s+(en\s+)?orden\b/iu,
+    // Русские паттерны
+    /\b(выберите|отметьте|укажите)\s+(правильный|корректный)\s+(вариант|ответ)\b/iu,
+    /\b(заполните|вставьте)\s+(пропуск|пробел)\b/iu,
+    /\b(расставьте|упорядочите)\s+слова\s+(в\s+)?правильном\s+порядке\b/iu,
+] as const;
+
+const SUMMARY_PHRASES = [
+    // Английские подводящие фразы
+    /\b(in\s+|to\s+)?summary\b/i,
+    /\bto\s+wrap\s+up\b/i,
+    /\b(in\s+)?conclusion\b/i,
+    /\ball\s+in\s+all\b/i,
+    /\bbasically\b/i,
+    /\bas\s+a\s+result\b/i,
+    // Русские подводящие фразы
+    /\bзавершая\b/iu,
+    /\bподводя\s+итоги?\b/iu,
+    /\bв\s+итоге\b/iu,
+    // Испанские подводящие фразы
+    /\ben\s+resumen\b/iu,
+    /\bpara\s+resumir\b/iu,
+    /\ben\s+conclusión\b/iu,
+    /\bresumiendo\b/iu,
+] as const;
+
+// ARCHITECT: stripDictionaryQuestion удаляет только предложения добавить слово в словарь,
+// а не вопросы о значении слова. Вопросы о значении — это нормальная проза репетитора.
+const DICTIONARY_ADDITION_PATTERNS = [
+    // Английские предложения добавить в словарь
+    /\badd\s+(the\s+)?(word|term|vocabulary)\s+(to\s+)?(your\s+)?dictionary\b/i,
+    /\badd\s+it\s+to\s+(your\s+)?(vocabulary|dictionary|word\s+list)\b/i,
+    /\binclude\s+.*\s+in\s+(your\s+)?(vocabulary|dictionary)\b/i,
+    /\b(add|note)\s+.*\s+as\s+a\s+new\s+vocabulary\s+item\b/i,
+    // Русские предложения добавить в словарь
+    /\bдобавь\s+(слово|термин)\s+в\s+(свой\s+)?словарь\b/iu,
+    /\bзапиши\s+.*\s+в\s+(свой\s+)?(словарь|заметки)\b/iu,
+    /\b(внеси|добавь)\s+.*\s+в\s+список\s+слов\b/iu,
+    // Испанские предложения добавить в словарь
+    /\bañade\s+(la\s+)?(palabra|término)\s+a\s+tu\s+diccionario\b/iu,
+    /\bpon\s+.*\s+en\s+tu\s+(lista\s+de\s+)?vocabulario\b/iu,
+    /\b(incluye|anota)\s+.*\s+en\s+tu\s+diccionario\b/iu,
+] as const;
+
+const PERSONALITY_PATTERNS = [
+    // Английские личные комментарии
+    /\bI('?m| am)\s+(here|happy|pleased|glad)\s+(to|for)\b/i,
+    /\b(that|it)\s+(was|is)\s+(great|good|nice|fun)\b/i,
+    /\b(wonderful|amazing|excellent|perfect)\s+(job|work|answer)\b/i,
+    /\bkeep\s+(up|going)\s+(the\s+)?(good|great)\s+work\b/i,
+    /\bI\s+(really|truly|sincerely)\s+(hope|wish|think)\b/i,
+    /\b(as\s+a|from)\s+(your|your\s+personal)\s+tutor\b/i,
+    // Испанские личные комментарии
+    /\b(mi|tu)\s+(tutor|profesor|maestro)\b/iu,
+    /\b(estoy|soy)\s+(aquí|feliz|content[oa])\s+(para|de)\b/iu,
+    /\bespero\s+que\b/iu,
+    // Русские личные комментарии
+    /\b(я|твой|тво[йея])\s+(репетитор|учитель|преподаватель)\b/iu,
+    /\b(надеюсь|желаю|хочу)(сь)?\s+(\w+\s+)?(от\s+вас|для\s+вас|вам)\b/iu,
+    /\bя\s+(здесь|рад[а]?)\s+(помочь|быть)\b/iu,
+] as const;
+
+/**
+ * Фильтр авторской прозы задания: вырезает предложения с просьбами выполнить задание,
+ * оставляя только нейтральное сопровождение. Многоязычное детектирование по паттернам.
+ */
+export function stripProseTask(text: string): string {
+    const lines = text.split(/\r?\n/);
+    const valid: string[] = [];
+
+    for (const line of lines) {
+        const sentences = line.split(SENTENCE_BREAK);
+        const keep: string[] = [];
+
+        for (const sentence of sentences) {
+            const trimmed = sentence.trim();
+            const hasTask = PROSE_TASK_PATTERNS.some((pattern) => {
+                // Ищем паттерн в предложении, игнорируя знаки препинания на концах
+                const cleanedSentence = trimmed.replace(/[.,;:!?]+$/, "");
+                return pattern.test(cleanedSentence);
+            });
+            if (!hasTask) keep.push(trimmed);
+        }
+
+        const joined = keep.join(" ").trim();
+        if (joined !== "") valid.push(joined);
+    }
+
+    const cleaned = valid.join("\n").trim();
+    if (cleaned === "") {
+        const index = Math.floor(Date.now() / 1000) % NEUTRAL_LINES.length;
+        return NEUTRAL_LINES[index] ?? NEUTRAL_LINES[0];
+    }
+    
+    return cleaned;
+}
+
+/**
+ * Фильтр авторских итогов: удаляет подводящие фразы, оставляя суть.
+ * Если после фильтрации остаётся пустота — возвращает случайную нейтральную строку.
+ */
+export function stripSummary(text: string): string {
+    const lines = text.split(/\r?\n/);
+    const valid: string[] = [];
+
+    for (const line of lines) {
+        const sentences = line.split(SENTENCE_BREAK);
+        const keep: string[] = [];
+
+        for (const sentence of sentences) {
+            const trimmed = sentence.trim();
+            const cleanedSentence = trimmed.replace(/[.,;:!?]+$/, "");
+            const isSummary = SUMMARY_PHRASES.some((pattern) => pattern.test(cleanedSentence));
+            if (!isSummary) keep.push(trimmed);
+        }
+
+        const joined = keep.join(" ").trim();
+        if (joined !== "") valid.push(joined);
+    }
+
+    const cleaned = valid.join("\n").trim();
+    if (cleaned === "") {
+        const index = Math.floor(Date.now() / 1000) % NEUTRAL_LINES.length;
+        return NEUTRAL_LINES[index] ?? NEUTRAL_LINES[0];
+    }
+    
+    return cleaned;
+}
+
+/**
+ * Фильтр словарных предложений: вырезает только предложения добавить слово в словарь,
+ * а не вопросы о значении слова. Если предложение было основным содержанием — 
+ * возвращает нейтральный промпт из банка.
+ */
+export function stripDictionaryQuestion(text: string): string {
+    let hadDictionary = false;
+
+    const filtered = text
+        .split(SENTENCE_BREAK)
+        .filter((sentence) => {
+            const trimmed = sentence.trim();
+            const cleanedSentence = trimmed.replace(/[.,;:!?]+$/, "");
+            const isDictAdd = DICTIONARY_ADDITION_PATTERNS.some((pattern) => pattern.test(cleanedSentence));
+            hadDictionary ||= isDictAdd;
+            return !isDictAdd;
+        })
+        .join(" ")
+        .trim();
+
+    if (filtered === "" && hadDictionary) {
+        const index = Math.floor(Date.now() / 1000) % NEUTRAL_LINES.length;
+        return NEUTRAL_LINES[index] ?? NEUTRAL_LINES[0];
+    }
+
+    return filtered;
+}
+
+/**
+ * Фильтр личных комментариев репетитора: удаляет самопрезентацию и мотивационные клише,
+ * оставляя только функциональную обратную связь.
+ */
+export function stripPersonality(text: string): string {
+    const lines = text.split(/\r?\n/);
+    const clean: string[] = [];
+
+    for (const line of lines) {
+        const sentences = line.split(SENTENCE_BREAK);
+        const keep = sentences.filter((sentence) => {
+            const trimmed = sentence.trim();
+            const cleanedSentence = trimmed.replace(/[.,;:!?]+$/, "");
+            return !PERSONALITY_PATTERNS.some((pattern) => pattern.test(cleanedSentence));
+        });
+        const joined = keep.join(" ").trim();
+        if (joined !== "") clean.push(joined);
+    }
+
+    const result = clean.join("\n").trim();
+    if (result === "") {
+        const index = Math.floor(Date.now() / 1000) % NEUTRAL_LINES.length;
+        return NEUTRAL_LINES[index] ?? NEUTRAL_LINES[0];
+    }
+    
+    return result;
+}
+
 /**
  * Вырезает из прозы эхо задания, которое уходит карточкой: модель не должна дублировать его текстом.
  * Режутся предложения, содержащие подпись викторины, и строки «Mixed words: ...». Пустой результат не
@@ -186,6 +406,39 @@ export interface ChatUsage {
     readonly completionTokens: number;
     readonly model: string;
     readonly messagesRemaining: number;
+}
+
+/** Контракт сцены урока для клиента: состояние из серверного состояния после хода и очищенных блоков. */
+export interface StageDto {
+    /** Событие хода репетитора: moderation, wrap, greeting при turnIndex 0, reveal, correction, praise, task, hint, idle */
+    readonly tutorEvent: "moderation" | "wrap" | "greeting" | "reveal" | "correction" | "praise" | "task" | "hint" | "idle";
+    /** Ожидание от ученика: none при cooldown, терминале или офере; choice, gap, order при активной викторине; иначе text */
+    readonly expects: "none" | "choice" | "gap" | "order" | "text";
+    /** Прогресс урока: goal и rule из плана, completion от 0 до 1, wordsLearned только produced, messagesLeft из лимитов */
+    readonly progress: {
+        readonly goal: string;
+        readonly rule: string;
+        readonly completion: number;
+        readonly wordsLearned: number;
+        readonly messagesLeft: number | null;
+    };
+    /** Карточки в порядке исправление, задание, слово; wrap только на итоговом ходу; активна первая нерешённая */
+    readonly cards: {
+        readonly corrections: readonly Correction[];
+        readonly quiz: Quiz | null;
+        readonly vocabWord: VocabWord | null;
+        readonly wrap: LessonWordView[] | null; // wrap только на итоговом ходу
+    };
+    /** Аннотация: последняя реплика ученика и спаны, найденные последовательным поиском; correctionId совпадает с id карточки */
+    readonly annotation: {
+        readonly message: string;
+        readonly spans: Array<{
+            readonly fragment: string;
+            readonly correctionId: string;
+            readonly start: number;
+            readonly end: number;
+        }>;
+    } | null;
 }
 
 /** Контракт события done: текст ответа, карточки, профиль голоса и usage — ровно то, что клиент кладёт в сообщение. */
@@ -430,5 +683,80 @@ export function resolveCards(
             followUp,
             safety: cards.safety,
         },
+    };
+}
+
+// ARCHITECT: детерминированные индексы нейтральных строк по локали объяснения
+const NEUTRAL_INDEX_BY_LOCALE: Record<"ru" | "en" | "es", number> = {
+    ru: 0,  // Первая русская строка в NEUTRAL_LINES
+    en: 0,  // Первая английская строка  
+    es: 0,  // Первая испанская строка
+};
+
+/**
+ * Единая финальная санитизация прозы репетитора: применяет все фильтры по порядку,
+ * возвращает очищенные поля и флаги для trace.
+ * Фильтрует только разговорную прозу репетитора, не трогает correctedMessage, 
+ * текст ученика, options, answer, tokens, gaps и example слова.
+ */
+export function sanitizeTutorProse(
+    reply: string,
+    followUp: string | null,
+    explanationLocale: "ru" | "en" | "es"
+): {
+    reply: string;
+    followUp: string | null;
+    sanitizedProse: boolean;
+    sanitizedSummary: boolean;
+    sanitizedDictionary: boolean;
+    sanitizedPersonality: boolean;
+} {
+    // Исходные значения для отслеживания изменений
+    let finalReply = reply;
+    let finalFollowUp = followUp;
+    
+    // Запускаем фильтры по порядку и отслеживаем изменения
+    const afterProseTask = stripProseTask(finalReply);
+    const sanitizedProse = afterProseTask !== finalReply;
+    finalReply = afterProseTask;
+    
+    const afterSummary = stripSummary(finalReply);
+    const sanitizedSummary = afterSummary !== finalReply;
+    finalReply = afterSummary;
+    
+    const afterDictionary = stripDictionaryQuestion(finalReply);
+    const sanitizedDictionary = afterDictionary !== finalReply;
+    finalReply = afterDictionary;
+    
+    const afterPersonality = stripPersonality(finalReply);
+    const sanitizedPersonality = afterPersonality !== finalReply;
+    finalReply = afterPersonality;
+    
+    // Если после очистки основная реплика пуста - подставляем детерминированную нейтральную строку
+    if (finalReply.trim() === "") {
+        const index = NEUTRAL_INDEX_BY_LOCALE[explanationLocale];
+        finalReply = NEUTRAL_LINES[index] ?? NEUTRAL_LINES[0];
+    }
+    
+    // Применяем фильтры к followUp, если он есть
+    if (finalFollowUp) {
+        let followUpText = finalFollowUp;
+        
+        followUpText = stripProseTask(followUpText);
+        followUpText = stripSummary(followUpText);
+        followUpText = stripDictionaryQuestion(followUpText);
+        followUpText = stripPersonality(followUpText);
+        
+        // Если followUp стал пустым - устанавливаем в null
+        finalFollowUp = followUpText.trim() === "" ? null : followUpText;
+    }
+    
+    return {
+        reply: finalReply,
+        followUp: finalFollowUp,
+        sanitizedProse,
+        sanitizedSummary,
+        sanitizedDictionary,
+        sanitizedPersonality,
     };
 }

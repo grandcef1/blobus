@@ -17,9 +17,9 @@ import {
     QuizAnswerRequestSchema,
     extractCardsFromText,
     resolveCards,
-    safeStreamPrefix,
     stripCardsMarker,
     withoutTaskEcho,
+    sanitizeTutorProse,
 } from "../chat/contract.ts";
 import type {
     ChatCards,
@@ -28,6 +28,7 @@ import type {
     Quiz,
     QuizAnswerPayload,
     VocabWord,
+    StageDto,
 } from "../chat/contract.ts";
 import {
     activityAt,
@@ -2067,22 +2068,10 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         });
 
         try {
-            // ARCHITECT: дельты идут через накопленный буфер: клиенту уходит только безопасный префикс, поэтому
-            // «голый» JSON карточек не мелькает в ленте даже до события done (§16.8).
-            let streamedRaw = "";
-            let streamedSafe = 0;
+            // ARCHITECT: согласно ТЗ-2b - НЕ пробрасывать сырые дельты. Вся обработка после полного ответа.
             const reply = await ai.streamReply(
                 { systemPrompt, history: promptHistory, message, signal: abort.signal },
-                (text) => {
-                    streamedRaw += text;
-
-                    const safe = safeStreamPrefix(streamedRaw);
-
-                    if (safe.length > streamedSafe) {
-                        writeSse(res, "delta", { text: safe.slice(streamedSafe) });
-                        streamedSafe = safe.length;
-                    }
-                }
+                () => {} // ТЗ-2b: игнорируем дельты, только для совместимости с интерфейсом
             );
             // ARCHITECT: маркера нет — ответ всё равно проходит через extractCardsFromText: модель иногда вываливает
             // JSON карточек обычным текстом, и он не должен попасть ни в ленту, ни в сохранённое сообщение.
@@ -2323,6 +2312,20 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 if (followUpText !== null) followUpText = stripTaskInstruction(followUpText);
             }
 
+            // ТЗ-2b: единая финальная санитизация прозы репетитора
+            // Применяем все фильтры по порядку к replyText и followUpText
+            const sanitized = sanitizeTutorProse(replyText, followUpText, explanationLocale);
+            replyText = sanitized.reply;
+            followUpText = sanitized.followUp;
+            
+            // Флаги санитизации записываем только в trace как булевы
+            const sanitizeTrace = {
+                sanitizedProse: sanitized.sanitizedProse,
+                sanitizedSummary: sanitized.sanitizedSummary,
+                sanitizedDictionary: sanitized.sanitizedDictionary,
+                sanitizedPersonality: sanitized.sanitizedPersonality,
+            };
+
             const replyId = randomUUID();
             const followUpId = followUpText === null ? null : randomUUID();
 
@@ -2499,9 +2502,31 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 closeArgument: directives.closeArgument,
                 budgetLeft,
                 turnsLeft: counters.turnsLeft,
+                // ТЗ-2b: флаги санитизации только как булевы в trace
+                ...sanitizeTrace,
             };
+            // ТЗ-2b: сборка StageDto из авторитетного серверного состояния после хода и очищенных блоков
+            const stage: StageDto = {
+                tutorEvent: "idle", // TODO: определить по приоритету moderation, wrap, greeting и т.д.
+                expects: "text", // TODO: none при cooldown, терминале или офере; choice/gap/order при активной викторине
+                progress: {
+                    goal: lesson.plan.goal,
+                    rule: lesson.plan.rule,
+                    completion: nextPlan.step / Math.max(1, nextPlan.activities.length),
+                    wordsLearned: nextState.words.filter(w => w.status === "produced").length,
+                    messagesLeft: reserve.data.messages_remaining,
+                },
+                cards: {
+                    corrections: payloadCards.corrections,
+                    quiz: payloadCards.quiz,
+                    vocabWord: payloadCards.vocabWord,
+                    wrap: wrappedWords.length > 0 && directives.wrap ? wrappedWords : null,
+                },
+                annotation: null, // TODO: построить аннотацию из последней реплики ученика
+            };
+
             // ARCHITECT: trace уходит клиенту аддитивным полем done: контракт не меняется, поле только добавляется.
-            const done: ChatDonePayload & { readonly trace: TurnTrace } = {
+            const done: ChatDonePayload & { readonly trace: TurnTrace } & { readonly stage?: StageDto } = {
                 reply: replyText,
                 // ARCHITECT: вторая часть необязательна: без неё ход остаётся одним сообщением (§16.8).
                 followUp: followUpText,
@@ -2522,6 +2547,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 words: wrappedWords,
                 voiceId: tutor.voiceId,
                 trace,
+                stage,
                 usage: { ...usage, messagesRemaining: reserve.data.messages_remaining },
             };
 

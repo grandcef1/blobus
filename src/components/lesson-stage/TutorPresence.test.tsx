@@ -48,7 +48,57 @@ describe("TutorPresence", () => {
     });
 
     it("число колец зависит от режима", () => {
-        const thinking = render(
+        const ringCount = (rings: PoseOutput["rings"]) =>
+            render(
+                <TutorPresence
+                    tutor={TUTOR}
+                    pose={pose("thinking", { rings })}
+                    reducedMotion={false}
+                    visible
+                />
+            ).container.querySelectorAll('[data-testid="presence-ring"]').length;
+
+        expect(ringCount("thinking")).toBe(3);
+        expect(ringCount("listening")).toBe(2);
+        expect(ringCount("off")).toBe(0);
+    });
+
+    it("кольца вне thinking и listening не рендерятся", () => {
+        const { container } = render(
+            <TutorPresence tutor={TUTOR} pose={pose("praised")} reducedMotion={false} visible />
+        );
+        expect(container.querySelectorAll('[data-testid="presence-ring"]')).toHaveLength(0);
+    });
+
+    it("индикатор ожидания — три точки только в состоянии запроса", () => {
+        const dots = (state: StageState) =>
+            render(
+                <TutorPresence tutor={TUTOR} pose={pose(state)} reducedMotion={false} visible />
+            ).container.querySelectorAll('[data-testid="waiting-dot"]').length;
+
+        expect(dots("thinking")).toBe(3);
+        expect(dots("idle")).toBe(0);
+        expect(dots("listening")).toBe(0);
+    });
+
+    it("reducedMotion убирает индикатор ожидания и оставляет кольца статичными", () => {
+        const { container } = render(
+            <TutorPresence
+                tutor={TUTOR}
+                pose={pose("thinking", { rings: "thinking" })}
+                reducedMotion
+                visible
+            />
+        );
+
+        expect(container.querySelectorAll('[data-testid="waiting-dot"]')).toHaveLength(0);
+        expect(container.querySelectorAll('[data-testid="presence-ring"]')).toHaveLength(3);
+    });
+
+    it("при скрытой вкладке персонаж и кольца остаются на месте", () => {
+        Object.defineProperty(document, "hidden", { value: true, configurable: true });
+
+        const { container } = render(
             <TutorPresence
                 tutor={TUTOR}
                 pose={pose("thinking", { rings: "thinking" })}
@@ -56,32 +106,18 @@ describe("TutorPresence", () => {
                 visible
             />
         );
-        expect(thinking.container.querySelectorAll(".rounded-full")).toHaveLength(3);
-        thinking.unmount();
 
-        const listening = render(
-            <TutorPresence
-                tutor={TUTOR}
-                pose={pose("listening", { rings: "listening" })}
-                reducedMotion={false}
-                visible
-            />
-        );
-        expect(listening.container.querySelectorAll(".rounded-full")).toHaveLength(2);
-        listening.unmount();
+        expect(container.querySelector('[role="img"]')).not.toBeNull();
+        expect(container.querySelectorAll('[data-testid="presence-ring"]')).toHaveLength(3);
 
-        const off = render(
-            <TutorPresence tutor={TUTOR} pose={pose("idle")} reducedMotion={false} visible />
-        );
-        expect(off.container.querySelectorAll(".rounded-full")).toHaveLength(0);
-        off.unmount();
+        Object.defineProperty(document, "hidden", { value: false, configurable: true });
     });
 
     it("gazeClass присутствует на обёртке", () => {
         const { container } = render(
             <TutorPresence
                 tutor={TUTOR}
-                pose={pose("thinking", { gaze: { x: -3, y: -4 } })}
+                pose={pose("thinking", { gaze: { x: -2, y: -2 } })}
                 reducedMotion={false}
                 visible
             />
@@ -89,6 +125,6 @@ describe("TutorPresence", () => {
 
         const wrapper = container.querySelector('[class*="--mo-track-x"]');
         expect(wrapper).not.toBeNull();
-        expect(wrapper?.className).toContain("[--mo-track-x:-3]");
+        expect(wrapper?.className).toContain("[--mo-track-x:-2]");
     });
 });

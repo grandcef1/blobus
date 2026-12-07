@@ -77,6 +77,8 @@ export interface TutorVisuals {
     readonly breathing: boolean;
     readonly rings: PoseOutput["rings"] | "static";
     readonly oneShot: OneShot | null;
+    /** Индикатор ожидания (три точки) — только на время запроса, пока реплики ещё нет. */
+    readonly waiting: boolean;
 }
 
 export function resolveTutorVisuals({ pose, reducedMotion }: TutorVisualsInput): TutorVisuals {
@@ -88,5 +90,6 @@ export function resolveTutorVisuals({ pose, reducedMotion }: TutorVisualsInput):
         breathing: pose.breathing && !reducedMotion,
         rings: reducedMotion ? "static" : pose.rings,
         oneShot: reducedMotion ? null : pose.oneShot,
+        waiting: pose.state === "thinking" && !reducedMotion,
     };
 }

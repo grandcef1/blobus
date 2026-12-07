@@ -56,8 +56,8 @@ describe("resolveStagePose", () => {
     it("thinking during request phase", () => {
         const pose = resolveStagePose({ ...base, phase: "request" });
         expect(pose.state).toBe("thinking");
-        expect(pose.gaze.x).toBe(-3);
-        expect(pose.gaze.y).toBe(-4);
+        expect(pose.gaze.x).toBe(-2);
+        expect(pose.gaze.y).toBe(-2);
         expect(pose.rings).toBe("thinking");
         expect(pose.breathing).toBe(false);
     });

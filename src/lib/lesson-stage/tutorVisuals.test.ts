@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { idle } from "blobatar/expression";
 
+import { GAZE, RINGS } from "./tokens";
 import { BLOBATAR_EXPRESSIONS, resolveTutorVisuals } from "./tutorVisuals";
 import type { PoseOutput, StageState } from "./pose";
 
@@ -44,13 +45,32 @@ describe("resolveTutorVisuals", () => {
     it("разные направления взгляда дают разные классы", () => {
         const forward = resolveTutorVisuals({ pose: pose("idle"), reducedMotion: false });
         const aside = resolveTutorVisuals({
-            pose: pose("thinking", { gaze: { x: -3, y: -4 } }),
+            pose: pose("thinking", { gaze: GAZE.thinking }),
             reducedMotion: false,
         });
 
         expect(forward.gazeClass).not.toBe(aside.gazeClass);
-        expect(aside.gazeClass).toContain("[--mo-track-x:-3]");
-        expect(aside.gazeClass).toContain("[--mo-track-y:-4]");
+        expect(aside.gazeClass).toContain("[--mo-track-x:-2]");
+        expect(aside.gazeClass).toContain("[--mo-track-y:-2]");
+    });
+
+    it("амплитуда взгляда думания не выходит за две единицы", () => {
+        expect(Math.abs(GAZE.thinking.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(GAZE.thinking.y)).toBeLessThanOrEqual(2);
+    });
+
+    it("радиусы колец растут от персонажа и берутся из токенов", () => {
+        expect(RINGS.radii).toHaveLength(3);
+        expect(RINGS.radii[0]).toBeLessThan(RINGS.radii[1]);
+        expect(RINGS.radii[1]).toBeLessThan(RINGS.radii[2]);
+        expect(RINGS.opacityMax).toBeLessThanOrEqual(0.18);
+    });
+
+    it("индикатор ожидания есть только у состояния запроса", () => {
+        for (const state of STATES) {
+            const visuals = resolveTutorVisuals({ pose: pose(state), reducedMotion: false });
+            expect(visuals.waiting).toBe(state === "thinking");
+        }
     });
 
     it("reducedMotion гасит движение", () => {
@@ -63,6 +83,7 @@ describe("resolveTutorVisuals", () => {
         expect(visuals.breathing).toBe(false);
         expect(visuals.rings).toBe("static");
         expect(visuals.oneShot).toBeNull();
+        expect(visuals.waiting).toBe(false);
     });
 
     it("тот же вход даёт тот же выход", () => {

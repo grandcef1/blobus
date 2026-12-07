@@ -1,20 +1,15 @@
-// ARCHITECT: концентрические кольца Presence за персонажем: позади, aria-hidden, только
-// transform и opacity — кольца не должны читаться как спиннер загрузки (stage-spec §6).
+// ARCHITECT: концентрические кольца Presence за персонажем: позади, aria-hidden, только transform и
+// opacity — кольца не должны читаться как спиннер загрузки (stage-spec §6). Радиусы, прозрачность и
+// ритм поворота живут в tokens.ts, компонент их только читает.
 
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
+
+import { RINGS } from "@/lib/lesson-stage/tokens";
 
 export interface PresenceRingsProps {
     readonly mode: "off" | "listening" | "thinking";
     readonly isStatic: boolean;
 }
-
-// ARCHITECT: базы колец и пульс утверждены ТЗ на сцену (1.10/1.25/1.50, +0.03). tokens.RINGS
-// хранит другие значения (1.15/1.35/1.6), но tokens.ts вне списка файлов этой задачи.
-const RING_BASES = [1.1, 1.25, 1.5] as const;
-const RING_PULSE = 0.03;
-const RING_OPACITY = { min: 0.45, max: 0.9 } as const;
-const RING_DURATION_S = 6;
-const RING_DELAY_STEP_S = 2;
 
 const RING_COUNT: Record<PresenceRingsProps["mode"], number> = {
     off: 0,
@@ -23,34 +18,70 @@ const RING_COUNT: Record<PresenceRingsProps["mode"], number> = {
 };
 
 export function PresenceRings({ mode, isStatic }: PresenceRingsProps) {
-    if (mode === "off") return null;
+    const count = RING_COUNT[mode];
+    const quiet = mode === "listening" ? RINGS.listeningScale : 1;
 
     return (
-        <div className="pointer-events-none absolute inset-0 scale-y-75" aria-hidden="true">
-            {RING_BASES.slice(0, RING_COUNT[mode]).map((base, index) => (
+        <AnimatePresence>
+            {count > 0 && (
                 <motion.div
-                    key={base}
-                    className="absolute inset-0 rounded-full border border-white/5"
-                    animate={
-                        isStatic
-                            ? { scale: base, opacity: RING_OPACITY.min }
-                            : {
-                                  scale: [base, base + RING_PULSE, base],
-                                  opacity: [RING_OPACITY.min, RING_OPACITY.max, RING_OPACITY.min],
-                              }
-                    }
-                    transition={
-                        isStatic
-                            ? { duration: 0 }
-                            : {
-                                  duration: RING_DURATION_S,
-                                  repeat: Infinity,
-                                  ease: "easeInOut",
-                                  delay: index * RING_DELAY_STEP_S,
-                              }
-                    }
-                />
-            ))}
-        </div>
+                    key={mode}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 scale-y-90"
+                    initial={isStatic ? false : { opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                        duration: isStatic ? 0 : RINGS.fadeMs / 1000,
+                        ease: "easeInOut",
+                    }}
+                >
+                    {RINGS.radii.slice(0, count).map((radius, index) => (
+                        <motion.div
+                            key={radius}
+                            data-testid="presence-ring"
+                            className="absolute inset-0 rounded-full border-white"
+                            style={{ borderWidth: RINGS.borderPx, borderStyle: "solid" }}
+                            animate={
+                                isStatic
+                                    ? { scale: radius, opacity: RINGS.opacityMin * quiet }
+                                    : {
+                                          scale: [radius, radius * RINGS.pulseScale, radius],
+                                          opacity: [
+                                              RINGS.opacityMin * quiet,
+                                              RINGS.opacityMax * quiet,
+                                              RINGS.opacityMin * quiet,
+                                          ],
+                                          rotate: [0, (index % 2 === 0 ? 1 : -1) * 360],
+                                      }
+                            }
+                            transition={
+                                isStatic
+                                    ? { duration: 0 }
+                                    : {
+                                          scale: {
+                                              duration: RINGS.pulseDuration / 1000,
+                                              repeat: Infinity,
+                                              ease: "easeInOut",
+                                              delay: (index * RINGS.delayStepMs) / 1000,
+                                          },
+                                          opacity: {
+                                              duration: RINGS.pulseDuration / 1000,
+                                              repeat: Infinity,
+                                              ease: "easeInOut",
+                                              delay: (index * RINGS.delayStepMs) / 1000,
+                                          },
+                                          rotate: {
+                                              duration: RINGS.rotationDuration[index],
+                                              repeat: Infinity,
+                                              ease: "linear",
+                                          },
+                                      }
+                            }
+                        />
+                    ))}
+                </motion.div>
+            )}
+        </AnimatePresence>
     );
 }

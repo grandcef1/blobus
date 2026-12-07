@@ -9,7 +9,7 @@ import { useGaze } from "@blobatar/react/gaze";
 
 import type { Blobatar as BlobatarData } from "@/types/blobatar";
 import type { PoseOutput } from "@/lib/lesson-stage/pose";
-import { BREATHING, DURATIONS, EASE } from "@/lib/lesson-stage/tokens";
+import { BREATHING, DURATIONS, EASE, REACTIONS, WAITING_DOTS } from "@/lib/lesson-stage/tokens";
 import { resolveTutorVisuals } from "@/lib/lesson-stage/tutorVisuals";
 import { PresenceRings } from "@/components/lesson-stage/PresenceRings";
 import { cn } from "@/lib/utils";
@@ -52,6 +52,20 @@ export function TutorPresence({
     const breathing = visuals.breathing && running;
     const ringsStatic = visuals.rings === "static" || !running;
     const gazeOn = running && !reducedMotion;
+    const oneShot = visuals.oneShot;
+    // ARCHITECT: одноразовая реакция — кивок или наклон: отдельный слой, чтобы не смешивать трансформы (§7.3).
+    const oneShotAnimate =
+        oneShot === "nod"
+            ? { y: [0, -REACTIONS.nodPx, 0] }
+            : oneShot === "tiltRight"
+              ? { rotate: [0, REACTIONS.tiltDeg, 0] }
+              : oneShot === "tiltLeft"
+                ? { rotate: [0, -REACTIONS.tiltDeg, 0] }
+                : { y: 0, rotate: 0 };
+    const oneShotTransition = {
+        duration: (oneShot === "nod" ? DURATIONS.nod : DURATIONS.tilt) / 1000,
+        ease: "easeInOut" as const,
+    };
 
     // ARCHITECT: программный взгляд библиотеки (useGaze + lookAt): драйвер пишет переменные сам, вручную
     // --mo-gz-* не трогаем. Отписка — забота хука: драйвер живёт ровно столько, сколько элемент.
@@ -65,7 +79,7 @@ export function TutorPresence({
         [ref]
     );
 
-    useEffect(() => {
+    const aimGaze = useCallback(() => {
         if (!gazeOn) {
             lookAt("rest");
             return;
@@ -81,6 +95,13 @@ export function TutorPresence({
         });
     }, [gazeOn, pose.gaze.x, pose.gaze.y, lookAt]);
 
+    useEffect(() => {
+        aimGaze();
+        // ARCHITECT: цель взгляда пересчитывается при ресайзе и смене раскладки — драйвер сглаживает сам.
+        window.addEventListener("resize", aimGaze);
+        return () => window.removeEventListener("resize", aimGaze);
+    }, [aimGaze]);
+
     return (
         <motion.div
             role="img"
@@ -95,37 +116,69 @@ export function TutorPresence({
         >
             <PresenceRings mode={pose.rings} isStatic={ringsStatic} />
             <motion.div
-                className={cn("relative size-full", visuals.gazeClass)}
-                animate={breathing ? { scale: [1, 1 + BREATHING.amplitude, 1] } : { scale: 1 }}
-                transition={
-                    breathing
-                        ? {
-                              duration: BREATHING.periodMs / 1000,
-                              repeat: Infinity,
-                              ease: "easeInOut",
-                          }
-                        : { duration: 0 }
-                }
+                data-testid="reaction-layer"
+                className="relative size-full"
+                animate={oneShotAnimate}
+                transition={reducedMotion ? { duration: 0 } : oneShotTransition}
             >
-                {animate ? (
-                    <Blobatar
-                        ref={attachRef}
-                        animate={animate}
-                        name={tutor.name}
-                        traits={tutor.traits}
-                        expression={visuals.expression}
-                        className="size-full"
-                    />
-                ) : (
-                    <Blobatar
-                        ref={attachRef}
-                        name={tutor.name}
-                        traits={tutor.traits}
-                        expression={visuals.expression}
-                        className="size-full"
-                    />
-                )}
+                <motion.div
+                    className={cn("relative size-full", visuals.gazeClass)}
+                    animate={breathing ? { scale: [1, 1 + BREATHING.amplitude, 1] } : { scale: 1 }}
+                    transition={
+                        breathing
+                            ? {
+                                  duration: BREATHING.periodMs / 1000,
+                                  repeat: Infinity,
+                                  ease: "easeInOut",
+                              }
+                            : { duration: 0 }
+                    }
+                >
+                    {animate ? (
+                        <Blobatar
+                            ref={attachRef}
+                            animate={animate}
+                            name={tutor.name}
+                            traits={tutor.traits}
+                            expression={visuals.expression}
+                            className="size-full"
+                        />
+                    ) : (
+                        <Blobatar
+                            ref={attachRef}
+                            name={tutor.name}
+                            traits={tutor.traits}
+                            expression={visuals.expression}
+                            className="size-full"
+                        />
+                    )}
+                </motion.div>
             </motion.div>
+
+            {/* ARCHITECT: текстовый индикатор ожидания — три монохромные точки с шагом 200 ms; исчезает сразу,
+                как только пришла реплика (waiting гаснет вместе с состоянием request). */}
+            {visuals.waiting && (
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-1"
+                >
+                    {Array.from({ length: WAITING_DOTS.count }, (_, index) => (
+                        <motion.span
+                            key={index}
+                            data-testid="waiting-dot"
+                            className="block rounded-full bg-[#f0f0f5]"
+                            style={{ width: WAITING_DOTS.sizePx, height: WAITING_DOTS.sizePx }}
+                            animate={{ opacity: [0, WAITING_DOTS.opacity, 0] }}
+                            transition={{
+                                duration: (WAITING_DOTS.stepMs * WAITING_DOTS.count) / 1000,
+                                repeat: Infinity,
+                                ease: "easeInOut",
+                                delay: (index * WAITING_DOTS.stepMs) / 1000,
+                            }}
+                        />
+                    ))}
+                </div>
+            )}
         </motion.div>
     );
 }

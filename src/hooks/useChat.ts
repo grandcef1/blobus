@@ -196,6 +196,8 @@ interface MockStageTurn {
     readonly words: readonly ChatWordView[];
     readonly terminal: boolean;
     readonly userText: string | null;
+    /** Ответ в пути: сцена показывает состояние запроса (thinking) с кольцами и точками ожидания. */
+    readonly streaming?: boolean;
 }
 
 const MOCK_PROGRESS = {
@@ -333,9 +335,98 @@ const MOCK_STAGE_TURNS: readonly MockStageTurn[] = [
         terminal: true,
         userText: "I went to the store yesterday morning.",
     },
+    {
+        stage: {
+            tutorEvent: "praise",
+            expects: "text",
+            progress: {
+                ...MOCK_PROGRESS,
+                completion: 0.6,
+                wordsLearned: 2,
+                messagesLeft: 16,
+            },
+            cards: [],
+            annotation: null,
+        },
+        tutorLine: "Exactly right. That is Past Simple.",
+        cards: null,
+        words: [],
+        terminal: false,
+        userText: "I went to the store.",
+    },
+    {
+        stage: {
+            tutorEvent: "hint",
+            expects: "choice",
+            progress: {
+                ...MOCK_PROGRESS,
+                completion: 0.4,
+                wordsLearned: 1,
+                messagesLeft: 15,
+            },
+            cards: [
+                {
+                    kind: "quiz",
+                    id: "quiz",
+                    active: true,
+                    quizType: "choice",
+                    prompt: "Which option is correct?",
+                    options: [
+                        { id: "a", text: "I goed to school" },
+                        { id: "b", text: "I went to school" },
+                    ],
+                },
+            ],
+            annotation: null,
+        },
+        tutorLine: "Think about the verb form. Which option is right?",
+        cards: null,
+        words: [],
+        terminal: false,
+        userText: null,
+    },
+    {
+        stage: {
+            tutorEvent: "moderation",
+            expects: "text",
+            progress: {
+                ...MOCK_PROGRESS,
+                completion: 0.4,
+                wordsLearned: 1,
+                messagesLeft: 14,
+            },
+            cards: [],
+            annotation: null,
+        },
+        tutorLine: "Let's stay on the lesson topic.",
+        cards: null,
+        words: [],
+        terminal: false,
+        userText: "Tell me a joke instead.",
+    },
+    {
+        stage: {
+            tutorEvent: "task",
+            expects: "text",
+            progress: {
+                ...MOCK_PROGRESS,
+                completion: 0.45,
+                wordsLearned: 1,
+                messagesLeft: 13,
+            },
+            cards: [],
+            annotation: null,
+        },
+        tutorLine: "Nice work so far. Let's keep going.",
+        cards: null,
+        words: [],
+        terminal: false,
+        userText: "I went to the store yesterday.",
+        streaming: true,
+    },
 ];
 
-/** Состояние мок-сцены из адреса: ?mockStage=0..3 (по умолчанию старт). */
+/** Состояние мок-сцены из адреса: ?mockStage=0..7 (по умолчанию старт). */
 function mockStageIndex(): number {
     if (typeof window === "undefined") return 0;
 
@@ -406,7 +497,7 @@ function useMockChat(sessionId: string): MockChatResult {
     return {
         kind: "mock",
         isLoading,
-        isStreaming: false,
+        isStreaming: turn.streaming ?? false,
         error: null,
         messagesRemaining: null,
         // ARCHITECT: мок-лента серверных счётчиков не имеет: null для ходов и ноль употреблённых слов.

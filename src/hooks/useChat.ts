@@ -29,6 +29,8 @@ import { fetchSessionById } from "@/api/sessions";
 import { useAuthExpiry } from "@/hooks/useAuthExpiry";
 import { useMockQuery } from "@/hooks/useMockQuery";
 import { USE_MOCKS } from "@/lib/env";
+import type { StageDto } from "@/lib/lesson-stage/contract";
+import { buildInitialStage } from "@/lib/lesson-stage/initialStage";
 import { toast } from "@/store/toast";
 import type { EnhancedChatSession } from "@/types/session";
 
@@ -105,6 +107,10 @@ export interface RealChatResult extends ChatCommon {
     readonly messages: readonly ChatFeedMessage[];
     /** План урока: цель, правило и счётчики — карточка цели над лентой; null — плана ещё нет. */
     readonly plan: ChatLessonPlan | null;
+    /** Сцена урока: серверный StageDto из done, иначе стартовый кадр; null — плана или приветствия нет. */
+    readonly stage: StageDto | null;
+    /** Реплика репетитора под персонажем: последний серверный текст ассистента, иначе первое задание урока. */
+    readonly tutorLine: string;
     /** Пауза чата за грубость: ISO-время окончания; null — паузы нет. Считает сервер (§ ТЗ-8). */
     readonly cooldownUntil: string | null;
     /** Слова урока, уже показанные карточкой, и их общее число: числа серверные. */
@@ -223,6 +229,8 @@ interface LiveChatState {
     readonly messages: readonly ChatFeedMessage[];
     /** План урока приходит из истории и из каждого ответа: карточка цели живёт вне сообщений. */
     readonly plan: ChatLessonPlan | null;
+    /** Сцена хода из done; null — серверного кадра ещё нет (до первого хода строится initialStage). */
+    readonly stage: StageDto | null;
     /** Уроки сессии по возрастанию времени: границы ленты и офер закрепления — серверные факты. */
     readonly lessons: readonly ChatLessonBoundary[];
     /** Офер закрепления: ставится ответом (итоговые слова) и снимается продлением или стартом урока. */
@@ -245,6 +253,7 @@ function withSession(previous: LiveChatState, sessionId: string): LiveChatState 
               sessionId,
               messages: [],
               plan: null,
+              stage: null,
               lessons: [],
               wrapOffer: false,
               isStreaming: false,
@@ -260,6 +269,7 @@ function idleState(sessionId: string): LiveChatState {
         sessionId,
         messages: [],
         plan: null,
+        stage: null,
         lessons: [],
         wrapOffer: false,
         isStreaming: false,
@@ -343,6 +353,9 @@ function useRealChat(sessionId: string): RealChatResult {
                     live: false,
                 })),
                 plan: history.plan,
+                // ARCHITECT: история не хранит сцену: после перечитывания кадр собирается заново из plan и
+                // opening — это же сбрасывает сцену при старте нового урока и очистке истории.
+                stage: null,
                 lessons: history.lessons,
                 wrapOffer: latestLesson?.wrapOffer === true,
                 historyLoaded: true,
@@ -488,6 +501,9 @@ function useRealChat(sessionId: string): RealChatResult {
                             : message
                     ),
                     plan: reply.plan ?? previous.plan,
+                    // ARCHITECT: сцена хода — из done: серверный кадр авторитетен, чужой/отсутствующий держит
+                    // прошлую сцену, а не гасит её (§16.8).
+                    stage: reply.stage ?? previous.stage,
                     // ARCHITECT: офер висит, когда ход принёс итоговый блок слов, а урок ещё открыт: сервер
                     // отдаёт слова только на WRAP, поэтому условие повторяет его состояние (§16.8).
                     wrapOffer: reply.words.length > 0 && reply.plan?.closed === false,
@@ -782,6 +798,20 @@ function useRealChat(sessionId: string): RealChatResult {
     );
 
     const live = withSession(state, sessionId);
+    const opening = live.messages.find((message) => message.opening != null)?.opening ?? null;
+    // ARCHITECT: последняя серверная реплика ассистента: текст уже очищен сервером, клиент его не сочиняет.
+    const lastAssistant = live.messages.reduce<ChatFeedMessage | null>(
+        (found, message) =>
+            message.role === "assistant" && message.content !== "" ? message : found,
+        null
+    );
+    const tutorLine = lastAssistant?.content ?? opening?.task ?? "";
+    // ARCHITECT: до первого хода серверного stage нет — стартовый кадр строится из серверных plan и opening.
+    const stage =
+        live.stage ??
+        (live.plan !== null && opening !== null
+            ? buildInitialStage({ plan: live.plan, opening, messagesLeft: header.messagesLeft })
+            : null);
 
     return {
         kind: "real",
@@ -798,6 +828,8 @@ function useRealChat(sessionId: string): RealChatResult {
         error: live.error,
         messagesRemaining: live.messagesRemaining,
         plan: live.plan,
+        stage,
+        tutorLine,
         lessons: live.lessons,
         wrapOffer: live.wrapOffer,
         // ARCHITECT: закрытие урока — серверный признак плана: клиент не выводит его из последнего сообщения.

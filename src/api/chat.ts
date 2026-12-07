@@ -10,6 +10,8 @@ import { ApiError, apiFetch, apiStream } from "@/api/client";
 import { delayMock } from "@/api/mockDelay";
 import { appendMessage, getSessionById } from "@/api/sessions";
 import { USE_MOCKS } from "@/lib/env";
+import { isStageDto } from "@/lib/lesson-stage/contract";
+import type { StageDto } from "@/lib/lesson-stage/contract";
 import type { EnhancedChatSession } from "@/types/session";
 
 /** Мок-ветка: реплика пользователя попадает в общее мок-хранилище сессий, ответ рисует мок-лента. */
@@ -179,6 +181,8 @@ export interface ChatReply {
     readonly vocabWord: ChatVocabWord | null;
     /** План урока: null — сервер его не прислал (старая запись) или форма не разобралась. */
     readonly plan: ChatLessonPlan | null;
+    /** Сцена хода: серверный StageDto из done; null — сервер её не прислал или форма не разобралась. */
+    readonly stage: StageDto | null;
     /** id сохранённого ответа: по нему уходит ответ викторины отдельным вызовом (§спец. 3). */
     readonly messageId: string | null;
     /** Активная задача: null — задание закрыто, следующее придёт очередным ходом. */
@@ -554,6 +558,9 @@ function readReply(value: unknown): ChatReply | null {
         quiz,
         vocabWord,
         plan: record.plan === undefined ? null : readPlan(record.plan),
+        // ARCHITECT: сцена — недоверенный кадр сервера: чужая форма читается как «сцены нет», а не как битый
+        // ответ, поэтому текст реплики и карточки остаются читаемыми (§16.8).
+        stage: isStageDto(record.stage) ? record.stage : null,
         // ARCHITECT: id ответа и задача — данные сервера: их форма проверяется, а чужая значит «нет данных»,
         // поэтому текст репетитора и карточки остаются читаемыми (§16.8).
         messageId: readString(record.messageId, 64),

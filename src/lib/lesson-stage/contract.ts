@@ -201,6 +201,8 @@ function cardsOrderIsValid(cards: Card[]): boolean {
     return true;
 }
 
+// ARCHITECT: legacy StageTurnDto retained only for existing fixtures until scene cleanup; server StageDto is
+// authoritative for the lesson scene.
 export function isStageTurnDto(value: unknown): value is StageTurnDto {
     const parsed = StageTurnDtoSchema.safeParse(value);
     if (!parsed.success) return false;
@@ -208,4 +210,128 @@ export function isStageTurnDto(value: unknown): value is StageTurnDto {
     if (!spansAreValid(data.studentAnnotation)) return false;
     if (!cardsOrderIsValid(data.cards)) return false;
     return true;
+}
+
+// ARCHITECT: ниже — точная клиентская копия серверного StageDto (server/chat/contract.ts). Сцена урока
+// строится по серверной форме: клиент её только читает, поля не додумывает, верный ответ викторины не
+// сериализуется до раскрытия (§16.6, §16.8). Схема строгая: неизвестное поле отклоняет кадр целиком.
+
+export const STAGE_TUTOR_EVENTS = [
+    "moderation",
+    "wrap",
+    "greeting",
+    "reveal",
+    "correction",
+    "praise",
+    "task",
+    "hint",
+    "idle",
+] as const;
+export type StageTutorEvent = (typeof STAGE_TUTOR_EVENTS)[number];
+
+// ARCHITECT: серверный набор ожиданий не содержит voice — пока голос не отдаётся, схема его тоже не принимает.
+export const STAGE_EXPECTS = ["none", "choice", "gap", "order", "text"] as const;
+export type StageExpects = (typeof STAGE_EXPECTS)[number];
+
+export const STAGE_WORD_STATUSES = ["hidden", "introduced", "recognized", "produced"] as const;
+export type StageWordStatus = (typeof STAGE_WORD_STATUSES)[number];
+
+/** Число слов урока: та же граница, что на сервере (LESSON_WORD_COUNT). */
+const STAGE_WORD_COUNT = 5;
+
+export const StageProgressSchema = z.strictObject({
+    goal: z.string().min(1).max(240),
+    rule: z.string().min(1).max(240),
+    completion: z.number().min(0).max(1),
+    wordsLearned: z.number().int().min(0).max(STAGE_WORD_COUNT),
+    messagesLeft: z.number().int().min(0).nullable(),
+});
+export type StageProgress = z.infer<typeof StageProgressSchema>;
+
+export const StageCorrectionCardSchema = z.strictObject({
+    kind: z.literal("correction"),
+    id: z.string().min(1).max(8),
+    active: z.boolean(),
+    fragment: z.string().min(1).max(240),
+    rule: z.string().min(1).max(240),
+    examples: z.array(z.string().min(1).max(240)).max(3),
+});
+export type StageCorrectionCard = z.infer<typeof StageCorrectionCardSchema>;
+
+export const StageQuizOptionSchema = z.strictObject({
+    id: z.string().min(1).max(8),
+    text: z.string().min(1).max(240),
+});
+export type StageQuizOption = z.infer<typeof StageQuizOptionSchema>;
+
+// ARCHITECT: options и answer необязательны: до раскрытия сервер шлёт карточку без верного ответа.
+export const StageQuizCardSchema = z.strictObject({
+    kind: z.literal("quiz"),
+    id: z.string().min(1).max(8),
+    active: z.boolean(),
+    quizType: z.enum(["choice", "gap-fill", "word-order"]),
+    prompt: z.string().min(1).max(300),
+    options: z.array(StageQuizOptionSchema).max(4).optional(),
+    answer: z.string().min(1).max(300).optional(),
+});
+export type StageQuizCard = z.infer<typeof StageQuizCardSchema>;
+
+export const StageWordCardSchema = z.strictObject({
+    kind: z.literal("word"),
+    id: z.string().min(1).max(8),
+    active: z.boolean(),
+    term: z.string().min(1).max(120),
+    meaning: z.string().max(240),
+});
+export type StageWordCard = z.infer<typeof StageWordCardSchema>;
+
+export const StageWordViewSchema = z.strictObject({
+    word: z.string().min(1).max(64),
+    meaning: z.string().min(1).max(240),
+    status: z.enum(STAGE_WORD_STATUSES),
+});
+export type StageWordView = z.infer<typeof StageWordViewSchema>;
+
+export const StageWrapCardSchema = z.strictObject({
+    kind: z.literal("wrap"),
+    id: z.string().min(1).max(8),
+    active: z.boolean(),
+    words: z.array(StageWordViewSchema).max(STAGE_WORD_COUNT),
+});
+export type StageWrapCard = z.infer<typeof StageWrapCardSchema>;
+
+export const StageCardSchema = z.discriminatedUnion("kind", [
+    StageCorrectionCardSchema,
+    StageQuizCardSchema,
+    StageWordCardSchema,
+    StageWrapCardSchema,
+]);
+export type StageCard = z.infer<typeof StageCardSchema>;
+
+export const StageAnnotationSpanSchema = z.strictObject({
+    fragment: z.string().min(1).max(240),
+    correctionId: z.string().min(1).max(8),
+    start: z.number().int().min(0).max(2000),
+    end: z.number().int().min(0).max(2000),
+});
+export type StageAnnotationSpan = z.infer<typeof StageAnnotationSpanSchema>;
+
+export const StageAnnotationSchema = z.strictObject({
+    text: z.string().max(2000),
+    spans: z.array(StageAnnotationSpanSchema).max(4),
+});
+export type StageAnnotation = z.infer<typeof StageAnnotationSchema>;
+
+export const StageDtoSchema = z.strictObject({
+    tutorEvent: z.enum(STAGE_TUTOR_EVENTS),
+    expects: z.enum(STAGE_EXPECTS),
+    progress: StageProgressSchema,
+    cards: z.array(StageCardSchema).max(7),
+    annotation: StageAnnotationSchema.nullable(),
+});
+export type StageDto = z.infer<typeof StageDtoSchema>;
+
+/** Проверка серверного кадра сцены: чужая форма отклоняется целиком, поля не додумываются. */
+export function isStageDto(value: unknown): value is StageDto {
+    return StageDtoSchema.safeParse(value).success;
 }

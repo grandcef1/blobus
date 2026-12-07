@@ -83,6 +83,7 @@ Principle: every element must carry meaning. If removing an element changes noth
 - Onboarding wizard cards over the ambient background may use backdrop-blur up to 12px with a near-black fill (black/60 to black/80) and a matte fallback. The ambient effect stays faint. No glow, no gradients.
 - One very faint radial gradient on the page background is allowed (4-6% opacity, project palette). No gradients elsewhere.
 - No glow, neon shadows, colored blurred spots or blur orbs.
+- Liquid glass is allowed for chrome only: sidebar, headers and section panels. Content cards stay matte.
 
 3.6 Icons
 - Only the icon library already used in the project, one size and one stroke weight.
@@ -193,7 +194,7 @@ src/
 7.1 Philosophy
 - Only functional animation: page appearance, state change, panel expand and collapse.
 - No continuous or decorative animation: no pulsing, floating, bounce, endless shimmer.
-- Exception for the lesson stage only. The tutor character is a state-bearing element, not decoration. Allowed: one idle breathing loop (scale amplitude up to 2 percent, period 3.5 to 4.5 s), gaze shifts, event-driven one-shot reactions, speech-synced squash up to 2 percent, and slow concentric rings behind the tutor while thinking or listening (opacity up to 0.10, transform and opacity only). One calm radial background field up to 6 percent opacity may drift by transform up to 2 percent over 20 s or slower. Every loop must pause when the tab is hidden, the stage is offscreen, or prefers-reduced-motion is set. No other continuous animation is allowed anywhere.
+- Exception for the lesson stage only. The tutor character is a state-bearing element, not decoration. Allowed: one idle breathing loop with scale amplitude up to 2 percent and period 3.5 to 4.5 s, gaze shifts, event-driven one-shot reactions, speech-synced squash up to 2 percent, and slow concentric rings behind the tutor while thinking or listening with effective opacity up to 0.10 using transform and opacity only. One calm radial background field up to 6 percent opacity may drift by transform up to 2 percent over 20 s or slower. Every loop must pause when the tab is hidden, the stage is offscreen, or prefers-reduced-motion is set. No other continuous animation is allowed anywhere.
 - No scale or lift on hover for cards.
 - No cascade appearance of every block. Stagger only for lists where order helps reading, with a fixed small delay.
 - Duration 200-300 ms. easeOut for entrances, easeInOut for continuous transitions.

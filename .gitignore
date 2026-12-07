@@ -12,6 +12,7 @@ dist
 dist-ssr
 dist-server/
 .vitest/
+.visual/
 *.local
 
 # Инкрементальный кэш tsc: локальный артефакт сборки, в репозиторий не попадает.

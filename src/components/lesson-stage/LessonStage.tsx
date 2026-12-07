@@ -1,7 +1,7 @@
 // ARCHITECT: оркестратор сцены урока: полоса-chrome, персонаж с репликой и колонка карточек. Сцена — не
 // экран данных: без карточек репетитор по центру, с карточками уходит влево, а справа встаёт колонка.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 
@@ -11,9 +11,10 @@ import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
 import { StageProgress } from "@/components/lesson-stage/StageProgress";
 import { TutorPresence } from "@/components/lesson-stage/TutorPresence";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { StageDto } from "@/lib/lesson-stage/contract";
+import type { StageDto, StageTutorEvent } from "@/lib/lesson-stage/contract";
 import { resolveStagePose } from "@/lib/lesson-stage/pose";
-import { DURATIONS, EASE } from "@/lib/lesson-stage/tokens";
+import type { ActiveCard, StagePhase } from "@/lib/lesson-stage/pose";
+import { BREAKPOINT, DURATIONS, EASE } from "@/lib/lesson-stage/tokens";
 import { cn } from "@/lib/utils";
 import type { Blobatar as BlobatarData } from "@/types/blobatar";
 
@@ -31,6 +32,42 @@ export interface LessonStageProps {
 }
 
 const TRANSITION = { duration: DURATIONS.sceneTransition / 1000, ease: EASE.sceneShift };
+
+// ARCHITECT: событие сервера -> одноразовая реакция сцены: похвала даёт кивок, разбор — наклон, подсказка
+// — «озабоченность». Остальные события реакции не дают, поэтому живут в состоянии idle.
+const TRANSIENT_BY_EVENT: Record<StageTutorEvent, "praised" | "correcting" | "concerned" | null> = {
+    moderation: null,
+    wrap: null,
+    greeting: null,
+    reveal: null,
+    correction: "correcting",
+    praise: "praised",
+    task: null,
+    hint: "concerned",
+    idle: null,
+};
+
+// ARCHITECT: тип викторины -> вид активной карточки для взгляда персонажа.
+const ACTIVE_CARD_KIND = {
+    choice: "choice",
+    "gap-fill": "gap",
+    "word-order": "order",
+} as const;
+
+/** Раскладка для направления взгляда: на узком экране карточка стоит под персонажем, а не справа. */
+function useIsDesktop(): boolean {
+    const [isDesktop, setIsDesktop] = useState(
+        () => typeof window !== "undefined" && window.innerWidth >= BREAKPOINT.desktop
+    );
+
+    useEffect(() => {
+        const onResize = () => setIsDesktop(window.innerWidth >= BREAKPOINT.desktop);
+        window.addEventListener("resize", onResize);
+        return () => window.removeEventListener("resize", onResize);
+    }, []);
+
+    return isDesktop;
+}
 
 /** Есть ли что показать в колонке: по message-payload; пустой stage.cards проверяет сам оркестратор. */
 function cardsPresent(cards: StageCardsModel): boolean {
@@ -80,20 +117,37 @@ export function LessonStage({
 }: LessonStageProps) {
     // ARCHITECT: id разбора, к которому увёл клик по аннотации: колонка прокручивает и фокусирует его.
     const [focusedCorrectionId, setFocusedCorrectionId] = useState<string | null>(null);
+    const isDesktop = useIsDesktop();
 
     if (isLoading) return <StageSkeleton />;
     if (stage === null) return <StageEmpty />;
 
+    const transient = TRANSIENT_BY_EVENT[stage.tutorEvent];
+    // ARCHITECT: фаза ожидания ответа — listening: кольца и дыхание работают, пока сервер ждёт ученика.
+    // Одноразовая реакция (похвала/разбор) приоритетнее ожидания, иначе кивок и наклон были бы не видны.
+    const phase: StagePhase = isAwaiting
+        ? "request"
+        : transient === null && stage.expects !== "none"
+          ? "awaiting_user"
+          : "idle";
+    const activeCard: ActiveCard | null = (() => {
+        const card = stage.cards.find((item) => item.kind === "quiz" && item.active);
+        if (card === undefined || card.kind !== "quiz") return null;
+        return {
+            kind: ACTIVE_CARD_KIND[card.quizType],
+            viewport: isDesktop ? "desktop" : "mobile",
+        };
+    })();
     const pose = resolveStagePose({
         event: stage.tutorEvent,
         expects: stage.expects,
-        activeCard: null,
-        phase: isAwaiting ? "request" : "idle",
+        activeCard,
+        phase,
         isRecording: false,
         isComposing: false,
         audioPlaying: false,
         audioLevel: 0,
-        transient: null,
+        transient,
         reducedMotion,
         visible,
     });

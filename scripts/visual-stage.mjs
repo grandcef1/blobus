@@ -42,17 +42,7 @@ for (const state of STATES) {
         });
         page.on("pageerror", (error) => consoleErrors.push(String(error)));
 
-        await page.addInitScript(() => {
-            // ARCHITECT: /app/* стоит за ProtectedRoute, поэтому мок-пользователь кладётся в persist auth-store
-            // до первого кадра: иначе проверка уводит на форму входа и сцену снимать нечем.
-            window.localStorage.setItem(
-                "blobus-auth",
-                JSON.stringify({
-                    state: { user: { id: "u1", email: "u1@example.test" } },
-                    version: 0,
-                })
-            );
-        });
+        await useMockUser(page);
 
         await page.goto(`/app/chat/${SESSION_ID}?mockStage=${state.index}`);
 
@@ -109,3 +99,99 @@ for (const state of STATES) {
         expect(consoleErrors).toEqual([]);
     });
 }
+
+// ARCHITECT: мок-пользователь, язык и решение о согласии кладутся в localStorage до первого кадра: /app/*
+// стоит за ProtectedRoute, подписи полосы и композера проверяются по словарю (иначе браузер Playwright даёт en),
+// а баннер согласия перекрывает композер и мешает клику по полю.
+async function useMockUser(page) {
+    await page.addInitScript(() => {
+        window.localStorage.setItem(
+            "blobus-auth",
+            JSON.stringify({
+                state: { user: { id: "u1", email: "u1@example.test" } },
+                version: 0,
+            })
+        );
+        window.localStorage.setItem("blobus-lang", "ru");
+        window.localStorage.setItem(
+            "blobus-consent",
+            JSON.stringify({ state: { analytics: false, decidedAt: 1 }, version: 0 })
+        );
+    });
+}
+
+function collectErrors(page) {
+    const errors = [];
+
+    page.on("console", (message) => {
+        if (message.type() === "error") errors.push(message.text());
+    });
+    page.on("pageerror", (error) => errors.push(String(error)));
+
+    return errors;
+}
+
+async function horizontalOverflow(page) {
+    return page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    );
+}
+
+test("полоса: три блока и остаток сообщений", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=3`);
+
+    // Надпись остатка сообщений — новая: старая говорила про «сообщений сегодня».
+    await expect(page.getByText("сообщений осталось")).toBeVisible();
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+
+    await page.screenshot({ path: `.visual/${testInfo.project.name}-strip.png`, fullPage: true });
+
+    expect(consoleErrors).toEqual([]);
+});
+
+test("поле ввода: покой и фокус", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=0`);
+
+    const field = page.getByRole("textbox").first();
+
+    await expect(field).toBeVisible();
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+    await page.screenshot({
+        path: `.visual/${testInfo.project.name}-composer-rest.png`,
+        fullPage: true,
+    });
+
+    // ARCHITECT: фокус ставим программно (focus, не click): на мобильной раскладке поле прижато к низу и
+    // перекрыто служебными слоями, а проверяется здесь вид поверхности при фокусе, а не попадание пальцем.
+    await field.focus();
+    await page.screenshot({
+        path: `.visual/${testInfo.project.name}-composer-focus.png`,
+        fullPage: true,
+    });
+
+    expect(consoleErrors).toEqual([]);
+});
+
+test("скелетон сцены", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=1&mockSkeleton=1`);
+
+    // Скелетон показывается только на затянувшемся ожидании: его появление и ждём.
+    await expect(page.getByTestId("stage-skeleton")).toBeVisible();
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+
+    await page.screenshot({
+        path: `.visual/${testInfo.project.name}-skeleton.png`,
+        fullPage: true,
+    });
+
+    expect(consoleErrors).toEqual([]);
+});

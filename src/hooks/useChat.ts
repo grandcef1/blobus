@@ -436,6 +436,13 @@ function mockStageIndex(): number {
     return Number.isInteger(parsed) && parsed >= 0 && parsed < MOCK_STAGE_TURNS.length ? parsed : 0;
 }
 
+/** Затянувшееся ожидание из адреса: ?mockSkeleton=1 держит скелетон сцены, чтобы его можно было снять. */
+function mockSkeleton(): boolean {
+    if (typeof window === "undefined") return false;
+
+    return new URLSearchParams(window.location.search).get("mockSkeleton") === "1";
+}
+
 function useMockChat(sessionId: string): MockChatResult {
     // ARCHITECT: в real-режиме мок-хранилище не читается вовсе: запрос сразу отдаёт null, а лента живёт в
     // useRealChat. Загрузка остаётся скелетоном и в мок-ветке, как было у страницы.
@@ -496,7 +503,7 @@ function useMockChat(sessionId: string): MockChatResult {
 
     return {
         kind: "mock",
-        isLoading,
+        isLoading: isLoading || mockSkeleton(),
         isStreaming: turn.streaming ?? false,
         error: null,
         messagesRemaining: null,

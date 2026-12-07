@@ -13,9 +13,9 @@ import { ApiError } from "@/api/client";
 import type { ChatLessonPlan } from "@/api/chat";
 import { getBlobatarById } from "@/api/mocks/blobatars";
 import { fetchSessionSummaries } from "@/api/sessions";
-import { ChatInput } from "@/components/chat/ChatInput";
 import { ChatNotFound } from "@/components/chat/ChatNotFound";
 import { LessonStage } from "@/components/lesson-stage/LessonStage";
+import { StageComposer } from "@/components/lesson-stage/StageComposer";
 import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
 import { ChatSkeleton } from "@/components/dashboard/skeletons/ChatSkeleton";
 import { useAuthExpiry } from "@/hooks/useAuthExpiry";
@@ -222,10 +222,14 @@ export function RealChatView() {
                             {tChat("notice.quotaReset")}
                         </p>
                     )}
-                    {/* ARCHITECT: строка ввода прижата к низу; нижний отступ safe-area уже даёт сам ChatInput
+                    {/* ARCHITECT: строка ввода прижата к низу; нижний отступ safe-area уже даёт сам композер
                         (pb-[env(safe-area-inset-bottom)]) — это произвольное значение, в шкале Tailwind его нет. */}
                     <div className="sticky bottom-0 z-10">
-                        <ChatInput disabled={chat.isStreaming} onSend={chat.send} />
+                        <StageComposer
+                            expects={chat.stage?.expects ?? null}
+                            disabled={chat.isStreaming}
+                            onSend={chat.send}
+                        />
                     </div>
                 </>
             )}

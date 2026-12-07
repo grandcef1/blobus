@@ -751,4 +751,44 @@ describe("useChat", () => {
             vi.useRealTimers();
         }
     });
+
+    it("1.6 real: до первого хода реплика — серверное приветствие, а не текст задания", async () => {
+        vi.stubEnv("VITE_USE_MOCKS", "false");
+        fetchChatHistoryMock.mockResolvedValue({
+            messages: [
+                {
+                    id: "greeting-1",
+                    role: "assistant",
+                    content: "Привет! Я Мия, твой репетитор.",
+                    cards: null,
+                    voiceId: null,
+                    createdAt: 0,
+                    words: [],
+                    opening: {
+                        tutorId: "miya",
+                        mode: "Разговор",
+                        goal: "Practice past simple",
+                        rule: "Past Simple",
+                        scene: "аэропорт",
+                        task: "I usually ___.",
+                        example: "I usually walk to work.",
+                        translation: null,
+                        traits: ["отзывчивая", "мягкая", "замечает мелочи"],
+                    },
+                    quizState: null,
+                },
+            ],
+            plan: PLAN,
+            lessons: [],
+        });
+        const { useChat } = await loadHook();
+        const { result } = renderHook(() => useChat(SESSION_ID), { wrapper: Wrapper });
+
+        await waitFor(() => expect(realOf(result.current).isLoading).toBe(false));
+
+        const chat = realOf(result.current);
+
+        expect(chat.tutorLine).toBe("Привет! Я Мия, твой репетитор.");
+        expect(chat.tutorLine).not.toBe("I usually ___.");
+    });
 });

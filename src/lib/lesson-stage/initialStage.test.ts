@@ -35,13 +35,29 @@ describe("buildInitialStage", () => {
         expect(isStageDto(buildInitialStage(input))).toBe(true);
     });
 
-    it("greets with a text expectation and no cards", () => {
+    it("greets with a text expectation and the first task as a card", () => {
         const stage = buildInitialStage(input);
 
         expect(stage.tutorEvent).toBe("greeting");
         expect(stage.expects).toBe("text");
-        expect(stage.cards).toEqual([]);
         expect(stage.annotation).toBeNull();
+        expect(stage.cards).toHaveLength(1);
+        expect(stage.cards[0]).toMatchObject({
+            kind: "quiz",
+            id: "quiz",
+            active: true,
+            prompt: OPENING.task,
+        });
+    });
+
+    it("has no cards when the opening carries no task", () => {
+        const stage = buildInitialStage({
+            ...input,
+            opening: { ...OPENING, task: "" },
+        });
+
+        expect(stage.cards).toEqual([]);
+        expect(isStageDto(stage)).toBe(true);
     });
 
     it("starts progress at zero completion and carries server counts", () => {

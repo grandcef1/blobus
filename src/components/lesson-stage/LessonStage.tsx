@@ -99,6 +99,9 @@ export function LessonStage({
     });
     const hasCards = stage.cards.length > 0 || cardsPresent(cards);
 
+    // ARCHITECT: пустое состояние — только когда нет ни реплики, ни карточек (§3.11).
+    if (tutorLine === "" && !hasCards) return <StageEmpty />;
+
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-4 px-3 py-4 md:px-6 lg:gap-6">
             <StageProgress
@@ -110,8 +113,18 @@ export function LessonStage({
                 completion={stage.progress.completion}
             />
 
-            <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-3 lg:gap-6">
-                <div className="flex min-h-0 flex-col items-center justify-center lg:col-span-2">
+            <div
+                className={cn(
+                    "grid min-h-0 flex-1 grid-cols-1 gap-4 lg:gap-6",
+                    hasCards && "lg:grid-cols-3"
+                )}
+            >
+                <div
+                    className={cn(
+                        "flex min-h-0 flex-col items-center justify-center",
+                        hasCards && "lg:col-span-2"
+                    )}
+                >
                     {/* ARCHITECT: позиция (x) и scale — на разных вложенных обёртках: два трансформа на одном
                         элементе запрещены (§7.3). */}
                     <motion.div
@@ -159,18 +172,21 @@ export function LessonStage({
                     </div>
                 </div>
 
-                {/* ARCHITECT: max-w-md вместо произвольного значения, чтобы не выходить за шкалу Tailwind. */}
-                <div className="min-h-0 max-h-[46dvh] overflow-y-auto lg:col-span-1 lg:max-h-none lg:max-w-md">
-                    <StageCards
-                        model={cards}
-                        order={stage.cards.map((card) => card.kind)}
-                        correctionIds={
-                            stage.annotation?.spans.map((span) => span.correctionId) ?? []
-                        }
-                        focusedCorrectionId={focusedCorrectionId}
-                        reducedMotion={reducedMotion}
-                    />
-                </div>
+                {/* ARCHITECT: колонка существует только при карточках: без них сцена — один столбец по центру. */}
+                {hasCards && (
+                    <div className="min-h-0 max-h-[46dvh] overflow-y-auto lg:col-span-1 lg:max-h-none lg:max-w-md">
+                        <StageCards
+                            model={cards}
+                            order={stage.cards.map((card) => card.kind)}
+                            activeKind={stage.cards.find((card) => card.active)?.kind ?? null}
+                            correctionIds={
+                                stage.annotation?.spans.map((span) => span.correctionId) ?? []
+                            }
+                            focusedCorrectionId={focusedCorrectionId}
+                            reducedMotion={reducedMotion}
+                        />
+                    </div>
+                )}
             </div>
         </div>
     );

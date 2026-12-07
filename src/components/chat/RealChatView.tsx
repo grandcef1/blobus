@@ -103,13 +103,13 @@ export function RealChatView() {
     const [pendingPlan, setPendingPlan] = useState<{
         readonly plan: ChatLessonPlan | null;
     } | null>(null);
-    const lessonPlan = chat.kind === "real" ? chat.plan : null;
+    const lessonPlan = chat.plan;
     const busy = pendingPlan !== null && pendingPlan.plan === lessonPlan;
 
     // ARCHITECT: пауза серверная: клиент только тикает обратный отсчёт и снимает блокировку по истечении — без
     // перезагрузки. Хуки стоят до ранних выходов: порядок вызовов одинаков в каждом рендере (§ ТЗ-8).
     const [now, setNow] = useState(() => Date.now());
-    const cooldownUntil = chat.kind === "real" ? chat.cooldownUntil : null;
+    const cooldownUntil = chat.cooldownUntil;
     const cooldownLeft =
         cooldownUntil === null
             ? 0
@@ -124,9 +124,9 @@ export function RealChatView() {
         return () => window.clearInterval(timer);
     }, [isPaused]);
 
-    // ARCHITECT: ветку выбирает страница по USE_MOCKS, поэтому сюда мок-состояние не попадает: скелетон —
-    // защита от рассинхронизации флага и вида, а не ожидаемая ветка.
-    if (chat.kind === "mock" || isLoading || userId === null) return <ChatSkeleton />;
+    // ARCHITECT: мок- и real-ветка рисуют одну сцену: мок-ветка отдаёт свои фикстуры тем же полям, поэтому
+    // развилки по виду здесь нет — скелетон остаётся только на загрузку и отсутствие пользователя.
+    if (isLoading || userId === null) return <ChatSkeleton />;
 
     const summary = (data ?? []).find((item) => item.id === sessionId);
 

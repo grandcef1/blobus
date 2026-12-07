@@ -36,6 +36,47 @@ const OPENING: ChatOpening = {
 };
 
 const STAGE: StageDto = buildInitialStage({ plan: PLAN, opening: OPENING, messagesLeft: 12 });
+const NO_CARDS_STAGE: StageDto = { ...STAGE, cards: [] };
+
+/** Карточки без active: колонка обязана появиться по факту наличия, а не по флагу. */
+const TWO_CARDS_STAGE: StageDto = {
+    ...STAGE,
+    cards: [
+        {
+            kind: "correction",
+            id: "c0",
+            active: false,
+            fragment: "goed",
+            rule: "go → went",
+            examples: ["I went to school yesterday."],
+        },
+        {
+            kind: "quiz",
+            id: "quiz",
+            active: false,
+            quizType: "gap-fill",
+            prompt: "Yesterday I ___ to the store.",
+        },
+    ],
+};
+
+const ANNOTATED_STAGE: StageDto = {
+    ...STAGE,
+    cards: [
+        {
+            kind: "correction",
+            id: "c0",
+            active: true,
+            fragment: "goed",
+            rule: "go → went",
+            examples: ["I went to school yesterday."],
+        },
+    ],
+    annotation: {
+        text: "I goed to school",
+        spans: [{ fragment: "goed", correctionId: "c0", start: 2, end: 6 }],
+    },
+};
 
 const NO_CARDS: StageCardsModel = {
     corrections: [],
@@ -50,169 +91,107 @@ const NO_CARDS: StageCardsModel = {
     answer: undefined,
 };
 
-const WITH_CARDS: StageCardsModel = {
-    ...NO_CARDS,
-    corrections: [
-        { fragment: "goed", rule: "Past Simple", examples: ["I went to school."], kind: "error" },
-    ],
-    quiz: { type: "gap-fill", prompt: "Yesterday I ___ to school.", answer: "went" },
-};
-
-/** Сцена с аннотацией ученика: серверная фраза и разбор, к которому ведёт спан. */
-const ANNOTATED_STAGE: StageDto = {
-    ...STAGE,
-    cards: [
-        {
-            kind: "correction",
-            id: "c1",
-            active: true,
-            fragment: "goed",
-            rule: "Past Simple",
-            examples: ["I went to school."],
-        },
-    ],
-    annotation: {
-        text: "I goed to school",
-        spans: [{ fragment: "goed", correctionId: "c1", start: 2, end: 6 }],
-    },
-};
-
 const WITH_CORRECTION: StageCardsModel = {
     ...NO_CARDS,
     corrections: [
-        { fragment: "goed", rule: "Past Simple", examples: ["I went to school."], kind: "error" },
+        {
+            fragment: "goed",
+            rule: "go → went",
+            examples: ["I went to school yesterday."],
+            kind: "error",
+        },
     ],
 };
 
+const WITH_TWO_CARDS: StageCardsModel = {
+    ...WITH_CORRECTION,
+    quiz: { type: "gap-fill", prompt: "Yesterday I ___ to the store.", answer: "went" },
+};
+
+function stage(
+    stageDto: StageDto,
+    cards: StageCardsModel,
+    tutorLine: string,
+    reducedMotion = false
+) {
+    return (
+        <LessonStage
+            stage={stageDto}
+            tutor={TUTOR}
+            tutorLine={tutorLine}
+            cards={cards}
+            isAwaiting={false}
+            isLoading={false}
+            reducedMotion={reducedMotion}
+            visible
+        />
+    );
+}
+
 describe("LessonStage", () => {
-    it("renders the tutor line in an aria-live region", () => {
-        render(
-            <LessonStage
-                stage={STAGE}
-                tutor={TUTOR}
-                tutorLine="Hello there"
-                cards={NO_CARDS}
-                isAwaiting={false}
-                isLoading={false}
-                reducedMotion={false}
-                visible
-            />
-        );
+    it("рендерит реплику в aria-live регионе", () => {
+        render(stage(NO_CARDS_STAGE, NO_CARDS, "Hello there"));
 
         expect(screen.getByText("Hello there").getAttribute("aria-live")).toBe("polite");
     });
 
-    it("renders a card section per payload card and keeps the input visible", () => {
-        render(
-            <>
-                <LessonStage
-                    stage={STAGE}
-                    tutor={TUTOR}
-                    tutorLine="Fill the gap"
-                    cards={WITH_CARDS}
-                    isAwaiting={false}
-                    isLoading={false}
-                    reducedMotion={false}
-                    visible
-                />
-                <ChatInput />
-            </>
-        );
+    it("колонка появляется при непустом stage.cards независимо от active", () => {
+        const { container } = render(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "Fix it"));
 
         expect(screen.getAllByTestId("stage-card")).toHaveLength(2);
-        expect(screen.getByLabelText("Поле ввода сообщения")).toBeInTheDocument();
+        expect(container.querySelector('[class*="lg:grid-cols-3"]')).not.toBeNull();
     });
 
-    it("renders without cards and still shows the input", () => {
+    it("колонка отсутствует при пустом stage.cards и без карточек в payload", () => {
+        const { container } = render(stage(NO_CARDS_STAGE, NO_CARDS, "Take your time"));
+
+        expect(screen.queryAllByTestId("stage-card")).toHaveLength(0);
+        expect(container.querySelector('[class*="lg:grid-cols-3"]')).toBeNull();
+    });
+
+    it("строка ввода видна и без карточек", () => {
         render(
             <>
-                <LessonStage
-                    stage={STAGE}
-                    tutor={TUTOR}
-                    tutorLine="Take your time"
-                    cards={NO_CARDS}
-                    isAwaiting={false}
-                    isLoading={false}
-                    reducedMotion={false}
-                    visible
-                />
+                {stage(NO_CARDS_STAGE, NO_CARDS, "Take your time")}
                 <ChatInput />
             </>
         );
 
-        expect(screen.queryAllByTestId("stage-card")).toHaveLength(0);
         expect(screen.getByLabelText("Поле ввода сообщения")).toBeInTheDocument();
     });
 
-    it("renders under reduced motion without errors", () => {
-        render(
-            <LessonStage
-                stage={STAGE}
-                tutor={TUTOR}
-                tutorLine="Reduced"
-                cards={WITH_CARDS}
-                isAwaiting={false}
-                isLoading={false}
-                reducedMotion
-                visible
-            />
-        );
+    it("развёрнута ровно одна карточка", () => {
+        render(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "Fix it"));
 
-        expect(screen.getByText("Reduced")).toBeInTheDocument();
+        expect(screen.getAllByTestId("stage-card")).toHaveLength(2);
+        expect(screen.getAllByTestId("stage-card-collapsed")).toHaveLength(1);
     });
 
-    it("рендерит аннотацию при наличии данных и не рендерит без них", () => {
-        const { unmount } = render(
-            <LessonStage
-                stage={ANNOTATED_STAGE}
-                tutor={TUTOR}
-                tutorLine="Fix the sentence"
-                cards={WITH_CORRECTION}
-                isAwaiting={false}
-                isLoading={false}
-                reducedMotion={false}
-                visible
-            />
-        );
+    it("клик по свёрнутой карточке разворачивает её", () => {
+        render(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "Fix it"));
 
-        expect(screen.getByRole("button", { name: "goed" })).toBeInTheDocument();
-        unmount();
+        // По умолчанию развёрнут разбор, задание свёрнуто строкой с заголовком.
+        expect(screen.queryByRole("textbox")).toBeNull();
 
-        render(
-            <LessonStage
-                stage={STAGE}
-                tutor={TUTOR}
-                tutorLine="No annotation"
-                cards={NO_CARDS}
-                isAwaiting={false}
-                isLoading={false}
-                reducedMotion={false}
-                visible
-            />
-        );
+        fireEvent.click(screen.getByTestId("stage-card-collapsed"));
 
-        expect(screen.queryByRole("button", { name: "goed" })).not.toBeInTheDocument();
+        expect(screen.getByRole("textbox")).toBeInTheDocument();
     });
 
-    it("клик по спану фокусирует разбор в колонке", () => {
-        const { container } = render(
-            <LessonStage
-                stage={ANNOTATED_STAGE}
-                tutor={TUTOR}
-                tutorLine="Fix the sentence"
-                cards={WITH_CORRECTION}
-                isAwaiting={false}
-                isLoading={false}
-                reducedMotion={false}
-                visible
-            />
-        );
+    it("клик по спану аннотации фокусирует разбор в колонке", () => {
+        const { container } = render(stage(ANNOTATED_STAGE, WITH_CORRECTION, "Fix it"));
 
         fireEvent.click(screen.getByRole("button", { name: "goed" }));
 
-        const wrapper = container.querySelector('[data-correction-id="c1"]');
+        const wrapper = container.querySelector('[data-correction-id="c0"]');
 
         expect(wrapper).not.toBeNull();
         expect(document.activeElement).toBe(wrapper);
+    });
+
+    it("рендерится при reducedMotion без ошибок", () => {
+        render(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "Reduced", true));
+
+        expect(screen.getByText("Reduced")).toBeInTheDocument();
     });
 });

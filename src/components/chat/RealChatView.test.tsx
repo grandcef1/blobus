@@ -83,7 +83,7 @@ function chat(extra: Partial<RealChatResult> = {}): RealChatResult {
         plan: PLAN,
         // ARCHITECT: сцена и реплика — новые поля контракта: стартовый кадр строит хук, а реплику даёт история.
         stage: null,
-        tutorLine: "",
+        tutorLine: "Привет",
         cooldownUntil: null,
         wordsIntroduced: null,
         wordsTotal: null,

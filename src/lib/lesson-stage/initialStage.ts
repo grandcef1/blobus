@@ -1,15 +1,24 @@
 // ARCHITECT: до первого хода серверного stage нет — стартовую сцену собираем из уже серверных plan и
 // opening. Функция чистая: тот же вход даёт тот же кадр, из модельного текста ничего не выводится.
-// ARCHITECT: серверный StageDto не несёт полей из opening — реплику-приветствие хук отдаёт отдельно как
-// tutorLine, поэтому opening принимается для полноты серверного входа, но в кадр сцены не переносится.
+// ARCHITECT: первое задание из opening становится картой задания (а не репликой репетитора): верный ответ
+// сервер не раскрывает до попытки, поэтому карточка несёт только подпись задания.
 
 import type { ChatLessonPlan, ChatOpening } from "@/api/chat";
-import type { StageDto } from "./contract";
+import type { StageCard, StageDto } from "./contract";
 
 export interface InitialStageInput {
     readonly plan: ChatLessonPlan;
     readonly opening: ChatOpening;
     readonly messagesLeft: number | null;
+}
+
+/** Карточка первого задания: пусто, если задания в opening нет. */
+function taskCards(opening: ChatOpening): StageCard[] {
+    const prompt = opening.task.trim();
+
+    if (prompt === "") return [];
+
+    return [{ kind: "quiz", id: "quiz", active: true, quizType: "gap-fill", prompt }];
 }
 
 export function buildInitialStage(input: InitialStageInput): StageDto {
@@ -24,7 +33,7 @@ export function buildInitialStage(input: InitialStageInput): StageDto {
             wordsLearned: input.plan.wordsDone,
             messagesLeft: input.messagesLeft,
         },
-        cards: [],
+        cards: taskCards(input.opening),
         annotation: null,
     };
 }

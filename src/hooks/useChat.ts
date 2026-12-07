@@ -100,6 +100,18 @@ export interface MockChatResult extends ChatCommon {
     readonly session: EnhancedChatSession | null;
     /** Правки из настроек сессии возвращаются сюда: страница остаётся владельцем того, что видно. */
     readonly applySession: (session: EnhancedChatSession) => void;
+    // ARCHITECT: поля ниже совпадают с real-веткой: мок-сцена отдаёт их из своих фикстур, поэтому страница
+    // сцены работает и без сервера (локальная разработка и визуальная проверка).
+    readonly messages: readonly ChatFeedMessage[];
+    readonly plan: ChatLessonPlan | null;
+    readonly stage: StageDto | null;
+    readonly tutorLine: string;
+    readonly cooldownUntil: string | null;
+    readonly wordsIntroduced: number | null;
+    readonly wordsTotal: number | null;
+    readonly messagesLeft: number | null;
+    readonly isAwaitingFollowUp: boolean;
+    readonly reload: () => void;
 }
 
 export interface RealChatResult extends ChatCommon {
@@ -175,6 +187,164 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
     });
 }
 
+// ARCHITECT: мок-сцена урока — четыре состояния (старт, исправление+задание, слово, итог) для локальной
+// разработки и визуальной проверки. Форма карточек — как у серверного buildStage и message-payload.
+interface MockStageTurn {
+    readonly stage: StageDto;
+    readonly tutorLine: string;
+    readonly cards: ChatCards | null;
+    readonly words: readonly ChatWordView[];
+    readonly terminal: boolean;
+    readonly userText: string | null;
+}
+
+const MOCK_PROGRESS = {
+    goal: "speak about your day in three connected sentences",
+    rule: "Past Simple for finished actions",
+} as const;
+
+const MOCK_STAGE_TURNS: readonly MockStageTurn[] = [
+    {
+        stage: {
+            tutorEvent: "greeting",
+            expects: "text",
+            progress: {
+                ...MOCK_PROGRESS,
+                completion: 0,
+                wordsLearned: 0,
+                messagesLeft: 20,
+            },
+            cards: [],
+            annotation: null,
+        },
+        tutorLine: "Hi! I am Miya, your tutor. Tell me about your usual morning in two sentences.",
+        cards: null,
+        words: [],
+        terminal: false,
+        userText: null,
+    },
+    {
+        stage: {
+            tutorEvent: "correction",
+            expects: "gap",
+            progress: {
+                ...MOCK_PROGRESS,
+                completion: 0.34,
+                wordsLearned: 1,
+                messagesLeft: 19,
+            },
+            cards: [
+                {
+                    kind: "correction",
+                    id: "c0",
+                    active: false,
+                    fragment: "goed",
+                    rule: "go → went",
+                    examples: ["I went to school yesterday."],
+                },
+                {
+                    kind: "quiz",
+                    id: "quiz",
+                    active: true,
+                    quizType: "gap-fill",
+                    prompt: "Yesterday I ___ to the store.",
+                },
+            ],
+            annotation: {
+                text: "Yesterday I goed to the store.",
+                spans: [{ fragment: "goed", correctionId: "c0", start: 12, end: 16 }],
+            },
+        },
+        tutorLine: "Almost. Look at the verb form and fill the gap.",
+        cards: {
+            corrections: [
+                {
+                    fragment: "goed",
+                    rule: "go → went",
+                    examples: ["I went to school yesterday."],
+                    kind: "error",
+                },
+            ],
+            quiz: { type: "gap-fill", prompt: "Yesterday I ___ to the store.", answer: "went" },
+            vocabWord: null,
+        },
+        words: [],
+        terminal: false,
+        userText: "Yesterday I goed to the store.",
+    },
+    {
+        stage: {
+            tutorEvent: "reveal",
+            expects: "text",
+            progress: {
+                ...MOCK_PROGRESS,
+                completion: 0.5,
+                wordsLearned: 2,
+                messagesLeft: 18,
+            },
+            cards: [{ kind: "word", id: "word", active: true, term: "store", meaning: "магазин" }],
+            annotation: null,
+        },
+        tutorLine: "Exactly right. Here is a word from your sentence.",
+        cards: {
+            corrections: [],
+            quiz: null,
+            vocabWord: {
+                term: "store",
+                translation: "магазин",
+                context: "I went to the store after work.",
+            },
+        },
+        words: [],
+        terminal: false,
+        userText: "I went to the store after work.",
+    },
+    {
+        stage: {
+            tutorEvent: "wrap",
+            expects: "none",
+            progress: {
+                ...MOCK_PROGRESS,
+                completion: 1,
+                wordsLearned: 5,
+                messagesLeft: 17,
+            },
+            cards: [
+                {
+                    kind: "wrap",
+                    id: "wrap",
+                    active: true,
+                    words: [
+                        { word: "store", meaning: "магазин", status: "produced" },
+                        { word: "yesterday", meaning: "вчера", status: "recognized" },
+                        { word: "morning", meaning: "утро", status: "introduced" },
+                    ],
+                },
+            ],
+            annotation: null,
+        },
+        tutorLine: "That is the lesson. Here is what you practised today.",
+        cards: null,
+        words: [
+            { word: "store", meaning: "магазин", status: "produced" },
+            { word: "yesterday", meaning: "вчера", status: "recognized" },
+            { word: "morning", meaning: "утро", status: "introduced" },
+        ],
+        terminal: true,
+        userText: "I went to the store yesterday morning.",
+    },
+];
+
+/** Состояние мок-сцены из адреса: ?mockStage=0..3 (по умолчанию старт). */
+function mockStageIndex(): number {
+    if (typeof window === "undefined") return 0;
+
+    const raw = new URLSearchParams(window.location.search).get("mockStage");
+    const parsed = raw === null ? Number.NaN : Number.parseInt(raw, 10);
+
+    return Number.isInteger(parsed) && parsed >= 0 && parsed < MOCK_STAGE_TURNS.length ? parsed : 0;
+}
+
 function useMockChat(sessionId: string): MockChatResult {
     // ARCHITECT: в real-режиме мок-хранилище не читается вовсе: запрос сразу отдаёт null, а лента живёт в
     // useRealChat. Загрузка остаётся скелетоном и в мок-ветке, как было у страницы.
@@ -197,6 +367,42 @@ function useMockChat(sessionId: string): MockChatResult {
         [sessionId]
     );
 
+    // ARCHITECT: сцена мок-ветки — из фикстур: состояние выбирается адресом (?mockStage=0..3), поэтому
+    // четыре кадра снимаются без сервера и без кликов.
+    const turn = MOCK_STAGE_TURNS[mockStageIndex()];
+    const turnMessages: ChatFeedMessage[] = [
+        ...(turn.userText === null
+            ? []
+            : [
+                  {
+                      id: "mock-user",
+                      role: "user" as const,
+                      content: turn.userText,
+                      cards: null,
+                      voiceId: null,
+                      createdAt: 0,
+                      words: [],
+                      opening: null,
+                      serverId: null,
+                      quizState: null,
+                      live: false,
+                  },
+              ]),
+        {
+            id: "mock-assistant",
+            role: "assistant" as const,
+            content: turn.tutorLine,
+            cards: turn.cards,
+            voiceId: null,
+            createdAt: 0,
+            words: turn.words,
+            opening: null,
+            serverId: turn.cards === null ? null : "mock-answer",
+            quizState: null,
+            live: false,
+        },
+    ];
+
     return {
         kind: "mock",
         isLoading,
@@ -217,10 +423,20 @@ function useMockChat(sessionId: string): MockChatResult {
         // ARCHITECT: у мок-ленты нет ни границ уроков, ни офера: оба действия — NOOP, серверных фактов нет.
         lessons: [],
         wrapOffer: false,
-        isLessonClosed: false,
+        isLessonClosed: turn.terminal,
         startLesson: NOOP,
         extendLesson: NOOP,
         applySession: setPatch,
+        messages: turnMessages,
+        plan: null,
+        stage: turn.stage,
+        tutorLine: turn.tutorLine,
+        cooldownUntil: null,
+        wordsIntroduced: null,
+        wordsTotal: null,
+        messagesLeft: turn.stage.progress.messagesLeft,
+        isAwaitingFollowUp: false,
+        reload: NOOP,
     };
 }
 
@@ -805,7 +1021,7 @@ function useRealChat(sessionId: string): RealChatResult {
             message.role === "assistant" && message.content !== "" ? message : found,
         null
     );
-    const tutorLine = lastAssistant?.content ?? opening?.task ?? "";
+    const tutorLine = lastAssistant?.content ?? "";
     // ARCHITECT: до первого хода серверного stage нет — стартовый кадр строится из серверных plan и opening.
     const stage =
         live.stage ??

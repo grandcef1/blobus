@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "framer-motion";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
 import type { ChatLessonPlan } from "@/api/chat";
 import { getBlobatarById } from "@/api/mocks/blobatars";
@@ -22,7 +22,6 @@ import { useAuthExpiry } from "@/hooks/useAuthExpiry";
 import { useChat } from "@/hooks/useChat";
 import type { ChatFeedMessage } from "@/hooks/useChat";
 import { useProgress } from "@/hooks/useProgress";
-import { useSessionActions } from "@/hooks/useSessionActions";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 import type { EnglishLevel } from "@/types/onboarding";
@@ -83,7 +82,6 @@ function buildStageCards(
 export function RealChatView() {
     const { sessionId = "" } = useParams<{ sessionId: string }>();
     const { t: tChat } = useTranslation("chat");
-    const navigate = useNavigate();
     const shouldReduceMotion = useReducedMotion() ?? false;
     const userId = useAuthStore((state) => state.user?.id ?? null);
     const { data, isLoading, error, isSuccess } = useQuery({
@@ -99,12 +97,6 @@ export function RealChatView() {
     // ARCHITECT: уровень нужен карточке исправления: на A1-A2 под примерами показывается перевод. Он берётся из
     // той же сводки прогресса, что и на других экранах — отдельного запроса чат не делает.
     const { progress } = useProgress();
-    // ARCHITECT: действия сессии (PATCH/DELETE/reset) сохранены: панель сессии вернётся вместе со своим ТЗ.
-    const actions = useSessionActions(sessionId, {
-        onReset: chat.kind === "real" ? chat.reload : undefined,
-        onRemoved: () => navigate("/app/sessions"),
-    });
-    void actions;
 
     // ARCHITECT: уроки живут внутри одного чата: «Закрепить» и «Новый урок» — действия хука, а не создание
     // сессии. Блокировка снимается сменой ссылки плана: ответ урока и перечитывание истории дают новый объект.
@@ -230,7 +222,11 @@ export function RealChatView() {
                             {tChat("notice.quotaReset")}
                         </p>
                     )}
-                    <ChatInput disabled={chat.isStreaming} onSend={chat.send} />
+                    {/* ARCHITECT: строка ввода прижата к низу; нижний отступ safe-area уже даёт сам ChatInput
+                        (pb-[env(safe-area-inset-bottom)]) — это произвольное значение, в шкале Tailwind его нет. */}
+                    <div className="sticky bottom-0 z-10">
+                        <ChatInput disabled={chat.isStreaming} onSend={chat.send} />
+                    </div>
                 </>
             )}
         </div>

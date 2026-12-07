@@ -2,9 +2,10 @@
 // tutorVisuals. Позицию и масштаб ведёт внешний слой, дыхание — внутренний: два трансформа на
 // одном элементе запрещены (§7.3). Персонаж приходит из каталога пропсом, данные не копируются.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Blobatar } from "@blobatar/react";
+import { useGaze } from "@blobatar/react/gaze";
 
 import type { Blobatar as BlobatarData } from "@/types/blobatar";
 import type { PoseOutput } from "@/lib/lesson-stage/pose";
@@ -20,6 +21,12 @@ export interface TutorPresenceProps {
     readonly visible: boolean;
     readonly className?: string;
 }
+
+// ARCHITECT: excursion взгляда в единицах viewBox; слежение за указателем не включается — цель задаёт сцена,
+// поэтому репетитор смотрит ровно туда, куда велит pose.gaze, и не реагирует на курсор.
+const GAZE_TRAVEL = 3;
+// ARCHITECT: px на единицу pose.gaze: из центра персонажа строим точку-направление цели (клиентские координаты).
+const GAZE_SCALE = 18;
 
 export function TutorPresence({
     tutor,
@@ -44,6 +51,35 @@ export function TutorPresence({
     const running = visible && !tabHidden;
     const breathing = visuals.breathing && running;
     const ringsStatic = visuals.rings === "static" || !running;
+    const gazeOn = running && !reducedMotion;
+
+    // ARCHITECT: программный взгляд библиотеки (useGaze + lookAt): драйвер пишет переменные сам, вручную
+    // --mo-gz-* не трогаем. Отписка — забота хука: драйвер живёт ровно столько, сколько элемент.
+    const svgRef = useRef<SVGSVGElement | null>(null);
+    const { ref, lookAt } = useGaze({ travel: GAZE_TRAVEL });
+    const attachRef = useCallback(
+        (node: SVGSVGElement | HTMLImageElement | null) => {
+            ref(node);
+            svgRef.current = node instanceof SVGSVGElement ? node : null;
+        },
+        [ref]
+    );
+
+    useEffect(() => {
+        if (!gazeOn) {
+            lookAt("rest");
+            return;
+        }
+
+        const box = svgRef.current?.getBoundingClientRect();
+
+        if (box === undefined || box.width === 0) return;
+
+        lookAt({
+            x: box.left + box.width / 2 + pose.gaze.x * GAZE_SCALE,
+            y: box.top + box.height / 2 + pose.gaze.y * GAZE_SCALE,
+        });
+    }, [gazeOn, pose.gaze.x, pose.gaze.y, lookAt]);
 
     return (
         <motion.div
@@ -73,6 +109,7 @@ export function TutorPresence({
             >
                 {animate ? (
                     <Blobatar
+                        ref={attachRef}
                         animate={animate}
                         name={tutor.name}
                         traits={tutor.traits}
@@ -81,6 +118,7 @@ export function TutorPresence({
                     />
                 ) : (
                     <Blobatar
+                        ref={attachRef}
                         name={tutor.name}
                         traits={tutor.traits}
                         expression={visuals.expression}

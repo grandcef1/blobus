@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { idle } from "blobatar/expression";
 
 import { BLOBATAR_EXPRESSIONS, resolveTutorVisuals } from "./tutorVisuals";
 import type { PoseOutput, StageState } from "./pose";
@@ -33,6 +34,11 @@ describe("resolveTutorVisuals", () => {
             const visuals = resolveTutorVisuals({ pose: pose(state), reducedMotion: false });
             expect(BLOBATAR_EXPRESSIONS).toContain(visuals.expression);
         }
+    });
+
+    it("correcting читается как нейтральный idle", () => {
+        const visuals = resolveTutorVisuals({ pose: pose("correcting"), reducedMotion: false });
+        expect(visuals.expression).toBe(idle);
     });
 
     it("разные направления взгляда дают разные классы", () => {

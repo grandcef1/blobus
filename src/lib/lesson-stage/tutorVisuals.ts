@@ -43,15 +43,16 @@ export const BLOBATAR_EXPRESSIONS = [
 ] as const;
 
 // ARCHITECT: у пакета нет отдельных поз для «внимательного», «говорящего» и «сосредоточенного»,
-// поэтому эти состояния берут ближайшую доступную позу (нейтральную `idle` или серьёзную
-// `sleepy`): радость -> `happy`, задумчивость -> `thinking`, озабоченность -> `sad`.
+// поэтому эти состояния берут ближайшую доступную позу (нейтральную `idle`): радость -> `happy`,
+// задумчивость -> `thinking`, озабоченность -> `sad`. Смысл коррекции передают наклон и взгляд, а не
+// выражение: `sleepy` читался бы как уставший репетитор.
 const EXPRESSION_BY_STATE: Record<StageState, Expression> = {
     idle,
     listening: idle,
     thinking,
     speaking: idle,
     praised: happy,
-    correcting: sleepy,
+    correcting: idle,
     concerned: sad,
     paused: idle,
 };

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { ChatLessonPlan, ChatOpening } from "@/api/chat";
@@ -56,6 +56,32 @@ const WITH_CARDS: StageCardsModel = {
         { fragment: "goed", rule: "Past Simple", examples: ["I went to school."], kind: "error" },
     ],
     quiz: { type: "gap-fill", prompt: "Yesterday I ___ to school.", answer: "went" },
+};
+
+/** Сцена с аннотацией ученика: серверная фраза и разбор, к которому ведёт спан. */
+const ANNOTATED_STAGE: StageDto = {
+    ...STAGE,
+    cards: [
+        {
+            kind: "correction",
+            id: "c1",
+            active: true,
+            fragment: "goed",
+            rule: "Past Simple",
+            examples: ["I went to school."],
+        },
+    ],
+    annotation: {
+        text: "I goed to school",
+        spans: [{ fragment: "goed", correctionId: "c1", start: 2, end: 6 }],
+    },
+};
+
+const WITH_CORRECTION: StageCardsModel = {
+    ...NO_CARDS,
+    corrections: [
+        { fragment: "goed", rule: "Past Simple", examples: ["I went to school."], kind: "error" },
+    ],
 };
 
 describe("LessonStage", () => {
@@ -133,5 +159,60 @@ describe("LessonStage", () => {
         );
 
         expect(screen.getByText("Reduced")).toBeInTheDocument();
+    });
+
+    it("рендерит аннотацию при наличии данных и не рендерит без них", () => {
+        const { unmount } = render(
+            <LessonStage
+                stage={ANNOTATED_STAGE}
+                tutor={TUTOR}
+                tutorLine="Fix the sentence"
+                cards={WITH_CORRECTION}
+                isAwaiting={false}
+                isLoading={false}
+                reducedMotion={false}
+                visible
+            />
+        );
+
+        expect(screen.getByRole("button", { name: "goed" })).toBeInTheDocument();
+        unmount();
+
+        render(
+            <LessonStage
+                stage={STAGE}
+                tutor={TUTOR}
+                tutorLine="No annotation"
+                cards={NO_CARDS}
+                isAwaiting={false}
+                isLoading={false}
+                reducedMotion={false}
+                visible
+            />
+        );
+
+        expect(screen.queryByRole("button", { name: "goed" })).not.toBeInTheDocument();
+    });
+
+    it("клик по спану фокусирует разбор в колонке", () => {
+        const { container } = render(
+            <LessonStage
+                stage={ANNOTATED_STAGE}
+                tutor={TUTOR}
+                tutorLine="Fix the sentence"
+                cards={WITH_CORRECTION}
+                isAwaiting={false}
+                isLoading={false}
+                reducedMotion={false}
+                visible
+            />
+        );
+
+        fireEvent.click(screen.getByRole("button", { name: "goed" }));
+
+        const wrapper = container.querySelector('[data-correction-id="c1"]');
+
+        expect(wrapper).not.toBeNull();
+        expect(document.activeElement).toBe(wrapper);
     });
 });

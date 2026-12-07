@@ -1,9 +1,11 @@
 // ARCHITECT: оркестратор сцены урока: полоса-chrome, персонаж с репликой и колонка карточек. Сцена — не
 // экран данных: без карточек репетитор по центру, с карточками уходит влево, а справа встаёт колонка.
 
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 
+import { StudentAnnotation } from "@/components/lesson-stage/StudentAnnotation";
 import { StageCards } from "@/components/lesson-stage/StageCards";
 import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
 import { StageProgress } from "@/components/lesson-stage/StageProgress";
@@ -76,6 +78,9 @@ export function LessonStage({
     reducedMotion,
     visible,
 }: LessonStageProps) {
+    // ARCHITECT: id разбора, к которому увёл клик по аннотации: колонка прокручивает и фокусирует его.
+    const [focusedCorrectionId, setFocusedCorrectionId] = useState<string | null>(null);
+
     if (isLoading) return <StageSkeleton />;
     if (stage === null) return <StageEmpty />;
 
@@ -95,7 +100,7 @@ export function LessonStage({
     const hasCards = stage.cards.length > 0 || cardsPresent(cards);
 
     return (
-        <div className="flex min-h-0 flex-1 flex-col gap-6 px-3 py-4 md:px-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 px-3 py-4 md:px-6 lg:gap-6">
             <StageProgress
                 tutorName={tutor.name}
                 goal={stage.progress.goal}
@@ -105,7 +110,7 @@ export function LessonStage({
                 completion={stage.progress.completion}
             />
 
-            <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-3 lg:gap-6">
                 <div className="flex min-h-0 flex-col items-center justify-center lg:col-span-2">
                     {/* ARCHITECT: позиция (x) и scale — на разных вложенных обёртках: два трансформа на одном
                         элементе запрещены (§7.3). */}
@@ -115,10 +120,13 @@ export function LessonStage({
                         transition={reducedMotion ? { duration: 0 } : TRANSITION}
                     >
                         <motion.div
-                            // ARCHITECT: произвольные значения, потому что для dvh нет шкалы Tailwind.
+                            // ARCHITECT: произвольные dvh, шкалы Tailwind нет; на мобильном персонаж ниже, от lg
+                            // сохраняется прежнее поведение desktop.
                             className={cn(
                                 "flex justify-center",
-                                hasCards ? "h-[34dvh] max-h-[300px]" : "h-[46dvh] max-h-[420px]"
+                                hasCards
+                                    ? "h-[32dvh] lg:h-[34dvh] lg:max-h-[300px]"
+                                    : "h-[32dvh] lg:h-[46dvh] lg:max-h-[420px]"
                             )}
                             animate={{ scale: hasCards ? 0.85 : 1 }}
                             transition={reducedMotion ? { duration: 0 } : TRANSITION}
@@ -139,13 +147,27 @@ export function LessonStage({
                     >
                         {tutorLine}
                     </p>
+
+                    {/* ARCHITECT: фраза ученика под репликой, над колонкой карточек; источник — серверная
+                        аннотация, клиент текст не реконструирует. */}
+                    <div className="mt-3 w-full max-w-prose">
+                        <StudentAnnotation
+                            annotation={stage.annotation}
+                            onFocusCorrection={setFocusedCorrectionId}
+                            reducedMotion={reducedMotion}
+                        />
+                    </div>
                 </div>
 
                 {/* ARCHITECT: max-w-md вместо произвольного значения, чтобы не выходить за шкалу Tailwind. */}
-                <div className="min-h-0 lg:col-span-1 lg:max-w-md">
+                <div className="min-h-0 max-h-[46dvh] overflow-y-auto lg:col-span-1 lg:max-h-none lg:max-w-md">
                     <StageCards
                         model={cards}
                         order={stage.cards.map((card) => card.kind)}
+                        correctionIds={
+                            stage.annotation?.spans.map((span) => span.correctionId) ?? []
+                        }
+                        focusedCorrectionId={focusedCorrectionId}
                         reducedMotion={reducedMotion}
                     />
                 </div>

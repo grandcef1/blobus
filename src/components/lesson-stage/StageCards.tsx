@@ -4,8 +4,9 @@
 // ARCHITECT: панель не добавляется обёрткой — иначе получилась бы карточка в карточке (у компонентов своя
 // матовая поверхность). Обёртка отвечает только за появление: opacity и translateY.
 
-import { motion } from "framer-motion";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
+import { motion } from "framer-motion";
 
 import type {
     ChatCorrection,
@@ -46,44 +47,125 @@ export interface StageCardsProps {
     readonly model: StageCardsModel;
     /** Порядок секций из stage.cards; пусто — берётся фиксированный порядок. */
     readonly order: readonly StageCard["kind"][];
+    /** id разборов из аннотации: ими разборы размечаются, чтобы фокус нашёл нужный. */
+    readonly correctionIds: readonly string[];
+    /** Разбор, к которому увёл клик по аннотации: колонка прокручивает и фокусирует его. */
+    readonly focusedCorrectionId: string | null;
     readonly reducedMotion: boolean;
 }
 
-function renderSection(kind: StageCard["kind"], model: StageCardsModel): ReactNode {
-    switch (kind) {
-        case "correction": {
-            const errors = model.corrections.filter((correction) => correction.kind === "error");
-            return errors.length === 0 ? null : (
-                <CorrectionsRow corrections={errors} source={model.source} level={model.level} />
-            );
-        }
-        case "quiz":
-            return model.quiz === null ? null : (
-                <QuizRow quiz={model.quiz} state={model.quizState} onAnswer={model.answer} />
-            );
-        case "word":
-            return model.vocabWord === null ? null : <VocabRow word={model.vocabWord} />;
-        case "wrap":
-            return model.terminal && model.words.length > 0 ? (
-                <LessonWrapBlock words={model.words} plan={model.plan} />
-            ) : null;
-    }
+/** Секция колонки: узел карточки и id разбора, к которому её привязал серверный спан аннотации. */
+interface Section {
+    readonly key: string;
+    readonly correctionId: string | null;
+    readonly node: ReactNode;
 }
 
-export function StageCards({ model, order: requestedOrder, reducedMotion }: StageCardsProps) {
+function sectionsFor(
+    model: StageCardsModel,
+    order: readonly StageCard["kind"][],
+    correctionIds: readonly string[]
+): Section[] {
+    const sections: Section[] = [];
+
+    for (const kind of order) {
+        switch (kind) {
+            case "correction": {
+                const errors = model.corrections.filter(
+                    (correction) => correction.kind === "error"
+                );
+                errors.forEach((correction, index) => {
+                    sections.push({
+                        key: `correction-${index}`,
+                        correctionId: correctionIds[index] ?? null,
+                        node: (
+                            <CorrectionsRow
+                                corrections={[correction]}
+                                source={model.source}
+                                level={model.level}
+                            />
+                        ),
+                    });
+                });
+                break;
+            }
+            case "quiz":
+                if (model.quiz !== null)
+                    sections.push({
+                        key: "quiz",
+                        correctionId: null,
+                        node: (
+                            <QuizRow
+                                quiz={model.quiz}
+                                state={model.quizState}
+                                onAnswer={model.answer}
+                            />
+                        ),
+                    });
+                break;
+            case "word":
+                if (model.vocabWord !== null)
+                    sections.push({
+                        key: "word",
+                        correctionId: null,
+                        node: <VocabRow word={model.vocabWord} />,
+                    });
+                break;
+            case "wrap":
+                if (model.terminal && model.words.length > 0)
+                    sections.push({
+                        key: "wrap",
+                        correctionId: null,
+                        node: <LessonWrapBlock words={model.words} plan={model.plan} />,
+                    });
+                break;
+        }
+    }
+
+    return sections;
+}
+
+export function StageCards({
+    model,
+    order: requestedOrder,
+    correctionIds,
+    focusedCorrectionId,
+    reducedMotion,
+}: StageCardsProps) {
     const order = requestedOrder.length > 0 ? requestedOrder : FIXED_ORDER;
-    const sections = order
-        .map((kind) => ({ kind, node: renderSection(kind, model) }))
-        .filter((section) => section.node !== null);
+    const sections = sectionsFor(model, order, correctionIds);
+    const containerRef = useRef<HTMLDivElement>(null);
+
+    // ARCHITECT: клик по аннотации ведёт к разбору: прокрутка и фокус — сама обратная связь, декоративной
+    // подсветки нет. tabIndex -1 делает обёртку фокусируемой, не включая её в порядок табуляции.
+    useEffect(() => {
+        if (focusedCorrectionId === null) return;
+
+        const node = containerRef.current?.querySelector<HTMLElement>(
+            `[data-correction-id="${focusedCorrectionId}"]`
+        );
+
+        if (node === undefined || node === null) return;
+
+        if (typeof node.scrollIntoView === "function")
+            node.scrollIntoView({
+                block: "nearest",
+                behavior: reducedMotion ? "auto" : "smooth",
+            });
+
+        node.focus();
+    }, [focusedCorrectionId, reducedMotion]);
 
     if (sections.length === 0) return null;
 
     return (
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
+        <div ref={containerRef} className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
             {sections.map((section, index) => (
                 <motion.div
-                    key={section.kind}
+                    key={section.key}
                     data-testid="stage-card"
+                    data-correction-id={section.correctionId ?? undefined}
+                    tabIndex={section.correctionId === null ? undefined : -1}
                     initial={reducedMotion ? false : { opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={

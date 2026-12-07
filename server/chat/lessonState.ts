@@ -6,7 +6,18 @@
 // состояния, поэтому прогресс не теряется.
 import { z } from "zod";
 
-import type { Quiz, VocabWord } from "./contract.ts";
+import type {
+    Correction,
+    Quiz,
+    StageAnnotation,
+    StageAnnotationSpan,
+    StageCard,
+    StageDto,
+    StageExpects,
+    StageQuizCard,
+    StageTutorEvent,
+    VocabWord,
+} from "./contract.ts";
 import {
     ACTIVITY_TYPES,
     frameExample,
@@ -1296,4 +1307,178 @@ export function quizWordIn(words: readonly LessonWord[], quiz: Quiz | null): str
     const text = JSON.stringify(quiz).toLowerCase();
 
     return words.find((word) => text.includes(word.word.toLowerCase()))?.word ?? null;
+}
+/** Контекст хода для сборки сцены: цель и правило урока, реплика ученика и признаки текущего хода. */
+export interface StageContext {
+    readonly goal: string;
+    readonly rule: string;
+    readonly messagesLeft: number | null;
+    readonly studentText: string;
+    readonly corrections: readonly Correction[];
+    readonly quiz: Quiz | null;
+    readonly vocabWord: VocabWord | null;
+    readonly pendingTask: PendingTask | null;
+    readonly moderation: boolean;
+    readonly wrapKind: "final" | "offer" | null;
+    readonly revealed: boolean;
+    readonly quizCorrect: boolean;
+    readonly ruleMastered: boolean;
+    readonly hintsUsed: boolean;
+}
+
+/** Событие хода репетитора по приоритету: первое совпадение сверху вниз побеждает. */
+function stageTutorEvent(turnIndex: number, context: StageContext): StageTutorEvent {
+    if (context.moderation) return "moderation";
+    if (context.wrapKind !== null) return "wrap";
+    if (turnIndex === 0) return "greeting";
+    if (context.revealed) return "reveal";
+    if (context.corrections.length > 0) return "correction";
+    if (context.quizCorrect || context.ruleMastered) return "praise";
+    if (context.pendingTask !== null) return "task";
+    if (context.hintsUsed) return "hint";
+
+    return "idle";
+}
+
+/** Ожидание ученика: пауза, итог и офер гасят задание, иначе режим задаёт активная викторина. */
+function stageExpects(context: StageContext): StageExpects {
+    if (context.moderation || context.wrapKind !== null) return "none";
+
+    const task = context.pendingTask;
+
+    if (task !== null && task.kind === "quiz") {
+        if (task.quizType === "choice") return "choice";
+        if (task.quizType === "gap-fill") return "gap";
+        if (task.quizType === "word-order") return "order";
+    }
+
+    return "text";
+}
+
+/** Карточка викторины: варианты всегда, верный ответ — только после раскрытия (§16.6). */
+function stageQuizCard(quiz: Quiz, revealed: boolean): StageQuizCard {
+    if (quiz.type === "choice") {
+        const options = quiz.options.map((option) => ({ id: option.id, text: option.text }));
+
+        return revealed
+            ? {
+                  kind: "quiz",
+                  id: "quiz",
+                  active: false,
+                  quizType: "choice",
+                  prompt: quiz.prompt,
+                  options,
+                  answer: quiz.answerId,
+              }
+            : {
+                  kind: "quiz",
+                  id: "quiz",
+                  active: false,
+                  quizType: "choice",
+                  prompt: quiz.prompt,
+                  options,
+              };
+    }
+
+    return revealed
+        ? {
+              kind: "quiz",
+              id: "quiz",
+              active: false,
+              quizType: quiz.type,
+              prompt: quiz.prompt,
+              answer: quiz.answer,
+          }
+        : { kind: "quiz", id: "quiz", active: false, quizType: quiz.type, prompt: quiz.prompt };
+}
+
+/** Статус слова урока по термину: null — слова нет в плане или оно скрыто, тогда карточка не строится. */
+function visibleWordStatus(state: LessonState, term: string): LessonWordStatus | null {
+    const found = state.words.find((word) => word.word === term);
+
+    if (found === undefined || found.status === "hidden") return null;
+
+    return found.status;
+}
+
+/** Карточки сцены: исправления, задание, слово и итог — в этом порядке; активна первая нерешённая. */
+function stageCards(state: LessonState, context: StageContext): StageCard[] {
+    const cards: StageCard[] = [];
+
+    context.corrections.forEach((correction, index) => {
+        cards.push({
+            kind: "correction",
+            id: `c${index}`,
+            active: false,
+            fragment: correction.fragment,
+            rule: correction.rule,
+            examples: correction.examples,
+        });
+    });
+
+    const task = context.pendingTask;
+
+    if (task !== null && task.kind === "quiz" && context.quiz !== null)
+        cards.push(stageQuizCard(context.quiz, context.revealed));
+
+    const word = context.vocabWord;
+
+    if (word !== null && visibleWordStatus(state, word.term) !== null)
+        cards.push({
+            kind: "word",
+            id: "word",
+            active: false,
+            term: word.term,
+            meaning: word.translation,
+        });
+
+    if (context.wrapKind === "final")
+        cards.push({ kind: "wrap", id: "wrap", active: false, words: toWordViews(state) });
+
+    // ARCHITECT: активна первая нерешённая — викторина, если она есть; иначе первая карточка. Остальные свёрнуты.
+    const quizAt = cards.findIndex((card) => card.kind === "quiz");
+    const activeAt = quizAt >= 0 ? quizAt : cards.length > 0 ? 0 : -1;
+
+    return cards.map((card, index) => ({ ...card, active: index === activeAt }));
+}
+
+/** Аннотация последней реплики: спаны правок ищутся последовательно от предыдущего найденного фрагмента. */
+function stageAnnotation(context: StageContext): StageAnnotation | null {
+    if (context.corrections.length === 0) return null;
+
+    const text = context.studentText;
+    const spans: StageAnnotationSpan[] = [];
+    let cursor = 0;
+
+    context.corrections.forEach((correction, index) => {
+        const start = text.indexOf(correction.fragment, cursor);
+        const end = start + correction.fragment.length;
+
+        if (start < 0 || end > text.length) return;
+
+        spans.push({ fragment: correction.fragment, correctionId: `c${index}`, start, end });
+        cursor = end;
+    });
+
+    return { text, spans };
+}
+
+/** Сцена хода: событие, ожидание, прогресс, карточки и аннотация — чистая функция от состояния и контекста. */
+export function buildStage(state: LessonState, context: StageContext): StageDto {
+    return {
+        tutorEvent: stageTutorEvent(state.turn_index, context),
+        expects: stageExpects(context),
+        progress: {
+            goal: context.goal,
+            rule: context.rule,
+            completion: Math.min(
+                1,
+                Math.max(0, state.turn_index / Math.max(1, state.target_turns))
+            ),
+            wordsLearned: state.words.filter((word) => word.status === "produced").length,
+            messagesLeft: context.messagesLeft,
+        },
+        cards: stageCards(state, context),
+        annotation: stageAnnotation(context),
+    };
 }

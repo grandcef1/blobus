@@ -5,7 +5,13 @@
 import { z } from "zod";
 
 import type { LessonWordView } from "./lessonState.ts";
-import { ModelSafetySchema, normalizeSentence, quizSentenceOf } from "./lessonState.ts";
+import {
+    LESSON_WORD_COUNT,
+    LESSON_WORD_STATUSES,
+    ModelSafetySchema,
+    normalizeSentence,
+    quizSentenceOf,
+} from "./lessonState.ts";
 import type { LessonPlanDto } from "./lessonPlan.ts";
 
 /** Маркер, с которого в ответе модели начинается JSON карточек: всё после него — данные, а не текст. */
@@ -251,7 +257,7 @@ export function stripProseTask(text: string): string {
         const index = Math.floor(Date.now() / 1000) % NEUTRAL_LINES.length;
         return NEUTRAL_LINES[index] ?? NEUTRAL_LINES[0];
     }
-    
+
     return cleaned;
 }
 
@@ -283,13 +289,13 @@ export function stripSummary(text: string): string {
         const index = Math.floor(Date.now() / 1000) % NEUTRAL_LINES.length;
         return NEUTRAL_LINES[index] ?? NEUTRAL_LINES[0];
     }
-    
+
     return cleaned;
 }
 
 /**
  * Фильтр словарных предложений: вырезает только предложения добавить слово в словарь,
- * а не вопросы о значении слова. Если предложение было основным содержанием — 
+ * а не вопросы о значении слова. Если предложение было основным содержанием —
  * возвращает нейтральный промпт из банка.
  */
 export function stripDictionaryQuestion(text: string): string {
@@ -300,7 +306,9 @@ export function stripDictionaryQuestion(text: string): string {
         .filter((sentence) => {
             const trimmed = sentence.trim();
             const cleanedSentence = trimmed.replace(/[.,;:!?]+$/, "");
-            const isDictAdd = DICTIONARY_ADDITION_PATTERNS.some((pattern) => pattern.test(cleanedSentence));
+            const isDictAdd = DICTIONARY_ADDITION_PATTERNS.some((pattern) =>
+                pattern.test(cleanedSentence)
+            );
             hadDictionary ||= isDictAdd;
             return !isDictAdd;
         })
@@ -339,7 +347,7 @@ export function stripPersonality(text: string): string {
         const index = Math.floor(Date.now() / 1000) % NEUTRAL_LINES.length;
         return NEUTRAL_LINES[index] ?? NEUTRAL_LINES[0];
     }
-    
+
     return result;
 }
 
@@ -408,38 +416,182 @@ export interface ChatUsage {
     readonly messagesRemaining: number;
 }
 
-/** Контракт сцены урока для клиента: состояние из серверного состояния после хода и очищенных блоков. */
-export interface StageDto {
-    /** Событие хода репетитора: moderation, wrap, greeting при turnIndex 0, reveal, correction, praise, task, hint, idle */
-    readonly tutorEvent: "moderation" | "wrap" | "greeting" | "reveal" | "correction" | "praise" | "task" | "hint" | "idle";
-    /** Ожидание от ученика: none при cooldown, терминале или офере; choice, gap, order при активной викторине; иначе text */
-    readonly expects: "none" | "choice" | "gap" | "order" | "text";
-    /** Прогресс урока: goal и rule из плана, completion от 0 до 1, wordsLearned только produced, messagesLeft из лимитов */
-    readonly progress: {
-        readonly goal: string;
-        readonly rule: string;
-        readonly completion: number;
-        readonly wordsLearned: number;
-        readonly messagesLeft: number | null;
-    };
-    /** Карточки в порядке исправление, задание, слово; wrap только на итоговом ходу; активна первая нерешённая */
-    readonly cards: {
-        readonly corrections: readonly Correction[];
-        readonly quiz: Quiz | null;
-        readonly vocabWord: VocabWord | null;
-        readonly wrap: LessonWordView[] | null; // wrap только на итоговом ходу
-    };
-    /** Аннотация: последняя реплика ученика и спаны, найденные последовательным поиском; correctionId совпадает с id карточки */
-    readonly annotation: {
-        readonly message: string;
-        readonly spans: Array<{
-            readonly fragment: string;
-            readonly correctionId: string;
-            readonly start: number;
-            readonly end: number;
-        }>;
-    } | null;
+/** Событие хода репетитора: что именно случилось на ходу — приоритет задаёт buildStage. */
+export const STAGE_TUTOR_EVENTS = [
+    "moderation",
+    "wrap",
+    "greeting",
+    "reveal",
+    "correction",
+    "praise",
+    "task",
+    "hint",
+    "idle",
+] as const;
+export type StageTutorEvent = (typeof STAGE_TUTOR_EVENTS)[number];
+
+/** Что ждёт сервер от ученика: режим композера и подсказка (voice пока не используется). */
+export const STAGE_EXPECTS = ["none", "choice", "gap", "order", "text"] as const;
+export type StageExpects = (typeof STAGE_EXPECTS)[number];
+
+/** Прогресс урока: цель и правило, доля пройденного, выученные слова и остаток сообщений. */
+export interface StageProgress {
+    readonly goal: string;
+    readonly rule: string;
+    readonly completion: number;
+    readonly wordsLearned: number;
+    readonly messagesLeft: number | null;
 }
+
+const StageProgressSchema = z.strictObject({
+    goal: z.string().min(1).max(240),
+    rule: z.string().min(1).max(240),
+    completion: z.number().min(0).max(1),
+    wordsLearned: z.number().int().min(0).max(LESSON_WORD_COUNT),
+    messagesLeft: z.number().int().min(0).nullable(),
+});
+
+/** Карточка исправления: фрагмент реплики, правило и примеры; id совпадает со спаном аннотации. */
+export interface StageCorrectionCard {
+    readonly kind: "correction";
+    readonly id: string;
+    readonly active: boolean;
+    readonly fragment: string;
+    readonly rule: string;
+    readonly examples: readonly string[];
+}
+
+// ARCHITECT: верный ответ викторины не сериализуется, пока не раскрыт (§16.6): поля options и answer
+// необязательны, поэтому до раскрытия карточка уходит без них, а после — с ответом.
+/** Карточка задания-викторины: подпись и варианты; верный ответ появляется только после раскрытия. */
+export interface StageQuizCard {
+    readonly kind: "quiz";
+    readonly id: string;
+    readonly active: boolean;
+    readonly quizType: "choice" | "gap-fill" | "word-order";
+    readonly prompt: string;
+    readonly options?: readonly { readonly id: string; readonly text: string }[];
+    readonly answer?: string;
+}
+
+/** Карточка слова: термин и значение; скрытое слово сюда не попадает. */
+export interface StageWordCard {
+    readonly kind: "word";
+    readonly id: string;
+    readonly active: boolean;
+    readonly term: string;
+    readonly meaning: string;
+}
+
+/** Карточка итога: список слов урока — только на итоговом ходу. */
+export interface StageWrapCard {
+    readonly kind: "wrap";
+    readonly id: string;
+    readonly active: boolean;
+    readonly words: readonly LessonWordView[];
+}
+
+/** Карточка сцены: размеченное объединение по kind, порядок задаёт buildStage. */
+export type StageCard = StageCorrectionCard | StageQuizCard | StageWordCard | StageWrapCard;
+
+const StageCorrectionCardSchema = z.strictObject({
+    kind: z.literal("correction"),
+    id: z.string().min(1).max(8),
+    active: z.boolean(),
+    fragment: z.string().min(1).max(240),
+    rule: z.string().min(1).max(240),
+    examples: z.array(z.string().min(1).max(240)).max(3),
+});
+
+const StageQuizOptionSchema = z.strictObject({
+    id: z.string().min(1).max(8),
+    text: z.string().min(1).max(240),
+});
+
+const StageQuizCardSchema = z.strictObject({
+    kind: z.literal("quiz"),
+    id: z.string().min(1).max(8),
+    active: z.boolean(),
+    quizType: z.enum(["choice", "gap-fill", "word-order"]),
+    prompt: z.string().min(1).max(300),
+    options: z.array(StageQuizOptionSchema).max(4).optional(),
+    answer: z.string().min(1).max(300).optional(),
+});
+
+const StageWordCardSchema = z.strictObject({
+    kind: z.literal("word"),
+    id: z.string().min(1).max(8),
+    active: z.boolean(),
+    term: z.string().min(1).max(120),
+    meaning: z.string().max(240),
+});
+
+const StageWordViewSchema = z.strictObject({
+    word: z.string().min(1).max(64),
+    meaning: z.string().min(1).max(240),
+    status: z.enum(LESSON_WORD_STATUSES),
+});
+
+const StageWrapCardSchema = z.strictObject({
+    kind: z.literal("wrap"),
+    id: z.string().min(1).max(8),
+    active: z.boolean(),
+    words: z.array(StageWordViewSchema).max(LESSON_WORD_COUNT),
+});
+
+const StageCardSchema = z.discriminatedUnion("kind", [
+    StageCorrectionCardSchema,
+    StageQuizCardSchema,
+    StageWordCardSchema,
+    StageWrapCardSchema,
+]);
+
+/** Спан аннотации: фрагмент реплики ученика, подчёркиваемый на экране, и его карточка разбора. */
+export interface StageAnnotationSpan {
+    readonly fragment: string;
+    readonly correctionId: string;
+    readonly start: number;
+    readonly end: number;
+}
+
+/** Аннотация последней реплики ученика: текст и спаны правок в порядке последовательного поиска. */
+export interface StageAnnotation {
+    readonly text: string;
+    readonly spans: readonly StageAnnotationSpan[];
+}
+
+const StageAnnotationSchema = z.strictObject({
+    text: z.string().max(2000),
+    spans: z
+        .array(
+            z.strictObject({
+                fragment: z.string().min(1).max(240),
+                correctionId: z.string().min(1).max(8),
+                start: z.number().int().min(0).max(2000),
+                end: z.number().int().min(0).max(2000),
+            })
+        )
+        .max(4),
+});
+
+/** Контракт сцены урока: событие, ожидание, прогресс, карточки и аннотация — форма, а не содержание. */
+export interface StageDto {
+    readonly tutorEvent: StageTutorEvent;
+    readonly expects: StageExpects;
+    readonly progress: StageProgress;
+    readonly cards: readonly StageCard[];
+    readonly annotation: StageAnnotation | null;
+}
+
+// ARCHITECT: схема сцены строгая: неизвестные поля отклоняются, а верный ответ викторины не проходит, пока
+// не раскрыт (§16.6, §16.8). Результат buildStage валидируется ею перед отправкой в done.
+export const StageDtoSchema = z.strictObject({
+    tutorEvent: z.enum(STAGE_TUTOR_EVENTS),
+    expects: z.enum(STAGE_EXPECTS),
+    progress: StageProgressSchema,
+    cards: z.array(StageCardSchema).max(7),
+    annotation: StageAnnotationSchema.nullable(),
+});
 
 /** Контракт события done: текст ответа, карточки, профиль голоса и usage — ровно то, что клиент кладёт в сообщение. */
 export interface ChatDonePayload {
@@ -688,15 +840,15 @@ export function resolveCards(
 
 // ARCHITECT: детерминированные индексы нейтральных строк по локали объяснения
 const NEUTRAL_INDEX_BY_LOCALE: Record<"ru" | "en" | "es", number> = {
-    ru: 0,  // Первая русская строка в NEUTRAL_LINES
-    en: 0,  // Первая английская строка  
-    es: 0,  // Первая испанская строка
+    ru: 0, // Первая русская строка в NEUTRAL_LINES
+    en: 0, // Первая английская строка
+    es: 0, // Первая испанская строка
 };
 
 /**
  * Единая финальная санитизация прозы репетитора: применяет все фильтры по порядку,
  * возвращает очищенные поля и флаги для trace.
- * Фильтрует только разговорную прозу репетитора, не трогает correctedMessage, 
+ * Фильтрует только разговорную прозу репетитора, не трогает correctedMessage,
  * текст ученика, options, answer, tokens, gaps и example слова.
  */
 export function sanitizeTutorProse(
@@ -714,43 +866,43 @@ export function sanitizeTutorProse(
     // Исходные значения для отслеживания изменений
     let finalReply = reply;
     let finalFollowUp = followUp;
-    
+
     // Запускаем фильтры по порядку и отслеживаем изменения
     const afterProseTask = stripProseTask(finalReply);
     const sanitizedProse = afterProseTask !== finalReply;
     finalReply = afterProseTask;
-    
+
     const afterSummary = stripSummary(finalReply);
     const sanitizedSummary = afterSummary !== finalReply;
     finalReply = afterSummary;
-    
+
     const afterDictionary = stripDictionaryQuestion(finalReply);
     const sanitizedDictionary = afterDictionary !== finalReply;
     finalReply = afterDictionary;
-    
+
     const afterPersonality = stripPersonality(finalReply);
     const sanitizedPersonality = afterPersonality !== finalReply;
     finalReply = afterPersonality;
-    
+
     // Если после очистки основная реплика пуста - подставляем детерминированную нейтральную строку
     if (finalReply.trim() === "") {
         const index = NEUTRAL_INDEX_BY_LOCALE[explanationLocale];
         finalReply = NEUTRAL_LINES[index] ?? NEUTRAL_LINES[0];
     }
-    
+
     // Применяем фильтры к followUp, если он есть
     if (finalFollowUp) {
         let followUpText = finalFollowUp;
-        
+
         followUpText = stripProseTask(followUpText);
         followUpText = stripSummary(followUpText);
         followUpText = stripDictionaryQuestion(followUpText);
         followUpText = stripPersonality(followUpText);
-        
+
         // Если followUp стал пустым - устанавливаем в null
         finalFollowUp = followUpText.trim() === "" ? null : followUpText;
     }
-    
+
     return {
         reply: finalReply,
         followUp: finalFollowUp,

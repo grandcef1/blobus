@@ -8,13 +8,14 @@ import { patternBank, pickSeed, quizBank } from "./lessonCatalog.ts";
 import { buildLessonPlan } from "./lessonPlan.ts";
 import type { LessonPlan } from "./lessonPlan.ts";
 import { buildSystemPrompt } from "./prompt.ts";
-import type { Quiz } from "./contract.ts";
+import type { Correction, Quiz } from "./contract.ts";
 import {
     MAX_LESSON_TURNS,
     MONTHLY_TOKEN_BUDGET,
     WORD_LIMITS,
     applyTurn,
     buildLessonState,
+    buildStage,
     fallbackQuiz,
     fallbackWordCard,
     lessonTurnsLeft,
@@ -34,7 +35,7 @@ import {
     wordInText,
     wordTarget,
 } from "./lessonState.ts";
-import type { LessonState, LessonTurnInput } from "./lessonState.ts";
+import type { LessonState, LessonTurnInput, PendingTask, StageContext } from "./lessonState.ts";
 import { TUTORS } from "../tutorCatalog.ts";
 
 const PLAN: LessonPlan = buildLessonPlan({ level: "B1", mode: "speaking", locale: "ru" });
@@ -915,5 +916,197 @@ describe("промпт", () => {
                 patternQuiz(state, "past_simple", "word-order")
             );
         });
+    });
+});
+describe("сцена хода", () => {
+    /** Задача-викторина выбора: карточка задания и ожидание choice. */
+    const TASK: PendingTask = {
+        kind: "quiz",
+        messageId: "00000000-0000-4000-8000-000000000000",
+        prompt: "Pick one",
+        attempts: 0,
+        quizType: "choice",
+    };
+
+    /** Викторина выбора: карточка задания и скрытый верный ответ до раскрытия. */
+    const QUIZ: Quiz = {
+        type: "choice",
+        prompt: "Pick one",
+        options: [
+            { id: "a", text: "one" },
+            { id: "b", text: "two" },
+        ],
+        answerId: "a",
+    };
+
+    /** Правка: фрагмент реплики ученика с правилом; смещений нет — их считает аннотация. */
+    const CORRECTION: Correction = {
+        fragment: "go to",
+        rule: "Present Simple",
+        examples: ["I go to work"],
+        kind: "error",
+        errorType: "tense",
+    };
+
+    /** Контекст хода по умолчанию: обычный ход без событий, заданий и правок. */
+    function context(overrides: Partial<StageContext> = {}): StageContext {
+        return {
+            goal: "говорить свободнее",
+            rule: "Present Simple",
+            messagesLeft: 5,
+            studentText: "I go to work.",
+            corrections: [],
+            quiz: null,
+            vocabWord: null,
+            pendingTask: null,
+            moderation: false,
+            wrapKind: null,
+            revealed: false,
+            quizCorrect: false,
+            ruleMastered: false,
+            hintsUsed: false,
+            ...overrides,
+        };
+    }
+
+    it("tutorEvent: приоритет moderation, wrap, greeting, reveal, correction, praise, task, hint, idle", () => {
+        const started = stateAt(12, { turn_index: 0 });
+        const mid = stateAt(12, { turn_index: 3 });
+
+        expect(buildStage(mid, context({ moderation: true, wrapKind: "final" })).tutorEvent).toBe(
+            "moderation"
+        );
+        expect(buildStage(mid, context({ wrapKind: "offer" })).tutorEvent).toBe("wrap");
+        expect(buildStage(mid, context({ wrapKind: "final" })).tutorEvent).toBe("wrap");
+        expect(buildStage(started, context({ revealed: true })).tutorEvent).toBe("greeting");
+        expect(
+            buildStage(mid, context({ revealed: true, corrections: [CORRECTION] })).tutorEvent
+        ).toBe("reveal");
+        expect(
+            buildStage(mid, context({ corrections: [CORRECTION], quizCorrect: true })).tutorEvent
+        ).toBe("correction");
+        expect(buildStage(mid, context({ quizCorrect: true, pendingTask: TASK })).tutorEvent).toBe(
+            "praise"
+        );
+        expect(buildStage(mid, context({ ruleMastered: true })).tutorEvent).toBe("praise");
+        expect(buildStage(mid, context({ pendingTask: TASK, hintsUsed: true })).tutorEvent).toBe(
+            "task"
+        );
+        expect(buildStage(mid, context({ hintsUsed: true })).tutorEvent).toBe("hint");
+        expect(buildStage(mid, context()).tutorEvent).toBe("idle");
+    });
+
+    it("expects: none при паузе и итоге, choice/gap/order по викторине, иначе text", () => {
+        const mid = stateAt(12, { turn_index: 3 });
+
+        expect(buildStage(mid, context({ moderation: true })).expects).toBe("none");
+        expect(buildStage(mid, context({ wrapKind: "final" })).expects).toBe("none");
+        expect(buildStage(mid, context({ pendingTask: TASK })).expects).toBe("choice");
+        expect(
+            buildStage(mid, context({ pendingTask: { ...TASK, quizType: "gap-fill" } })).expects
+        ).toBe("gap");
+        expect(
+            buildStage(mid, context({ pendingTask: { ...TASK, quizType: "word-order" } })).expects
+        ).toBe("order");
+        expect(buildStage(mid, context()).expects).toBe("text");
+    });
+
+    it("progress: completion в диапазоне 0..1, wordsLearned считает только produced", () => {
+        const statuses = ["produced", "produced", "introduced", "hidden", "hidden"] as const;
+        const words = stateAt(12).words.map((word, index) => ({
+            ...word,
+            status: statuses[index] ?? "hidden",
+        }));
+        const state = stateAt(12, { turn_index: 7, target_turns: 14, words });
+        const stage = buildStage(
+            state,
+            context({ goal: "цель", rule: "правило", messagesLeft: 3 })
+        );
+
+        expect(stage.progress.goal).toBe("цель");
+        expect(stage.progress.rule).toBe("правило");
+        expect(stage.progress.completion).toBe(0.5);
+        expect(stage.progress.wordsLearned).toBe(2);
+        expect(stage.progress.messagesLeft).toBe(3);
+
+        expect(buildStage(stateAt(12, { turn_index: 0 }), context()).progress.completion).toBe(0);
+        expect(
+            buildStage(stateAt(12, { turn_index: 30, target_turns: 14 }), context()).progress
+                .completion
+        ).toBe(1);
+    });
+
+    it("cards: скрытое слово не попадает, показанное слово даёт карточку", () => {
+        const words = stateAt(12).words.map((word, index) => ({
+            ...word,
+            status: index === 0 ? ("hidden" as const) : ("introduced" as const),
+        }));
+        const state = stateAt(12, { words });
+
+        const hidden = buildStage(
+            state,
+            context({ vocabWord: { term: words[0].word, translation: "x", context: "y" } })
+        );
+        const shown = buildStage(
+            state,
+            context({ vocabWord: { term: words[1].word, translation: "x", context: "y" } })
+        );
+
+        expect(hidden.cards.some((card) => card.kind === "word")).toBe(false);
+        expect(shown.cards.some((card) => card.kind === "word")).toBe(true);
+    });
+
+    it("cards: верный ответ викторины скрыт до раскрытия и появляется после", () => {
+        const state = stateAt(12, { turn_index: 3 });
+        const hiddenCard = buildStage(state, context({ quiz: QUIZ, pendingTask: TASK })).cards.find(
+            (card) => card.kind === "quiz"
+        );
+        const shownCard = buildStage(
+            state,
+            context({ quiz: QUIZ, pendingTask: TASK, revealed: true })
+        ).cards.find((card) => card.kind === "quiz");
+
+        expect(hiddenCard?.kind).toBe("quiz");
+        expect(hiddenCard).not.toHaveProperty("answer");
+        expect(shownCard).toHaveProperty("answer", "a");
+    });
+
+    it("annotation: спаны идут последовательно, correctionId совпадает с карточкой", () => {
+        const state = stateAt(12, { turn_index: 3 });
+        const corrections: Correction[] = [
+            { ...CORRECTION, fragment: "go to" },
+            { ...CORRECTION, fragment: "work" },
+        ];
+        const stage = buildStage(state, context({ studentText: "I go to work now.", corrections }));
+
+        expect(
+            stage.cards.filter((card) => card.kind === "correction").map((card) => card.id)
+        ).toEqual(["c0", "c1"]);
+        expect(stage.annotation?.text).toBe("I go to work now.");
+        expect(stage.annotation?.spans).toEqual([
+            { fragment: "go to", correctionId: "c0", start: 2, end: 7 },
+            { fragment: "work", correctionId: "c1", start: 8, end: 12 },
+        ]);
+    });
+
+    it("annotation: ненайденный фрагмент пропускается, без правок — null", () => {
+        const state = stateAt(12, { turn_index: 3 });
+        const missing = buildStage(
+            state,
+            context({
+                studentText: "I go to work.",
+                corrections: [{ ...CORRECTION, fragment: "zzz" }],
+            })
+        );
+
+        expect(missing.annotation?.spans).toEqual([]);
+        expect(buildStage(state, context()).annotation).toBeNull();
+    });
+
+    it("детерминирован: одинаковый вход даёт одинаковый выход", () => {
+        const state = stateAt(12, { turn_index: 3 });
+        const ctx = context({ quiz: QUIZ, pendingTask: TASK, corrections: [CORRECTION] });
+
+        expect(buildStage(state, ctx)).toEqual(buildStage(state, ctx));
     });
 });

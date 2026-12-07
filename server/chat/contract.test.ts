@@ -8,6 +8,7 @@ import {
     extractCardsFromText,
     safeStreamPrefix,
     NEUTRAL_LINES,
+    sanitizeTutorProse,
     stripProseTask,
     stripSummary,
     stripDictionaryQuestion,
@@ -91,75 +92,74 @@ describe("extractCardsFromText", () => {
 });
 
 describe("authorial prose filters", () => {
+    /** Одна нейтральная строка: пустая после очистки реплика не остаётся без текста и не склеивается. */
+    function expectNeutralLine(text: string): void {
+        expect(NEUTRAL_LINES).toContain(text);
+        expect(text).not.toContain("\n");
+    }
 
-    it("stripProseTask вырезает задания выбора, пропуска и порядка слов, возвращает нейтральную строку если пусто", () => {
-        // Проверяем, что английские задания удаляются
-        const taskText = "Choose the correct option. Think carefully.";
-        const cleaned = stripProseTask(taskText);
-        
-        // После удаления "Choose the correct option." должен остаться "Think carefully."
-        expect(cleaned).toBe("Think carefully.");
-        
-        // Чистое задание должно вернуть нейтральную строку
-        const onlyTask = "Pick the right answer.";
-        const neutral = stripProseTask(onlyTask);
-        expect(NEUTRAL_LINES).toContain(neutral);
+    it("stripProseTask вырезает задание, не трогает обычную реплику и даёт одну нейтральную строку на пустой", () => {
+        expect(stripProseTask("Choose the correct option. Think carefully.")).toBe(
+            "Think carefully."
+        );
+        expect(stripProseTask("You walked to work today.")).toBe("You walked to work today.");
+        expectNeutralLine(stripProseTask("Pick the right answer."));
     });
 
-    it.skip("stripSummary удаляет подводящие фразы и возвращает суть или нейтральную строку", () => {
-        // Проверяем, что подводящие фразы удаляются
-        const summary = "In summary, you did well.";
-        const cleaned = stripSummary(summary);
-        
-        // После удаления "In summary," должен остаться "you did well."
-        expect(cleaned).toBe("you did well.");
-        
-        // Чистая подводящая фраза должна вернуть нейтральную строку
-        const onlySummary = "In conclusion";
-        const neutral = stripSummary(onlySummary);
-        expect(NEUTRAL_LINES).toContain(neutral);
+    it("stripSummary вырезает подводящую фразу, не трогает обычную реплику и даёт одну нейтральную строку", () => {
+        expect(stripSummary("To wrap up, we covered a lot. Let us continue.")).toBe(
+            "Let us continue."
+        );
+        expect(stripSummary("Let us continue.")).toBe("Let us continue.");
+        expectNeutralLine(stripSummary("In conclusion."));
     });
 
-    it.skip("stripDictionaryQuestion вырезает вопросы о значении слов", () => {
-        // Проверяем, что вопросы о значении удаляются
-        const dictQuestion = "What does 'procrastinate' mean? It means to delay.";
-        const cleaned = stripDictionaryQuestion(dictQuestion);
-        
-        // После удаления вопроса должен остаться ответ
-        expect(cleaned).toBe("It means to delay.");
-        
-        // Чистый вопрос должен вернуть нейтральную строку
-        const onlyQuestion = "Meaning of 'serendipity'?";
-        const neutral = stripDictionaryQuestion(onlyQuestion);
-        expect(NEUTRAL_LINES).toContain(neutral);
+    it("stripDictionaryQuestion вырезает добавление в словарь, но не вопрос о значении слова", () => {
+        expect(stripDictionaryQuestion("Add the word to your dictionary. Now use it.")).toBe(
+            "Now use it."
+        );
+
+        // Вопрос о значении слова — нормальная проза репетитора, фильтр его не режет.
+        const meaning = "What does this word mean? It delays things.";
+        expect(stripDictionaryQuestion(meaning)).toBe(meaning);
+
+        expectNeutralLine(stripDictionaryQuestion("Add it to your vocabulary."));
     });
 
-    it.skip("stripPersonality удаляет личные комментарии и самопрезентацию репетитора", () => {
-        // Проверяем, что личные комментарии удаляются
-        const personal = "I am here to help you. That was great work.";
-        const cleaned = stripPersonality(personal);
-        
-        // После удаления личных комментариев должен остаться функциональный текст
-        expect(cleaned).toBe("That was great work.");
-        
-        // Смешанный текст
-        const mixed = "I am happy to help. Check the verb form.";
-        const mixedCleaned = stripPersonality(mixed);
-        expect(mixedCleaned).toBe("Check the verb form.");
-        
-        // Чисто функциональный текст остается неизменным
+    it("stripPersonality вырезает личные комментарии и не трогает функциональную реплику", () => {
+        expect(stripPersonality("I am here to help you. Check the verb form.")).toBe(
+            "Check the verb form."
+        );
+
         const functional = "Check the verb form. Pay attention to tense.";
-        const functionalCleaned = stripPersonality(functional);
-        expect(functionalCleaned).toBe("Check the verb form. Pay attention to tense.");
+        expect(stripPersonality(functional)).toBe(functional);
+    });
+
+    it("sanitizeTutorProse чистит прозу и не трогает correctedMessage и варианты викторины", () => {
+        const result = sanitizeTutorProse(
+            "Choose the correct option. Look at the verb.",
+            null,
+            "ru"
+        );
+
+        expect(result.reply).toBe("Look at the verb.");
+        expect(result.sanitizedProse).toBe(true);
+
+        // correctedMessage и options — учебный контент: через фильтры прозы они не проходят, поэтому в
+        // результате санитизации их нет, и они не искажаются.
+        expect(result).not.toHaveProperty("correctedMessage");
+        expect(result).not.toHaveProperty("options");
     });
 
     it("NEUTRAL_LINES содержит многоязычные нейтральные строки", () => {
         expect(NEUTRAL_LINES).toHaveLength(12);
-        expect(NEUTRAL_LINES).toEqual(expect.arrayContaining([
-            "I'll let you try it first.",
-            "What would you say here?",
-            "Déjalo ahí para que lo intentes primero.",
-            "Скажи, как бы ты выразил это.",
-        ]));
+        expect(NEUTRAL_LINES).toEqual(
+            expect.arrayContaining([
+                "I'll let you try it first.",
+                "What would you say here?",
+                "Déjalo ahí para que lo intentes primero.",
+                "Скажи, как бы ты выразил это.",
+            ])
+        );
     });
 });

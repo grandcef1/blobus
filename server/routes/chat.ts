@@ -15,6 +15,7 @@ import {
     ChatCardsSchema,
     ChatRequestSchema,
     QuizAnswerRequestSchema,
+    StageDtoSchema,
     extractCardsFromText,
     resolveCards,
     stripCardsMarker,
@@ -46,6 +47,7 @@ import {
     MONTHLY_TOKEN_BUDGET,
     applyTurn,
     buildLessonState,
+    buildStage,
     closeTask,
     correctionTrace,
     extendLesson,
@@ -68,7 +70,13 @@ import {
     withPendingTask,
     wordInText,
 } from "../chat/lessonState.ts";
-import type { LessonState, LessonWordView, PendingTask, TurnTrace } from "../chat/lessonState.ts";
+import type {
+    LessonState,
+    LessonWordView,
+    PendingTask,
+    StageContext,
+    TurnTrace,
+} from "../chat/lessonState.ts";
 import {
     COOLDOWN_SECONDS,
     INSULT_LIMIT,
@@ -1865,6 +1873,26 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 turnsLeft: counters.turnsLeft,
             };
 
+            // ARCHITECT: сцена хода модерации: пауза или редирект — tutorEvent moderation, ожидание none.
+            const stage: StageDto = StageDtoSchema.parse(
+                buildStage(nextState, {
+                    goal: lesson.plan.goal,
+                    rule: lesson.plan.rule,
+                    messagesLeft: reserve.data.messages_remaining,
+                    studentText: message,
+                    corrections: [],
+                    quiz,
+                    vocabWord: null,
+                    pendingTask: nextState.pendingTask,
+                    moderation: true,
+                    wrapKind: null,
+                    revealed: false,
+                    quizCorrect: false,
+                    ruleMastered: false,
+                    hintsUsed: false,
+                })
+            );
+
             logTurnTrace(lesson.id, directives.turnIndex, trace, null);
 
             writeSse(res, "done", {
@@ -1881,6 +1909,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 reveal: null,
                 words: [],
                 voiceId: tutor.voiceId,
+                stage,
                 trace,
                 usage: {
                     promptTokens: 0,
@@ -1995,6 +2024,26 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 turnsLeft: counters.turnsLeft,
             };
 
+            // ARCHITECT: сцена итогового хода: wrap, ожидание none, карточка wrap со словами урока.
+            const stage: StageDto = StageDtoSchema.parse(
+                buildStage(nextState, {
+                    goal: lesson.plan.goal,
+                    rule: lesson.plan.rule,
+                    messagesLeft: reserve.data.messages_remaining,
+                    studentText: message,
+                    corrections: [],
+                    quiz: null,
+                    vocabWord: null,
+                    pendingTask: nextState.pendingTask,
+                    moderation: pauseTurn,
+                    wrapKind: "final",
+                    revealed: false,
+                    quizCorrect: false,
+                    ruleMastered: false,
+                    hintsUsed: false,
+                })
+            );
+
             logTurnTrace(lesson.id, directives.turnIndex, trace, null);
 
             writeSse(res, "done", {
@@ -2011,6 +2060,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 reveal: null,
                 words: wrappedWords,
                 voiceId: tutor.voiceId,
+                stage,
                 trace,
                 usage: {
                     promptTokens: 0,
@@ -2317,7 +2367,7 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             const sanitized = sanitizeTutorProse(replyText, followUpText, explanationLocale);
             replyText = sanitized.reply;
             followUpText = sanitized.followUp;
-            
+
             // Флаги санитизации записываем только в trace как булевы
             const sanitizeTrace = {
                 sanitizedProse: sanitized.sanitizedProse,
@@ -2505,28 +2555,30 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 // ТЗ-2b: флаги санитизации только как булевы в trace
                 ...sanitizeTrace,
             };
-            // ТЗ-2b: сборка StageDto из авторитетного серверного состояния после хода и очищенных блоков
-            const stage: StageDto = {
-                tutorEvent: "idle", // TODO: определить по приоритету moderation, wrap, greeting и т.д.
-                expects: "text", // TODO: none при cooldown, терминале или офере; choice/gap/order при активной викторине
-                progress: {
-                    goal: lesson.plan.goal,
-                    rule: lesson.plan.rule,
-                    completion: nextPlan.step / Math.max(1, nextPlan.activities.length),
-                    wordsLearned: nextState.words.filter(w => w.status === "produced").length,
-                    messagesLeft: reserve.data.messages_remaining,
-                },
-                cards: {
-                    corrections: payloadCards.corrections,
-                    quiz: payloadCards.quiz,
-                    vocabWord: payloadCards.vocabWord,
-                    wrap: wrappedWords.length > 0 && directives.wrap ? wrappedWords : null,
-                },
-                annotation: null, // TODO: построить аннотацию из последней реплики ученика
+            // ARCHITECT: сцена собирается из авторитетного серверного состояния после хода и уже очищенных
+            // блоков, а не из вывода модели (§16.2). Результат валидируется строгой схемой перед отправкой.
+            const stageContext: StageContext = {
+                goal: lesson.plan.goal,
+                rule: lesson.plan.rule,
+                messagesLeft: reserve.data.messages_remaining,
+                studentText: message,
+                corrections: payloadCards.corrections,
+                quiz: payloadCards.quiz,
+                vocabWord: payloadCards.vocabWord,
+                pendingTask: nextState.pendingTask,
+                moderation: paused,
+                wrapKind: nextState.wrap_offer ? "offer" : null,
+                revealed: attempt !== null && attempt.reveal !== null,
+                quizCorrect: quizCorrect === true,
+                ruleMastered: !state.rule.mastered && nextState.rule.mastered,
+                hintsUsed: corrInfo.source === "hints",
             };
+            const stage: StageDto = StageDtoSchema.parse(buildStage(nextState, stageContext));
 
             // ARCHITECT: trace уходит клиенту аддитивным полем done: контракт не меняется, поле только добавляется.
-            const done: ChatDonePayload & { readonly trace: TurnTrace } & { readonly stage?: StageDto } = {
+            const done: ChatDonePayload & { readonly trace: TurnTrace } & {
+                readonly stage?: StageDto;
+            } = {
                 reply: replyText,
                 // ARCHITECT: вторая часть необязательна: без неё ход остаётся одним сообщением (§16.8).
                 followUp: followUpText,
@@ -2552,6 +2604,9 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             };
 
             logTurnTrace(lesson.id, directives.turnIndex, trace, cards?.safety ?? null);
+            // ARCHITECT: клиенту уходит уже очищенный текст одной финальной delta, затем done: сырые дельты
+            // модели не пробрасываются, поэтому запрещённая проза не мелькает в потоке (§16.8).
+            writeSse(res, "delta", { text: replyText });
             writeSse(res, "done", done);
         } catch {
             // ARCHITECT: отказ, обрыв и битый ответ возвращают резерв, а прерванная пара сообщений не

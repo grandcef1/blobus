@@ -56,6 +56,7 @@ const TWO_CARDS_STAGE: StageDto = {
             active: false,
             quizType: "gap-fill",
             prompt: "Yesterday I ___ to the store.",
+            translation: null,
         },
     ],
 };

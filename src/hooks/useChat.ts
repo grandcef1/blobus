@@ -189,7 +189,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 // ARCHITECT: мок-сцена урока — четыре состояния (старт, исправление+задание, слово, итог) для локальной
 // разработки и визуальной проверки. Форма карточек — как у серверного buildStage и message-payload.
-interface MockStageTurn {
+export interface MockStageTurn {
     readonly stage: StageDto;
     readonly tutorLine: string;
     readonly cards: ChatCards | null;
@@ -205,7 +205,7 @@ const MOCK_PROGRESS = {
     rule: "Past Simple for finished actions",
 } as const;
 
-const MOCK_STAGE_TURNS: readonly MockStageTurn[] = [
+export const MOCK_STAGE_TURNS: readonly MockStageTurn[] = [
     {
         stage: {
             tutorEvent: "greeting",
@@ -250,6 +250,7 @@ const MOCK_STAGE_TURNS: readonly MockStageTurn[] = [
                     active: true,
                     quizType: "gap-fill",
                     prompt: "Yesterday I ___ to the store.",
+                    translation: null,
                 },
             ],
             annotation: {
@@ -267,7 +268,12 @@ const MOCK_STAGE_TURNS: readonly MockStageTurn[] = [
                     kind: "error",
                 },
             ],
-            quiz: { type: "gap-fill", prompt: "Yesterday I ___ to the store.", answer: "went" },
+            quiz: {
+                type: "gap-fill",
+                prompt: "Yesterday I ___ to the store.",
+                answer: "went",
+                translation: null,
+            },
             vocabWord: null,
         },
         words: [],
@@ -371,6 +377,7 @@ const MOCK_STAGE_TURNS: readonly MockStageTurn[] = [
                     active: true,
                     quizType: "choice",
                     prompt: "Which option is correct?",
+                    translation: null,
                     options: [
                         { id: "a", text: "I goed to school" },
                         { id: "b", text: "I went to school" },

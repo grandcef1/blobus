@@ -35,6 +35,10 @@ export function QuizRow({ quiz, state = null, onAnswer }: QuizRowProps) {
                 {quiz.prompt}
             </p>
 
+            {quiz.translation != null && (
+                <p className="mt-2 text-xs text-[#f0f0f5]/50">{quiz.translation}</p>
+            )}
+
             {locked ? (
                 <QuizLockedState quiz={quiz} state={state} />
             ) : (
@@ -50,7 +54,11 @@ export function QuizRow({ quiz, state = null, onAnswer }: QuizRowProps) {
                         <QuizGapFill answer={quiz.answer} onAnswer={onAnswer} />
                     )}
                     {quiz.type === "word-order" && (
-                        <QuizWordOrder words={quiz.words} answer={quiz.answer} onAnswer={onAnswer} />
+                        <QuizWordOrder
+                            words={quiz.words}
+                            answer={quiz.answer}
+                            onAnswer={onAnswer}
+                        />
                     )}
                 </>
             )}

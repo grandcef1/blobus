@@ -264,13 +264,15 @@ export const StageQuizOptionSchema = z.strictObject({
 });
 export type StageQuizOption = z.infer<typeof StageQuizOptionSchema>;
 
-// ARCHITECT: options и answer необязательны: до раскрытия сервер шлёт карточку без верного ответа.
+// ARCHITECT: options и answer необязательны: до раскрытия сервер шлёт карточку без верного ответа. translation
+// обязателен: сервер присылает его всегда, и клиент не додумывает перевод (§ ТЗ-9).
 export const StageQuizCardSchema = z.strictObject({
     kind: z.literal("quiz"),
     id: z.string().min(1).max(8),
     active: z.boolean(),
     quizType: z.enum(["choice", "gap-fill", "word-order"]),
     prompt: z.string().min(1).max(300),
+    translation: z.string().max(240).nullable(),
     options: z.array(StageQuizOptionSchema).max(4).optional(),
     answer: z.string().min(1).max(300).optional(),
 });

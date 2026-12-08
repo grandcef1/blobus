@@ -511,6 +511,15 @@ describe("useChat", () => {
         expect(toastErrorMock).not.toHaveBeenCalled();
     });
 
+    it("1.14 мок-сцены урока проходят isStageDto с translation", async () => {
+        const { MOCK_STAGE_TURNS } = await import("@/hooks/useChat");
+        const { isStageDto } = await import("@/lib/lesson-stage/contract");
+
+        expect(MOCK_STAGE_TURNS.length).toBeGreaterThan(0);
+
+        for (const turn of MOCK_STAGE_TURNS) expect(isStageDto(turn.stage)).toBe(true);
+    });
+
     it("1.6 мок-ветка: сессия из хранилища, отправка через мок-хранилище, поток не поднимается", async () => {
         const session: EnhancedChatSession = {
             id: SESSION_ID,

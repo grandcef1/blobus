@@ -112,6 +112,7 @@ function validStage(): Record<string, unknown> {
                 active: true,
                 quizType: "gap-fill",
                 prompt: "Yesterday I ___.",
+                translation: null,
             },
             { kind: "word", id: "w1", active: true, term: "went", meaning: "пошёл" },
             {

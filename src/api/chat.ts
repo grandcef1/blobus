@@ -45,18 +45,26 @@ export interface ChatQuizOption {
 // ARCHITECT: размеченное объединение по type: поля чужого типа на клиенте не читаются, карточка рисуется
 // ровно тем компонентом, чей тип пришёл, и форму не угадывает.
 export type ChatQuiz =
-    | { readonly type: "gap-fill"; readonly prompt: string; readonly answer: string }
+    | {
+          readonly type: "gap-fill";
+          readonly prompt: string;
+          readonly answer: string;
+          /** Перевод задания на язык объяснений: null — перевода нет; перевод рисует карточка (§ ТЗ-9). */
+          readonly translation?: string | null;
+      }
     | {
           readonly type: "choice";
           readonly prompt: string;
           readonly options: readonly ChatQuizOption[];
           readonly answerId: string;
+          readonly translation?: string | null;
       }
     | {
           readonly type: "word-order";
           readonly prompt: string;
           readonly words: readonly string[];
           readonly answer: string;
+          readonly translation?: string | null;
       };
 
 /** Слово урока: сервер уже положил его в словарь, карточка только показывает результат. */
@@ -375,23 +383,38 @@ function readQuiz(value: unknown): ChatQuiz | null {
     const prompt = readString(record.prompt, 300);
     if (prompt === null) return null;
 
+    // ARCHITECT: перевод задания необязателен: без него поле не ставится вовсе, а карточка рисует текст
+    // задания (§ ТЗ-9).
+    const translation = readOptionalString(record.translation, 240) || null;
+
     if (record.type === "gap-fill") {
         const answer = readString(record.answer, 120);
-        return answer === null ? null : { type: "gap-fill", prompt, answer };
+
+        if (answer === null) return null;
+
+        const quiz = { type: "gap-fill" as const, prompt, answer };
+
+        return translation === null ? quiz : { ...quiz, translation };
     }
 
     if (record.type === "choice") {
         const options = readQuizOptions(record.options);
         const answerId = readString(record.answerId, 8);
         if (options === null || answerId === null) return null;
-        return { type: "choice", prompt, options, answerId };
+
+        const quiz = { type: "choice" as const, prompt, options, answerId };
+
+        return translation === null ? quiz : { ...quiz, translation };
     }
 
     if (record.type === "word-order") {
         const words = readStringList(record.words, 60, 12);
         const answer = readString(record.answer, 300);
         if (words === null || words.length < 2 || answer === null) return null;
-        return { type: "word-order", prompt, words, answer };
+
+        const quiz = { type: "word-order" as const, prompt, words, answer };
+
+        return translation === null ? quiz : { ...quiz, translation };
     }
 
     return null;

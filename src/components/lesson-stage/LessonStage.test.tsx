@@ -195,4 +195,22 @@ describe("LessonStage", () => {
 
         expect(screen.getByText("Reduced")).toBeInTheDocument();
     });
+
+    it("isLoading показывает персонажа вместо скелетона", () => {
+        const { container } = render(
+            <LessonStage
+                stage={null}
+                tutor={TUTOR}
+                tutorLine=""
+                cards={NO_CARDS}
+                isAwaiting={false}
+                isLoading
+                reducedMotion={false}
+                visible
+            />
+        );
+
+        expect(screen.getByRole("img")).toBeInTheDocument();
+        expect(container.querySelector('[data-testid="stage-skeleton"]')).toBeNull();
+    });
 });

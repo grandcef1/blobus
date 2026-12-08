@@ -99,6 +99,7 @@ Principle: every element must carry meaning. If removing an element changes noth
 
 3.8 Loading states
 - Skeletons for page loads and large datasets. They repeat the final layout.
+- The lesson stage is exempt: it has no skeleton; the tutor character in its idle state is the loading state.
 - Spinners or progress for specific actions (upload, form submit).
 - If loading takes less than 300 ms, show nothing (avoid flicker).
 - Transitions 200-300 ms.

@@ -72,9 +72,9 @@ export const REACTIONS = {
 } as const;
 
 export const SIZES = {
-    characterNoCards: "min(46vh, 420px)",
-    characterWithCards: "min(34vh, 300px)",
-    mobileCharacter: "32dvh",
+    characterNoCards: "min(56vh, 520px)",
+    characterWithCards: "min(42vh, 400px)",
+    mobileCharacter: "36dvh",
     mobilePanelMax: "46dvh",
     keyboardRow: 64,
 } as const;

@@ -196,7 +196,7 @@ export interface MockStageTurn {
     readonly words: readonly ChatWordView[];
     readonly terminal: boolean;
     readonly userText: string | null;
-    /** Ответ в пути: сцена показывает состояние запроса (thinking) с кольцами и точками ожидания. */
+    /** Ответ в пути: сцена показывает состояние запроса (thinking) с волной-контуром. */
     readonly streaming?: boolean;
 }
 
@@ -443,16 +443,10 @@ function mockStageIndex(): number {
     return Number.isInteger(parsed) && parsed >= 0 && parsed < MOCK_STAGE_TURNS.length ? parsed : 0;
 }
 
-/** Затянувшееся ожидание из адреса: ?mockSkeleton=1 держит скелетон сцены, чтобы его можно было снять. */
-function mockSkeleton(): boolean {
-    if (typeof window === "undefined") return false;
-
-    return new URLSearchParams(window.location.search).get("mockSkeleton") === "1";
-}
-
 function useMockChat(sessionId: string): MockChatResult {
     // ARCHITECT: в real-режиме мок-хранилище не читается вовсе: запрос сразу отдаёт null, а лента живёт в
-    // useRealChat. Загрузка остаётся скелетоном и в мок-ветке, как было у страницы.
+    // useRealChat. Загрузка мок-ветки — isLoading из useMockQuery: у сцены нет скелетона, состояние
+    // загрузки показывает самого репетитора (project-rules §3.8).
     const { data: loaded, isLoading } = useMockQuery<EnhancedChatSession | null>(
         () => (USE_MOCKS ? fetchSessionById(sessionId) : Promise.resolve(EMPTY_SESSION)),
         [sessionId, USE_MOCKS]
@@ -510,7 +504,7 @@ function useMockChat(sessionId: string): MockChatResult {
 
     return {
         kind: "mock",
-        isLoading: isLoading || mockSkeleton(),
+        isLoading,
         isStreaming: turn.streaming ?? false,
         error: null,
         messagesRemaining: null,

@@ -9,7 +9,6 @@ import { StudentAnnotation } from "@/components/lesson-stage/StudentAnnotation";
 import { StageCards } from "@/components/lesson-stage/StageCards";
 import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
 import { StageProgress } from "@/components/lesson-stage/StageProgress";
-import { StageSkeleton } from "@/components/lesson-stage/StageSkeleton";
 import { TutorPresence } from "@/components/lesson-stage/TutorPresence";
 import type { StageDto, StageTutorEvent } from "@/lib/lesson-stage/contract";
 import { resolveStagePose } from "@/lib/lesson-stage/pose";
@@ -53,6 +52,22 @@ const ACTIVE_CARD_KIND = {
     "gap-fill": "gap",
     "word-order": "order",
 } as const;
+
+// ARCHITECT: поза состояния загрузки: персонаж в покое. Модульная константа — кадр загрузки не
+// пересчитывает позу на каждый рендер.
+const IDLE_POSE = resolveStagePose({
+    event: "idle",
+    expects: "none",
+    activeCard: null,
+    phase: "idle",
+    isRecording: false,
+    isComposing: false,
+    audioPlaying: false,
+    audioLevel: 0,
+    transient: null,
+    reducedMotion: false,
+    visible: true,
+});
 
 /** Раскладка для направления взгляда: на узком экране карточка стоит под персонажем, а не справа. */
 function useIsDesktop(): boolean {
@@ -104,18 +119,25 @@ export function LessonStage({
     const [focusedCorrectionId, setFocusedCorrectionId] = useState<string | null>(null);
     const isDesktop = useIsDesktop();
 
-    // ARCHITECT: скелетон повторяет форму сцены и показывается только на затянувшемся ожидании; колонка
-    // заглушек нужна, когда карточки ожидаются — то есть пока неизвестно, что их нет (§ ТЗ-8).
+    // ARCHITECT: у сцены нет скелетона: состояние загрузки — сам репетитор в покое (project-rules §3.8).
     if (isLoading)
         return (
-            <StageSkeleton
-                withCards={stage === null || stage.cards.length > 0 || cardsPresent(cards)}
-            />
+            <div className="flex min-h-0 flex-1 items-center justify-center px-3 py-4 md:px-6">
+                <div className="aspect-square h-[36dvh] lg:h-[56dvh] lg:max-h-[520px]">
+                    <TutorPresence
+                        tutor={tutor}
+                        pose={IDLE_POSE}
+                        reducedMotion={reducedMotion}
+                        visible={visible}
+                        className="size-full"
+                    />
+                </div>
+            </div>
         );
     if (stage === null) return <StageEmpty />;
 
     const transient = TRANSIENT_BY_EVENT[stage.tutorEvent];
-    // ARCHITECT: фаза ожидания ответа — listening: кольца и дыхание работают, пока сервер ждёт ученика.
+    // ARCHITECT: фаза ожидания ответа — listening: волна и дыхание работают, пока сервер ждёт ученика.
     // Одноразовая реакция (похвала/разбор) приоритетнее ожидания, иначе кивок и наклон были бы не видны.
     const phase: StagePhase = isAwaiting
         ? "request"
@@ -170,24 +192,22 @@ export function LessonStage({
                         hasCards && "lg:col-span-2"
                     )}
                 >
-                    {/* ARCHITECT: позиция (x) и scale — на разных вложенных обёртках: два трансформа на одном
+                    {/* ARCHITECT: позиция (x) — единственный трансформ обёртки: два трансформа на одном
                         элементе запрещены (§7.3). */}
                     <motion.div
                         className="flex w-full justify-center"
                         animate={{ x: hasCards ? -32 : 0 }}
                         transition={reducedMotion ? { duration: 0 } : TRANSITION}
                     >
-                        <motion.div
-                            // ARCHITECT: произвольные dvh, шкалы Tailwind нет; на мобильном персонаж ниже, от lg
-                            // сохраняется прежнее поведение desktop.
+                        {/* ARCHITECT: значения дублируют SIZES из tokens, произвольные dvh неизбежны
+                            (шкалы Tailwind нет). */}
+                        <div
                             className={cn(
                                 "flex justify-center",
                                 hasCards
-                                    ? "h-[32dvh] lg:h-[34dvh] lg:max-h-[300px]"
-                                    : "h-[32dvh] lg:h-[46dvh] lg:max-h-[420px]"
+                                    ? "h-[36dvh] lg:h-[42dvh] lg:max-h-[400px]"
+                                    : "h-[36dvh] lg:h-[56dvh] lg:max-h-[520px]"
                             )}
-                            animate={{ scale: hasCards ? 0.85 : 1 }}
-                            transition={reducedMotion ? { duration: 0 } : TRANSITION}
                         >
                             <TutorPresence
                                 tutor={tutor}
@@ -196,7 +216,7 @@ export function LessonStage({
                                 visible={visible}
                                 className="aspect-square h-full"
                             />
-                        </motion.div>
+                        </div>
                     </motion.div>
 
                     <p
@@ -217,9 +237,19 @@ export function LessonStage({
                     </div>
                 </div>
 
-                {/* ARCHITECT: колонка существует только при карточках: без них сцена — один столбец по центру. */}
+                {/* ARCHITECT: колонка существует только при карточках: без них сцена — один столбец по
+                    центру. Волосяной разделитель с затуханием к краям отделяет сцену от колонки: desktop —
+                    вертикальная линия слева, mobile — горизонтальная сверху. */}
                 {hasCards && (
-                    <div className="min-h-0 max-h-[46dvh] overflow-y-auto lg:col-span-1 lg:max-h-none lg:max-w-md">
+                    <div className="relative min-h-0 max-h-[46dvh] overflow-y-auto lg:col-span-1 lg:max-h-none lg:max-w-md">
+                        <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-y-0 left-0 hidden w-px bg-white/10 lg:block [mask-image:linear-gradient(to_bottom,transparent,black_15%,black_85%,transparent)]"
+                        />
+                        <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-white/10 lg:hidden [mask-image:linear-gradient(to_right,transparent,black_15%,black_85%,transparent)]"
+                        />
                         <StageCards
                             model={cards}
                             order={stage.cards.map((card) => card.kind)}

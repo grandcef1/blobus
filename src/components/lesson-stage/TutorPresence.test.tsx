@@ -47,8 +47,8 @@ describe("TutorPresence", () => {
         expect(screen.getByRole("img").getAttribute("aria-label")).toContain(TUTOR.name);
     });
 
-    it("число колец зависит от режима", () => {
-        const ringCount = (rings: PoseOutput["rings"]) =>
+    it("волна-эхо одна в каждом режиме", () => {
+        const waveCount = (rings: PoseOutput["rings"]) =>
             render(
                 <TutorPresence
                     tutor={TUTOR}
@@ -56,32 +56,35 @@ describe("TutorPresence", () => {
                     reducedMotion={false}
                     visible
                 />
-            ).container.querySelectorAll('[data-testid="presence-ring"]').length;
+            ).container.querySelectorAll('[data-testid="presence-wave"]').length;
 
-        expect(ringCount("thinking")).toBe(3);
-        expect(ringCount("listening")).toBe(2);
-        expect(ringCount("off")).toBe(0);
+        expect(waveCount("thinking")).toBe(1);
+        expect(waveCount("listening")).toBe(1);
+        expect(waveCount("off")).toBe(1);
     });
 
-    it("кольца вне thinking и listening не рендерятся", () => {
-        const { container } = render(
-            <TutorPresence tutor={TUTOR} pose={pose("praised")} reducedMotion={false} visible />
-        );
-        expect(container.querySelectorAll('[data-testid="presence-ring"]')).toHaveLength(0);
-    });
-
-    it("индикатор ожидания — три точки только в состоянии запроса", () => {
-        const dots = (state: StageState) =>
+    it("волна одна и в thinking, и в покое", () => {
+        const waveCount = (state: StageState) =>
             render(
                 <TutorPresence tutor={TUTOR} pose={pose(state)} reducedMotion={false} visible />
-            ).container.querySelectorAll('[data-testid="waiting-dot"]').length;
+            ).container.querySelectorAll('[data-testid="presence-wave"]').length;
 
-        expect(dots("thinking")).toBe(3);
-        expect(dots("idle")).toBe(0);
-        expect(dots("listening")).toBe(0);
+        expect(waveCount("thinking")).toBe(1);
+        expect(waveCount("idle")).toBe(1);
     });
 
-    it("reducedMotion убирает индикатор ожидания и оставляет кольца статичными", () => {
+    it("точек ожидания нет ни в одном состоянии", () => {
+        for (const state of STATES) {
+            const { container, unmount } = render(
+                <TutorPresence tutor={TUTOR} pose={pose(state)} reducedMotion={false} visible />
+            );
+
+            expect(container.querySelectorAll('[data-testid="waiting-dot"]')).toHaveLength(0);
+            unmount();
+        }
+    });
+
+    it("reducedMotion оставляет одну волну и убирает точки", () => {
         const { container } = render(
             <TutorPresence
                 tutor={TUTOR}
@@ -92,10 +95,10 @@ describe("TutorPresence", () => {
         );
 
         expect(container.querySelectorAll('[data-testid="waiting-dot"]')).toHaveLength(0);
-        expect(container.querySelectorAll('[data-testid="presence-ring"]')).toHaveLength(3);
+        expect(container.querySelectorAll('[data-testid="presence-wave"]')).toHaveLength(1);
     });
 
-    it("при скрытой вкладке персонаж и кольца остаются на месте", () => {
+    it("при скрытой вкладке персонаж и волна остаются на месте", () => {
         Object.defineProperty(document, "hidden", { value: true, configurable: true });
 
         const { container } = render(
@@ -108,7 +111,7 @@ describe("TutorPresence", () => {
         );
 
         expect(container.querySelector('[role="img"]')).not.toBeNull();
-        expect(container.querySelectorAll('[data-testid="presence-ring"]')).toHaveLength(3);
+        expect(container.querySelectorAll('[data-testid="presence-wave"]')).toHaveLength(1);
 
         Object.defineProperty(document, "hidden", { value: false, configurable: true });
     });

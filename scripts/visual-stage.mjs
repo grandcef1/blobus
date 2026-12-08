@@ -1,7 +1,7 @@
 // ARCHITECT: визуальная проверка сцены урока: восемь состояний мок-режима (?mockStage=0..7) на desktop и
 // mobile, по два кадра с интервалом 500 ms. Гейт падает, если состояние не отрисовалось, на 360 есть
-// горизонтальный скролл, кольца не видны в thinking, кадры идентичны там, где движение обязательно, или в
-// консоли браузера есть ошибки. Скриншоты складываются в .visual/ (каталог в .gitignore).
+// горизонтальный скролл, волна не видна в thinking и listening, кадры идентичны там, где движение
+// обязательно, или в консоли браузера есть ошибки. Скриншоты складываются в .visual/ (каталог в .gitignore).
 
 import { mkdirSync } from "node:fs";
 
@@ -11,14 +11,14 @@ const SESSION_ID = "8f1c2e5a-1c3b-4d2e-9a7f-2b6c4d8e0a11";
 
 // ARCHITECT: индекс -> состояние персонажа (см. MOCK_STAGE_TURNS в src/hooks/useChat.ts).
 const STATES = [
-    { index: 0, name: "listening", rings: 2, cards: 0 },
-    { index: 1, name: "correcting", rings: 0, cards: 2 },
-    { index: 2, name: "listening-word", rings: 2, cards: 1 },
-    { index: 3, name: "idle", rings: 0, cards: 1 },
-    { index: 4, name: "praised", rings: 0, cards: 0 },
-    { index: 5, name: "concerned", rings: 0, cards: 0 },
-    { index: 6, name: "paused", rings: 0, cards: 0 },
-    { index: 7, name: "thinking", rings: 3, cards: 0 },
+    { index: 0, name: "listening", wave: 1, cards: 0 },
+    { index: 1, name: "correcting", wave: 1, cards: 2 },
+    { index: 2, name: "listening-word", wave: 1, cards: 1 },
+    { index: 3, name: "idle", wave: 1, cards: 1 },
+    { index: 4, name: "praised", wave: 1, cards: 0 },
+    { index: 5, name: "concerned", wave: 1, cards: 0 },
+    { index: 6, name: "paused", wave: 1, cards: 0 },
+    { index: 7, name: "thinking", wave: 1, cards: 0 },
 ];
 
 // ARCHITECT: движение обязательно в этих состояниях: кольца, дыхание и одноразовые реакции (кивок, наклон).
@@ -57,24 +57,21 @@ for (const state of STATES) {
 
         expect(overflow).toBeLessThanOrEqual(1);
 
-        const rings = page.locator('[data-testid="presence-ring"]');
+        const wave = page.getByTestId("presence-wave");
 
-        await expect(rings).toHaveCount(state.rings);
+        // Волна-эхо одна во всех состояниях: контур силуэта не размножается в кольца и точки.
+        await expect(wave).toHaveCount(state.wave);
 
-        // Кольца обязаны быть отчётливо видны в thinking: три кольца с ненулевой прозрачностью.
-        if (state.rings > 0) {
-            await page.waitForTimeout(300);
+        // Волна видна всегда: thinking расходится и гаснет (ярче покоя), покой и listening дышат тихо.
+        await page.waitForTimeout(300);
 
-            const opacity = await rings
-                .first()
-                .evaluate((node) => Number(window.getComputedStyle(node).opacity));
+        const opacity = await wave
+            .first()
+            .evaluate((node) => Number(window.getComputedStyle(node).opacity));
 
-            expect(opacity, `кольца в ${state.name} не видны`).toBeGreaterThan(0.05);
-        }
+        const floor = state.name === "thinking" ? 0.05 : 0.03;
 
-        if (state.name === "thinking") {
-            await expect(page.locator('[data-testid="waiting-dot"]')).toHaveCount(3);
-        }
+        expect(opacity, `волна в ${state.name} не видна`).toBeGreaterThan(floor);
 
         const prefix = `${testInfo.project.name}-${state.name}`;
         const first = await page.screenshot({
@@ -145,6 +142,8 @@ test("полоса: три блока и остаток сообщений", asy
 
     // Надпись остатка сообщений — новая: старая говорила про «сообщений сегодня».
     await expect(page.getByText("сообщений осталось")).toBeVisible();
+    // У сцены нет скелетона ни в одном состоянии: загрузку показывает сам персонаж.
+    await expect(page.getByTestId("stage-skeleton")).toHaveCount(0);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 
     await page.screenshot({ path: `.visual/${testInfo.project.name}-strip.png`, fullPage: true });
@@ -172,24 +171,6 @@ test("поле ввода: покой и фокус", async ({ page }, testInfo)
     await field.focus();
     await page.screenshot({
         path: `.visual/${testInfo.project.name}-composer-focus.png`,
-        fullPage: true,
-    });
-
-    expect(consoleErrors).toEqual([]);
-});
-
-test("скелетон сцены", async ({ page }, testInfo) => {
-    const consoleErrors = collectErrors(page);
-
-    await useMockUser(page);
-    await page.goto(`/app/chat/${SESSION_ID}?mockStage=1&mockSkeleton=1`);
-
-    // Скелетон показывается только на затянувшемся ожидании: его появление и ждём.
-    await expect(page.getByTestId("stage-skeleton")).toBeVisible();
-    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
-
-    await page.screenshot({
-        path: `.visual/${testInfo.project.name}-skeleton.png`,
         fullPage: true,
     });
 

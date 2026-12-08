@@ -38,8 +38,8 @@ export const SQUASH = {
 export const GAZE = {
     listening: { x: 0, y: 0 },
     speaking: { x: 0, y: 0 },
-    // ARCHITECT: амплитуда «думания» вдвое меньше прежней (было -3/-4): спокойный жест, не блуждание.
-    thinking: { x: -2, y: -2 },
+    // ARCHITECT: думание несёт волна-контур, глаза не блуждают: взгляд в покое.
+    thinking: { x: 0, y: 0 },
     cardDesktop: { x: 4, y: 1 },
     cardMobile: { x: 0, y: 3 },
     correcting: { x: 4, y: 1 },
@@ -47,29 +47,23 @@ export const GAZE = {
     paused: { x: -5, y: -2 },
 } as const;
 
-export const RINGS = {
-    // ARCHITECT: радиусы от размера персонажа; кольца почти круглые (лёгкое сжатие по y — squashY).
-    radii: [1.18, 1.38, 1.62] as const,
-    borderPx: 2,
-    // ARCHITECT: эффективная прозрачность белой границы: 0.10 в покое, 0.18 в пике (исключение сцены в правилах).
-    opacityMin: 0.1,
-    opacityMax: 0.18,
-    // ARCHITECT: в listening кольца вдвое тише и их два.
-    listeningScale: 0.5,
-    squashY: 0.9,
-    // ARCHITECT: встречный поворот колец: секунды на цикл, знак чередуется по индексу.
-    rotationDuration: [60, 90, 120] as const,
-    pulseScale: 1.03,
-    pulseDuration: 6000,
-    delayStepMs: 2000,
+// ARCHITECT: одна волна-контур силуэта репетитора вместо колец. В покое и в listening контур дышит
+// (scale 1.10↔1.13 за 4 s, opacity 0.04↔0.07/0.08 за 2.6 s — периоды разные, чтобы симметричные фазы не
+// совпадали), в thinking расходится от 1.0 до 1.35 и гаснет за 1.8 s. Значения — единственный источник;
+// компонент волны их не хардкодит.
+export const WAVE = {
+    restScale: 1.1,
+    breathScale: 1.13,
+    restOpacityMin: 0.04,
+    restOpacityMax: 0.07,
+    listenOpacityMax: 0.08,
+    travelFrom: 1.0,
+    travelTo: 1.35,
+    travelOpacity: 0.16,
+    travelMs: 1800,
+    breathMs: 4000,
+    opacityMs: 2600,
     fadeMs: 240,
-} as const;
-
-export const WAITING_DOTS = {
-    count: 3,
-    stepMs: 200,
-    sizePx: 4,
-    opacity: 0.5,
 } as const;
 
 export const REACTIONS = {

@@ -1,4 +1,4 @@
-// ARCHITECT: оживлённый репетитор сцены: кольца Presence позади, блобатар с позой и взглядом из
+// ARCHITECT: оживлённый репетитор сцены: волна-контур позади, блобатар с позой и взглядом из
 // tutorVisuals. Позицию и масштаб ведёт внешний слой, дыхание — внутренний: два трансформа на
 // одном элементе запрещены (§7.3). Персонаж приходит из каталога пропсом, данные не копируются.
 
@@ -9,9 +9,9 @@ import { useGaze } from "@blobatar/react/gaze";
 
 import type { Blobatar as BlobatarData } from "@/types/blobatar";
 import type { PoseOutput } from "@/lib/lesson-stage/pose";
-import { BREATHING, DURATIONS, EASE, REACTIONS, WAITING_DOTS } from "@/lib/lesson-stage/tokens";
+import { BREATHING, DURATIONS, EASE, REACTIONS } from "@/lib/lesson-stage/tokens";
 import { resolveTutorVisuals } from "@/lib/lesson-stage/tutorVisuals";
-import { PresenceRings } from "@/components/lesson-stage/PresenceRings";
+import { PresenceWave } from "@/components/lesson-stage/PresenceWave";
 import { cn } from "@/lib/utils";
 
 export interface TutorPresenceProps {
@@ -114,7 +114,7 @@ export function TutorPresence({
                     : { duration: DURATIONS.sceneTransition / 1000, ease: EASE.sceneShift }
             }
         >
-            <PresenceRings mode={pose.rings} isStatic={ringsStatic} />
+            <PresenceWave mode={pose.rings} isStatic={ringsStatic} tutor={tutor} />
             <motion.div
                 data-testid="reaction-layer"
                 className="relative size-full"
@@ -154,31 +154,6 @@ export function TutorPresence({
                     )}
                 </motion.div>
             </motion.div>
-
-            {/* ARCHITECT: текстовый индикатор ожидания — три монохромные точки с шагом 200 ms; исчезает сразу,
-                как только пришла реплика (waiting гаснет вместе с состоянием request). */}
-            {visuals.waiting && (
-                <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-1"
-                >
-                    {Array.from({ length: WAITING_DOTS.count }, (_, index) => (
-                        <motion.span
-                            key={index}
-                            data-testid="waiting-dot"
-                            className="block rounded-full bg-[#f0f0f5]"
-                            style={{ width: WAITING_DOTS.sizePx, height: WAITING_DOTS.sizePx }}
-                            animate={{ opacity: [0, WAITING_DOTS.opacity, 0] }}
-                            transition={{
-                                duration: (WAITING_DOTS.stepMs * WAITING_DOTS.count) / 1000,
-                                repeat: Infinity,
-                                ease: "easeInOut",
-                                delay: (index * WAITING_DOTS.stepMs) / 1000,
-                            }}
-                        />
-                    ))}
-                </div>
-            )}
         </motion.div>
     );
 }

@@ -1,6 +1,6 @@
 // ARCHITECT: чистая логика визуала репетитора: состояние сцены -> поза блобатара, взгляд,
-// дыхание, кольца и одноразовая реакция. Без DOM, времени и случайности — тот же вход всегда
-// даёт тот же выход, поэтому компонент не хранит визуальных правил и легко тестируется.
+// дыхание, режим волны-контура и одноразовая реакция. Без DOM, времени и случайности — тот же вход
+// всегда даёт тот же выход, поэтому компонент не хранит визуальных правил и легко тестируется.
 
 import {
     happy,
@@ -77,19 +77,17 @@ export interface TutorVisuals {
     readonly breathing: boolean;
     readonly rings: PoseOutput["rings"] | "static";
     readonly oneShot: OneShot | null;
-    /** Индикатор ожидания (три точки) — только на время запроса, пока реплики ещё нет. */
-    readonly waiting: boolean;
 }
 
 export function resolveTutorVisuals({ pose, reducedMotion }: TutorVisualsInput): TutorVisuals {
     return {
         expression: EXPRESSION_BY_STATE[pose.state],
-        animate: reducedMotion ? false : "always",
+        // ARCHITECT: автономных качелей глаз нет — блобатар оживает на hover, а состояние несёт волна.
+        animate: reducedMotion ? false : "hover",
         gazeClass: gazeClassFor(pose.gaze),
         scale: pose.scale,
         breathing: pose.breathing && !reducedMotion,
         rings: reducedMotion ? "static" : pose.rings,
         oneShot: reducedMotion ? null : pose.oneShot,
-        waiting: pose.state === "thinking" && !reducedMotion,
     };
 }

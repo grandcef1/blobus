@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { idle } from "blobatar/expression";
 
-import { GAZE, RINGS } from "./tokens";
+import { GAZE, WAVE } from "./tokens";
 import { BLOBATAR_EXPRESSIONS, resolveTutorVisuals } from "./tutorVisuals";
 import type { PoseOutput, StageState } from "./pose";
 
@@ -45,12 +45,12 @@ describe("resolveTutorVisuals", () => {
     it("разные направления взгляда дают разные классы", () => {
         const forward = resolveTutorVisuals({ pose: pose("idle"), reducedMotion: false });
         const aside = resolveTutorVisuals({
-            pose: pose("thinking", { gaze: GAZE.thinking }),
+            pose: pose("paused", { gaze: GAZE.paused }),
             reducedMotion: false,
         });
 
         expect(forward.gazeClass).not.toBe(aside.gazeClass);
-        expect(aside.gazeClass).toContain("[--mo-track-x:-2]");
+        expect(aside.gazeClass).toContain("[--mo-track-x:-5]");
         expect(aside.gazeClass).toContain("[--mo-track-y:-2]");
     });
 
@@ -59,17 +59,24 @@ describe("resolveTutorVisuals", () => {
         expect(Math.abs(GAZE.thinking.y)).toBeLessThanOrEqual(2);
     });
 
-    it("радиусы колец растут от персонажа и берутся из токенов", () => {
-        expect(RINGS.radii).toHaveLength(3);
-        expect(RINGS.radii[0]).toBeLessThan(RINGS.radii[1]);
-        expect(RINGS.radii[1]).toBeLessThan(RINGS.radii[2]);
-        expect(RINGS.opacityMax).toBeLessThanOrEqual(0.18);
+    it("волна дышит в покое и расходится в thinking, числа из токенов", () => {
+        expect(WAVE.restScale).toBeLessThan(WAVE.breathScale);
+        expect(WAVE.restOpacityMin).toBeLessThan(WAVE.restOpacityMax);
+        expect(WAVE.restOpacityMax).toBeLessThan(WAVE.listenOpacityMax);
+        expect(WAVE.travelFrom).toBeLessThan(WAVE.travelTo);
+        expect(WAVE.travelOpacity).toBeLessThanOrEqual(0.16);
+        expect(WAVE.fadeMs).toBeLessThanOrEqual(300);
     });
 
-    it("индикатор ожидания есть только у состояния запроса", () => {
+    it("автономной анимации нет: animate hover вместо always", () => {
+        const visuals = resolveTutorVisuals({ pose: pose("idle"), reducedMotion: false });
+        expect(visuals.animate).toBe("hover");
+    });
+
+    it("индикатора ожидания в визуале нет", () => {
         for (const state of STATES) {
             const visuals = resolveTutorVisuals({ pose: pose(state), reducedMotion: false });
-            expect(visuals.waiting).toBe(state === "thinking");
+            expect("waiting" in visuals).toBe(false);
         }
     });
 
@@ -83,7 +90,6 @@ describe("resolveTutorVisuals", () => {
         expect(visuals.breathing).toBe(false);
         expect(visuals.rings).toBe("static");
         expect(visuals.oneShot).toBeNull();
-        expect(visuals.waiting).toBe(false);
     });
 
     it("тот же вход даёт тот же выход", () => {

@@ -3,7 +3,7 @@
 // словарь берут значение из одного места (§16.8, §5.4).
 
 import type { Quiz } from "./contract.ts";
-import type { PlanLocale } from "./lessonPlan.ts";
+import type { LessonMode, PlanLocale } from "./lessonPlan.ts";
 
 /** Контекст, который сцена разрешает сама: без её слова модель об утре, выходных и семье не говорит. */
 export const CONTEXT_TAGS = ["morning", "weekend", "family"] as const;
@@ -125,6 +125,131 @@ export const SENTENCE_FRAMES: readonly string[] = [
     "Before I left, I ___.",
     "The last time I ___ was ___.",
 ];
+
+// ARCHITECT: рамки открытой задачи по режиму урока: вопрос собеседования, разговорный, грамматический пропуск и
+// общий английский — сервер выбирает задание по режиму занятия, поэтому режимы не смешиваются (§ ТЗ-9).
+/** Рамки открытой задачи по режимам урока: шесть рамок на режим. */
+export const MODE_FRAMES: Record<
+    "interview" | "speaking" | "grammar" | "general",
+    readonly { readonly en: string; readonly ru: string; readonly es: string }[]
+> = {
+    interview: [
+        {
+            en: "Tell me about a time you ___.",
+            ru: "Расскажите о случае, когда вы ___.",
+            es: "Cuéntame una vez que ___.",
+        },
+        {
+            en: "What would you do if ___?",
+            ru: "Что бы вы сделали, если ___?",
+            es: "¿Qué harías si ___?",
+        },
+        {
+            en: "Why did you choose ___?",
+            ru: "Почему вы выбрали ___?",
+            es: "¿Por qué elegiste ___?",
+        },
+        {
+            en: "How do you handle ___?",
+            ru: "Как вы справляетесь с ___?",
+            es: "¿Cómo manejas ___?",
+        },
+        {
+            en: "Describe your role in ___.",
+            ru: "Опишите вашу роль в ___.",
+            es: "Describe tu papel en ___.",
+        },
+        {
+            en: "What did you learn from ___?",
+            ru: "Чему вы научились на ___?",
+            es: "¿Qué aprendiste de ___?",
+        },
+    ],
+    speaking: [
+        {
+            en: "What do you usually do on ___?",
+            ru: "Что вы обычно делаете в ___?",
+            es: "¿Qué sueles hacer en ___?",
+        },
+        {
+            en: "Tell me about your last ___.",
+            ru: "Расскажите о вашем последнем ___.",
+            es: "Cuéntame tu último ___.",
+        },
+        { en: "How was your ___?", ru: "Как прошёл ваш ___?", es: "¿Qué tal tu ___?" },
+        {
+            en: "What do you like about ___?",
+            ru: "Что вам нравится в ___?",
+            es: "¿Qué te gusta de ___?",
+        },
+        { en: "Who do you ___ with?", ru: "С кем вы ___?", es: "¿Con quién ___?" },
+        {
+            en: "When did you last ___?",
+            ru: "Когда вы в последний раз ___?",
+            es: "¿Cuándo fue la última vez que ___?",
+        },
+    ],
+    grammar: [
+        {
+            en: "She ___ to work every day.",
+            ru: "Она ___ на работу каждый день.",
+            es: "Ella ___ al trabajo cada día.",
+        },
+        {
+            en: "Yesterday we ___ at home.",
+            ru: "Вчера мы ___ дома.",
+            es: "Ayer nosotros ___ en casa.",
+        },
+        {
+            en: "There ___ a bank near here.",
+            ru: "Рядом здесь ___ банк.",
+            es: "___ un banco cerca de aquí.",
+        },
+        { en: "I have not ___ yet.", ru: "Я ещё не ___.", es: "Todavía no ___." },
+        {
+            en: "He is ___ than his brother.",
+            ru: "Он ___, чем его брат.",
+            es: "Él es ___ que su hermano.",
+        },
+        {
+            en: "If it rains, we ___ inside.",
+            ru: "Если пойдёт дождь, мы ___ внутри.",
+            es: "Si llueve, nosotros ___ dentro.",
+        },
+    ],
+    general: [
+        {
+            en: "I usually ___ in the morning.",
+            ru: "Обычно я ___ утром.",
+            es: "Suelo ___ por la mañana.",
+        },
+        {
+            en: "There is ___ near my home.",
+            ru: "Рядом с моим домом есть ___.",
+            es: "Hay ___ cerca de mi casa.",
+        },
+        {
+            en: "Last weekend I ___.",
+            ru: "В прошлые выходные я ___.",
+            es: "El fin de semana pasado ___.",
+        },
+        {
+            en: "My favourite ___ is ___.",
+            ru: "Мой любимый ___ — это ___.",
+            es: "Mi ___ favorito es ___.",
+        },
+        {
+            en: "I want to ___ this year.",
+            ru: "В этом году я хочу ___.",
+            es: "Quiero ___ este año.",
+        },
+        {
+            en: "We went to ___ together.",
+            ru: "Мы ходили в ___ вместе.",
+            es: "Fuimos a ___ juntos.",
+        },
+    ],
+};
 
 /** Тип активности хода: вопрос выбора, пропуск, порядок слов или собственное предложение ученика. */
 export const ACTIVITY_TYPES = ["choice", "gap-fill", "word-order", "sentence"] as const;
@@ -506,6 +631,29 @@ export function frameTranslation(
     const at = Math.abs(Math.trunc(index) + turnIndex) % FRAME_TRANSLATIONS[locale].length;
 
     return FRAME_TRANSLATIONS[locale][at] ?? null;
+}
+
+/** Рамка открытой задачи хода по режиму урока: индекс крутится той же формулой, что у frameFor. */
+export function modeFrameFor(mode: LessonMode, index: number, turnIndex: number): string {
+    const frames = MODE_FRAMES[mode];
+    const at = Math.abs(Math.trunc(index) + turnIndex) % frames.length;
+
+    return frames[at]?.en ?? (frames[0] as { readonly en: string }).en;
+}
+
+/** Перевод рамки режима на язык объяснений: для en — null (ученик уже читает английский). */
+export function modeFrameTranslation(
+    mode: LessonMode,
+    index: number,
+    turnIndex: number,
+    locale: PlanLocale
+): string | null {
+    if (locale === "en") return null;
+
+    const frames = MODE_FRAMES[mode];
+    const at = Math.abs(Math.trunc(index) + turnIndex) % frames.length;
+
+    return frames[at]?.[locale] ?? null;
 }
 
 /** Значение целевого слова на языке объяснений: незнакомое слово остаётся собой, а не пустой строкой. */

@@ -95,11 +95,18 @@ export type Correction = z.infer<typeof CorrectionSchema>;
 
 // ARCHITECT: квиз — размеченное объединение по type: поля чужого типа отклоняются, а не игнорируются.
 // Верный ответ входит в карточку: проверку делает клиент, у модели нет инструментов проверки (§16.8).
+//
+// ARCHITECT: translation необязателен: серверный банк заданий собирается без него, а точный тип Quiz обязан
+// допускать отсутствие поля, иначе переписывать каждое задание банка. Сервер везде читает его как `?? null`,
+// поэтому пустое значение и null значат одно (§ ТЗ-9).
+const QuizTranslationSchema = z.string().max(240).nullable().optional();
+
 export const QuizSchema = z.discriminatedUnion("type", [
     z.strictObject({
         type: z.literal("gap-fill"),
         prompt: z.string().trim().min(1).max(300),
         answer: z.string().trim().min(1).max(120),
+        translation: QuizTranslationSchema,
     }),
     z.strictObject({
         type: z.literal("choice"),
@@ -114,12 +121,14 @@ export const QuizSchema = z.discriminatedUnion("type", [
             .min(2)
             .max(4),
         answerId: z.string().trim().min(1).max(8),
+        translation: QuizTranslationSchema,
     }),
     z.strictObject({
         type: z.literal("word-order"),
         prompt: z.string().trim().min(1).max(300),
         words: z.array(z.string().trim().min(1).max(60)).min(2).max(12),
         answer: z.string().trim().min(1).max(300),
+        translation: QuizTranslationSchema,
     }),
 ]);
 
@@ -295,15 +304,16 @@ export function stripSummary(text: string): string {
 
 /**
  * Фильтр словарных предложений: вырезает только предложения добавить слово в словарь,
- * а не вопросы о значении слова. Если предложение было основным содержанием —
- * возвращает нейтральный промпт из банка.
+ * а не вопросы о значении слова. Обработка построчная, как у остальных фильтров прозы: перевод открытой задачи
+ * и строка модерации идут отдельными строками и не склеиваются (§ ТЗ-9). Если предложение было основным
+ * содержанием — возвращает нейтральный промпт из банка.
  */
 export function stripDictionaryQuestion(text: string): string {
     let hadDictionary = false;
+    const kept: string[] = [];
 
-    const filtered = text
-        .split(SENTENCE_BREAK)
-        .filter((sentence) => {
+    for (const line of text.split(/\r?\n/)) {
+        const sentences = line.split(SENTENCE_BREAK).filter((sentence) => {
             const trimmed = sentence.trim();
             const cleanedSentence = trimmed.replace(/[.,;:!?]+$/, "");
             const isDictAdd = DICTIONARY_ADDITION_PATTERNS.some((pattern) =>
@@ -311,9 +321,13 @@ export function stripDictionaryQuestion(text: string): string {
             );
             hadDictionary ||= isDictAdd;
             return !isDictAdd;
-        })
-        .join(" ")
-        .trim();
+        });
+        const joined = sentences.join(" ").trim();
+
+        if (joined !== "") kept.push(joined);
+    }
+
+    const filtered = kept.join("\n").trim();
 
     if (filtered === "" && hadDictionary) {
         const index = Math.floor(Date.now() / 1000) % NEUTRAL_LINES.length;
@@ -369,6 +383,59 @@ export function withoutTaskEcho(text: string, quiz: Quiz | null): string {
                 : line
                       .split(SENTENCE_BREAK)
                       .filter((sentence) => !normalizeSentence(sentence).includes(signature));
+        const joined = sentences.join(" ").trim();
+
+        if (joined !== "") kept.push(joined);
+    }
+
+    const cleaned = kept.join("\n").trim();
+
+    return cleaned === "" ? text : cleaned;
+}
+
+// ARCHITECT: лейблы полей карточек («FollowUp:», «Перевод задания:», «Translation:», «quiz:») — служебный мусор
+// модели: строки и предложения, начинающиеся с них, вырезаются из прозы до сохранения и до отдачи (§ ТЗ-9).
+const FIELD_LABEL =
+    /^(followUp|correctedMessage|quiz|vocabWord|translation|перевод задания|перевод|ответ)\s*:/i;
+
+/**
+ * Вырезает предложения, начинающиеся с лейблов полей, по строкам и внутри строки. Пустой результат не отдаётся:
+ * ответ без текста недопустим, поэтому тогда возвращается исходный текст (§16.8).
+ */
+export function stripFieldLabels(text: string): string {
+    const kept: string[] = [];
+
+    for (const line of text.split(/\r?\n/)) {
+        const sentences = line
+            .split(SENTENCE_BREAK)
+            .filter((sentence) => !FIELD_LABEL.test(sentence.trim()));
+        const joined = sentences.join(" ").trim();
+
+        if (joined !== "") kept.push(joined);
+    }
+
+    const cleaned = kept.join("\n").trim();
+
+    return cleaned === "" ? text : cleaned;
+}
+
+/**
+ * Вырезает из прозы эхо открытой задачи сервера: подпись берётся из самого предложения, а не из карточки.
+ * Пустой результат не отдаётся: тогда возвращается исходный текст (§16.8).
+ */
+export function stripSentenceEcho(text: string, sentence: string): string {
+    const signature = normalizeSentence(sentence);
+    const kept: string[] = [];
+
+    for (const line of text.split(/\r?\n/)) {
+        if (MIXED_WORDS_LINE.test(line)) continue;
+
+        const sentences =
+            signature === ""
+                ? [line]
+                : line
+                      .split(SENTENCE_BREAK)
+                      .filter((part) => !normalizeSentence(part).includes(signature));
         const joined = sentences.join(" ").trim();
 
         if (joined !== "") kept.push(joined);
@@ -470,6 +537,8 @@ export interface StageQuizCard {
     readonly active: boolean;
     readonly quizType: "choice" | "gap-fill" | "word-order";
     readonly prompt: string;
+    /** Перевод задания на язык объяснений: null — перевода нет. Поле обязательное: сервер шлёт его всегда. */
+    readonly translation: string | null;
     readonly options?: readonly { readonly id: string; readonly text: string }[];
     readonly answer?: string;
 }
@@ -508,12 +577,15 @@ const StageQuizOptionSchema = z.strictObject({
     text: z.string().min(1).max(240),
 });
 
-const StageQuizCardSchema = z.strictObject({
+// ARCHITECT: translation обязателен: сервер шлёт его всегда, поэтому схема карточки не допускает его отсутствия
+// (та же форма — в клиентском зеркале src/lib/lesson-stage/contract.ts, § ТЗ-9).
+export const StageQuizCardSchema = z.strictObject({
     kind: z.literal("quiz"),
     id: z.string().min(1).max(8),
     active: z.boolean(),
     quizType: z.enum(["choice", "gap-fill", "word-order"]),
     prompt: z.string().min(1).max(300),
+    translation: z.string().max(240).nullable(),
     options: z.array(StageQuizOptionSchema).max(4).optional(),
     answer: z.string().min(1).max(300).optional(),
 });
@@ -867,6 +939,10 @@ export function sanitizeTutorProse(
     let finalReply = reply;
     let finalFollowUp = followUp;
 
+    // ARCHITECT: первым шагом вырезаются лейблы полей: служебные подписи модели не попадают ни в сохранённое
+    // сообщение, ни в ленту (§ ТЗ-9).
+    finalReply = stripFieldLabels(finalReply);
+
     // Запускаем фильтры по порядку и отслеживаем изменения
     const afterProseTask = stripProseTask(finalReply);
     const sanitizedProse = afterProseTask !== finalReply;
@@ -892,7 +968,7 @@ export function sanitizeTutorProse(
 
     // Применяем фильтры к followUp, если он есть
     if (finalFollowUp) {
-        let followUpText = finalFollowUp;
+        let followUpText = stripFieldLabels(finalFollowUp);
 
         followUpText = stripProseTask(followUpText);
         followUpText = stripSummary(followUpText);

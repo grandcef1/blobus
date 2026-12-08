@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import { buildGreeting, buildOpening } from "./greeting.ts";
-import { SCENE_OPENINGS } from "./lessonCatalog.ts";
+import { buildGreeting, buildLessonGreeting, buildOpening } from "./greeting.ts";
+import { SCENE_OPENINGS, pickSeed } from "./lessonCatalog.ts";
 import { buildLessonPlan } from "./lessonPlan.ts";
 import { TUTORS } from "../tutorCatalog.ts";
 
@@ -89,5 +89,45 @@ describe("открывающее задание", () => {
 
     it("неизвестная сцена не даёт текста", () => {
         expect(buildOpening({ sceneId: "no-such-scene", level: "B1", locale: "ru" })).toBe("");
+    });
+});
+
+// ARCHITECT: первое сообщение урока одно: приветствие и открывающий вопрос сцены живут в одной реплике, поэтому
+// второго сообщения с followUp нет — вставку в БД проверяет chat.test.ts (§ ТЗ-9).
+describe("одно первое сообщение урока", () => {
+    it("content несёт приветствие и открывающий вопрос, а opening.task — вопрос сцены", () => {
+        const scene = pickSeed(0, []);
+        const opening = SCENE_OPENINGS[scene.id];
+        const greeting = buildLessonGreeting({
+            tutor: TUTOR,
+            mode: "speaking",
+            locale: "ru",
+            plan: PLAN,
+            sceneId: scene.id,
+            level: "A1",
+        });
+
+        expect(greeting.content).toContain(
+            buildGreeting({ tutor: TUTOR, mode: "speaking", locale: "ru", plan: PLAN })
+        );
+        expect(greeting.content).toContain(opening?.en ?? "");
+        expect(greeting.opening.task).toBe(opening?.en);
+        expect(greeting.opening.translation).toBe(opening?.ru);
+        expect(greeting.opening.example).toBe("");
+    });
+
+    it("английская локаль не даёт перевода открывающего вопроса", () => {
+        const scene = pickSeed(0, []);
+        const greeting = buildLessonGreeting({
+            tutor: TUTOR,
+            mode: "speaking",
+            locale: "en",
+            plan: PLAN,
+            sceneId: scene.id,
+            level: "A2",
+        });
+
+        expect(greeting.opening.translation).toBeNull();
+        expect(greeting.content).toContain(SCENE_OPENINGS[scene.id]?.en ?? "");
     });
 });

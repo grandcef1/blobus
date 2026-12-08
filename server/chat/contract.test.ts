@@ -5,10 +5,13 @@ import { describe, expect, it } from "vitest";
 
 import {
     CARDS_MARKER,
+    QuizSchema,
+    StageQuizCardSchema,
     extractCardsFromText,
     safeStreamPrefix,
     NEUTRAL_LINES,
     sanitizeTutorProse,
+    stripFieldLabels,
     stripProseTask,
     stripSummary,
     stripDictionaryQuestion,
@@ -161,5 +164,40 @@ describe("authorial prose filters", () => {
                 "Скажи, как бы ты выразил это.",
             ])
         );
+    });
+});
+
+// ARCHITECT: лейблы полей — служебный мусор модели: строки «FollowUp:», «Перевод задания:», «Translation:» не
+// должны попадать ни в ленту, ни в сохранённое сообщение (§ ТЗ-9).
+describe("лейблы полей и перевод задания", () => {
+    it("stripFieldLabels вырезает лейблы и не трогает обычную прозу", () => {
+        expect(stripFieldLabels("FollowUp: скажи иначе. Хорошая работа.")).toBe("Хорошая работа.");
+        expect(stripFieldLabels("Хорошо. Перевод задания: расскажи о себе.")).toBe("Хорошо.");
+        expect(stripFieldLabels("Nice work.\nTranslation: tell me more.")).toBe("Nice work.");
+        expect(stripFieldLabels("You walked to work today.")).toBe("You walked to work today.");
+        // Ответ без текста недопустим: одна строка-лейбл возвращается как есть.
+        expect(stripFieldLabels("Перевод задания: расскажи о себе.")).toBe(
+            "Перевод задания: расскажи о себе."
+        );
+    });
+
+    it("QuizSchema принимает translation null и строку", () => {
+        const base = { type: "gap-fill", prompt: "No ___ needed.", answer: "am" };
+
+        expect(QuizSchema.safeParse({ ...base, translation: null }).success).toBe(true);
+        expect(QuizSchema.safeParse({ ...base, translation: "Вставь слово" }).success).toBe(true);
+    });
+
+    it("StageQuizCardSchema требует translation", () => {
+        const card = {
+            kind: "quiz",
+            id: "q1",
+            active: true,
+            quizType: "gap-fill",
+            prompt: "No ___ needed.",
+        };
+
+        expect(StageQuizCardSchema.safeParse(card).success).toBe(false);
+        expect(StageQuizCardSchema.safeParse({ ...card, translation: null }).success).toBe(true);
     });
 });

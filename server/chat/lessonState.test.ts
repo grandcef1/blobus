@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { patternBank, pickSeed, quizBank } from "./lessonCatalog.ts";
+import { MODE_FRAMES, patternBank, pickSeed, quizBank } from "./lessonCatalog.ts";
 import { buildLessonPlan } from "./lessonPlan.ts";
 import type { LessonPlan } from "./lessonPlan.ts";
 import { buildSystemPrompt } from "./prompt.ts";
@@ -19,6 +19,7 @@ import {
     fallbackQuiz,
     fallbackWordCard,
     lessonTurnsLeft,
+    openTaskText,
     pacingFor,
     patternQuiz,
     quizSentenceOf,
@@ -918,6 +919,43 @@ describe("промпт", () => {
         });
     });
 });
+// ARCHITECT: открытую задачу хода пишет сервер по режиму урока: рамка и её перевод зависят от режима и уровня
+// (§ ТЗ-9).
+describe("открытая задача по режиму", () => {
+    it("рамка зависит от режима: interview не берёт рамки general", () => {
+        const state = stateAt(20);
+        const interview = turnDirectives({ ...state, mode: "interview" }, 20).frame;
+        const general = turnDirectives({ ...state, mode: "general" }, 20).frame;
+
+        expect(MODE_FRAMES.interview.map((frame) => frame.en)).toContain(interview);
+        expect(MODE_FRAMES.general.map((frame) => frame.en)).not.toContain(interview);
+        expect(interview).not.toBe(general);
+    });
+
+    it("openTaskText для A1 и ru даёт две строки без лейблов, а B1 — одну", () => {
+        const a1 = buildLessonState({
+            level: "A1",
+            mode: "speaking",
+            locale: "ru",
+            plan: PLAN,
+            turnsLeft: 20,
+        });
+        const directives = turnDirectives(a1, 20);
+        const text = openTaskText(directives, "ru");
+        const lines = text.split("\n");
+
+        expect(lines).toHaveLength(2);
+        expect(lines[0]).toBe(directives.frame);
+        expect(lines[1]).toBe(directives.frameTranslation);
+        expect(text).not.toMatch(/перевод задания|translation|followUp/i);
+
+        // B1 перевода не получает: вторая строка только у A1-A2.
+        expect(openTaskText(turnDirectives(stateAt(20), 20), "ru")).toBe(
+            turnDirectives(stateAt(20), 20).frame
+        );
+    });
+});
+
 describe("сцена хода", () => {
     /** Задача-викторина выбора: карточка задания и ожидание choice. */
     const TASK: PendingTask = {
@@ -1069,6 +1107,20 @@ describe("сцена хода", () => {
         expect(hiddenCard?.kind).toBe("quiz");
         expect(hiddenCard).not.toHaveProperty("answer");
         expect(shownCard).toHaveProperty("answer", "a");
+    });
+
+    it("карточка викторины несёт translation из quiz", () => {
+        const state = stateAt(12, { turn_index: 3 });
+        const translated = buildStage(
+            state,
+            context({ quiz: { ...QUIZ, translation: "Выбери вариант" }, pendingTask: TASK })
+        ).cards.find((card) => card.kind === "quiz");
+        const plain = buildStage(state, context({ quiz: QUIZ, pendingTask: TASK })).cards.find(
+            (card) => card.kind === "quiz"
+        );
+
+        expect(translated).toMatchObject({ kind: "quiz", translation: "Выбери вариант" });
+        expect(plain).toMatchObject({ kind: "quiz", translation: null });
     });
 
     it("annotation: спаны идут последовательно, correctionId совпадает с карточкой", () => {

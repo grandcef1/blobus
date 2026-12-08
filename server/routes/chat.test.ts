@@ -36,7 +36,7 @@ const PASSWORD = `Chat-${randomUUID()}-1`;
 const PLACEMENT_LEVEL = "B1";
 const PLACEMENT_SCORE = 47;
 const MESSAGE = "Yesterday I go to the cinema with my friend.";
-/** Вторая часть хода: следующая активность или вопрос — её модель отдаёт полем followUp. */
+/** Модельный followUp: сервер его больше не читает — поле остаётся только в ответе шлюза (§ ТЗ-9). */
 const FOLLOW_UP = "Now make it a question: where did you go yesterday?";
 
 let env: ChatEnv | undefined;
@@ -671,8 +671,9 @@ describe("POST /api/chat", () => {
             expect(response.status).toBe(429);
             expect(errorBody(await response.json()).error.code).toBe("RATE_LIMITED");
             expect(sentBodies).toHaveLength(sentBefore);
-            // ARCHITECT: canned-приветствие и opening на месте: отвергнутый ход ничего не записал.
-            expect(await dbMessages(me.sessionId)).toHaveLength(2);
+            // ARCHITECT: первое сообщение урока (приветствие и открывающий вопрос) на месте: отвергнутый ход
+            // ничего не записал (§ ТЗ-9).
+            expect(await dbMessages(me.sessionId)).toHaveLength(1);
         });
     }, 30_000);
     it("8: happy path — delta и done, карточки валидны, пара сообщений, авто-слово и расход записаны", async () => {
@@ -707,10 +708,9 @@ describe("POST /api/chat", () => {
 
             const messages = await dbMessages(me.sessionId);
 
-            // ARCHITECT: первая реплика ассистента — модельное приветствие: canned-приветствие C-6 удалено на
-            // первом ходу, а открывающее задание (opening) остаётся, поэтому в сессии три сообщения хода.
+            // ARCHITECT: приветствие и открывающий вопрос — одно сообщение урока, поэтому в сессии три строки:
+            // приветствие, реплика ученика и ответ модели (§ ТЗ-9).
             expect(messages.map((row) => row.role).sort()).toEqual([
-                "assistant",
                 "assistant",
                 "assistant",
                 "user",
@@ -770,14 +770,16 @@ describe("POST /api/chat", () => {
             // клиенту и сохраняется, квота не возвращается — модель уже отработала. Разбор теряется, но слово
             // урока ход не теряет: его собирает сервер (первое слово плана B1) и сразу кладёт в словарь.
             expect(events.find((entry) => entry.event === "error")).toBeUndefined();
-            expect(payload.reply).toBe(WORD_ANSWER_TEXT);
+            // ARCHITECT: ход без карточки несёт открытую задачу сервера второй строкой (§ ТЗ-9).
+            expect(payload.reply.split("\n")).toHaveLength(2);
+            expect(payload.reply.startsWith(WORD_ANSWER_TEXT)).toBe(true);
             expect(payload.corrections).toEqual([]);
             expect(payload.quiz).toBeNull();
             expect(payload.vocabWord).toMatchObject({ term: "deadline" });
 
             const messages = await dbMessages(me.sessionId);
 
-            expect(messages).toHaveLength(4);
+            expect(messages).toHaveLength(3);
             expect(answerPayloads(messages)[0]).toMatchObject({ cards: { corrections: [] } });
             expect((await dbUsage(me.id)).messages_used).toBe(1);
             expect(await dbVocabulary(me.id)).toEqual(["deadline"]);
@@ -791,10 +793,10 @@ describe("POST /api/chat", () => {
             const events = parseSse(await (await sendMessage(app, me.jar, me.sessionId)).text());
 
             expect(events.find((entry) => entry.event === "error")).toBeUndefined();
-            expect(deltaText(events)).toBe(ANSWER_TEXT);
+            expect(deltaText(events).startsWith(ANSWER_TEXT)).toBe(true);
             expect(
                 (await dbMessages(me.sessionId)).filter((row) => row.role === "assistant")
-            ).toHaveLength(3);
+            ).toHaveLength(2);
         });
     }, 30_000);
 
@@ -805,8 +807,8 @@ describe("POST /api/chat", () => {
             const events = parseSse(await (await sendMessage(app, me.jar, me.sessionId)).text());
 
             expect(events.find((entry) => entry.event === "error")).toBeDefined();
-            // ARCHITECT: в сессии остаются приветствие и opening: незавершённая пара не сохраняется.
-            expect(await dbMessages(me.sessionId)).toHaveLength(2);
+            // ARCHITECT: в сессии остаётся одно приветственное сообщение: незавершённая пара не сохраняется.
+            expect(await dbMessages(me.sessionId)).toHaveLength(1);
             expect((await dbUsage(me.id)).messages_used).toBe(0);
         });
     }, 30_000);
@@ -828,8 +830,8 @@ describe("POST /api/chat", () => {
 
             expect(await dbVocabulary(me.id)).toEqual(["deadline"]);
             expect((await dbUsage(me.id)).messages_used).toBe(2);
-            // ARCHITECT: две пары хода без canned-приветствия: его заменило модельное, opening остаётся (§спец. 7).
-            expect(await dbMessages(me.sessionId)).toHaveLength(6);
+            // ARCHITECT: одно приветственное сообщение и две пары хода: второй части у хода больше нет (§ ТЗ-9).
+            expect(await dbMessages(me.sessionId)).toHaveLength(5);
         });
     }, 30_000);
 
@@ -1303,7 +1305,7 @@ describe("POST /api/chat", () => {
             });
         }, 30_000);
 
-        it("prose-gap всегда становится карточкой gap-fill", async () => {
+        it("prose-gap модели не становится карточкой: задание даёт сервер", async () => {
             await withApp(async (app) => {
                 const me = await userWithSession(app.baseUrl);
 
@@ -1317,13 +1319,16 @@ describe("POST /api/chat", () => {
 
                 const done = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
 
-                expect(done.quiz).toMatchObject({ type: "gap-fill" });
+                // ARCHITECT: модельный followUp не читается: карточки из прозы нет, а открытую задачу по режиму
+                // урока несёт серверная строка (§ ТЗ-9).
+                expect(done.quiz).toBeNull();
                 expect(done.followUp).toBeNull();
                 expect(done.reply).not.toContain("Fill in");
+                expect(done.pending).toMatchObject({ kind: "open" });
             });
         }, 30_000);
 
-        it("инструкция задания без фразы вырезается из текста", async () => {
+        it("инструкция задания в прозе модели остаётся прозой: карточку даёт сервер", async () => {
             await withApp(async (app) => {
                 const me = await userWithSession(app.baseUrl);
 
@@ -1334,9 +1339,12 @@ describe("POST /api/chat", () => {
 
                 const done = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
 
+                // ARCHITECT: отдельного фильтра инструкций больше нет: проза модели проходит только общие фильтры,
+                // карточки из неё не собираются, а открытую задачу несёт серверная строка (§ ТЗ-9).
                 expect(done.quiz).toBeNull();
-                expect(done.reply).not.toContain("Fill in");
                 expect(done.reply).toContain(ANSWER_TEXT);
+                expect(done.reply).toContain("Fill in the missing word.");
+                expect(done.pending).toMatchObject({ kind: "open" });
             });
         }, 30_000);
 
@@ -1437,23 +1445,22 @@ describe("POST /api/chat", () => {
                 };
 
                 expect(response.status).toBe(200);
-                // ARCHITECT: первым идёт карточка знакомства, затем opening сцены, реплика ученика и ответ модели:
-                // карточка не удаляется после первого хода (§спец. 7, ТЗ-4).
+                // ARCHITECT: первым идёт приветствие с открывающим вопросом, затем пара хода: карточка знакомства
+                // не удаляется после первого хода (§спец. 7, ТЗ-4, ТЗ-9).
                 expect(body.messages.map((message) => message.role)).toEqual([
-                    "assistant",
                     "assistant",
                     "user",
                     "assistant",
                 ]);
                 expect(body.messages[0]?.payload).toMatchObject({ voiceId: "en-US-female" });
-                expect(body.messages[2]?.content).toBe(MESSAGE);
-                expect(body.messages[2]?.payload).toEqual({});
-                expect(body.messages[3]?.content).toBe(ANSWER_TEXT);
-                expect(body.messages[3]?.payload).toMatchObject({ voiceId: "en-US-female" });
-                expect(body.messages[3]?.payload.cards).toMatchObject({
+                expect(body.messages[1]?.content).toBe(MESSAGE);
+                expect(body.messages[1]?.payload).toEqual({});
+                expect(body.messages[2]?.content).toBe(ANSWER_TEXT);
+                expect(body.messages[2]?.payload).toMatchObject({ voiceId: "en-US-female" });
+                expect(body.messages[2]?.payload.cards).toMatchObject({
                     quiz: { type: "gap-fill" },
                 });
-                expect(body.messages[3]?.payload.usage).toMatchObject({
+                expect(body.messages[2]?.payload.usage).toMatchObject({
                     model: DEFAULT_MODEL_PRIMARY,
                 });
             });
@@ -1478,9 +1485,13 @@ describe("POST /api/chat", () => {
 
                 expect(greeting).toBeDefined();
 
-                const opening = (greeting?.payload as { readonly opening?: unknown }).opening;
+                const opening = (greeting?.payload as { readonly opening?: unknown }).opening as {
+                    readonly task: string;
+                };
 
-                expect(greeting?.content).toContain("___");
+                // ARCHITECT: одно сообщение несёт и приветствие, и открывающий вопрос сцены (§ ТЗ-9).
+                expect(greeting?.content).toContain(opening.task);
+                expect(greeting?.content).toContain("Режим занятия");
                 expect(opening).toMatchObject({
                     tutorId: "miya",
                     mode: "разговор",
@@ -1591,8 +1602,10 @@ describe("POST /api/chat", () => {
                       }
                     | undefined;
 
-                expect(rows).toHaveLength(4);
-                expect(reply?.held).toBe(FOLLOW_UP);
+                expect(rows).toHaveLength(3);
+                // ARCHITECT: модельный followUp не откладывается: вторая часть хода серверная (§ ТЗ-9).
+                expect(reply?.held).toBeUndefined();
+                expect(rows.map((row) => row.content)).not.toContain(FOLLOW_UP);
                 // Викторину по ошибке строит сервер (банк паттернов), тип — пропуск (§ ТЗ-10).
                 expect(reply?.cards?.quiz).toMatchObject({ type: "gap-fill" });
 
@@ -1951,9 +1964,9 @@ describe("POST /api/chat", () => {
 
                 const rows = await dbMessages(me.sessionId);
 
-                // ARCHITECT: canned-приветствие заменено модельным и при возврате в урок не повторяется:
-                // строки с именем репетитора в ленте больше нет (§спец. 7).
-                expect(rows.filter((row) => row.content.includes("Мия"))).toHaveLength(0);
+                // ARCHITECT: приветствие урока одно и оно остаётся в ленте: модельное приветствие его не заменяет,
+                // поэтому строка с именем репетитора ровно одна (§спец. 7, ТЗ-9).
+                expect(rows.filter((row) => row.content.includes("Мия"))).toHaveLength(1);
             });
         }, 60_000);
 
@@ -2056,15 +2069,15 @@ describe("POST /api/chat", () => {
 
                     expect(answered.status).toBe(200);
                     expect(payload.correct).toBe(true);
-                    // ARCHITECT: верный ответ отпускает отложенную вторую часть (§спец. 3).
-                    expect(payload.released).toBe(FOLLOW_UP);
+                    // ARCHITECT: отпускать нечего: вторая часть хода серверная, released всегда null (§ ТЗ-9).
+                    expect(payload.released).toBeNull();
                     // ARCHITECT: ответ на викторину не расходует сообщение: ход уже оплачен (§спец. 3).
                     expect((await dbUsage(me.id)).messages_used).toBe(1);
 
-                    // отпущенная часть сохраняется сообщением: лента показывает её после перезагрузки
+                    // ARCHITECT: второй части в ленте нет: модельный followUp не сохраняется (§ ТЗ-9).
                     const rows = await dbMessages(me.sessionId);
 
-                    expect(rows.map((row) => row.content)).toContain(FOLLOW_UP);
+                    expect(rows.map((row) => row.content)).not.toContain(FOLLOW_UP);
 
                     const history = await getJson(
                         app.baseUrl,
@@ -2120,9 +2133,10 @@ describe("POST /api/chat", () => {
                         readonly released: string | null;
                     };
 
-                    // ARCHITECT: попытки исчерпаны: сервер раскрывает верный ответ банка и отпускает отложенную часть.
+                    // ARCHITECT: попытки исчерпаны: сервер раскрывает верный ответ банка, а отпускать нечего —
+                    // вторая часть хода серверная (§ ТЗ-9).
                     expect(last.reveal).toBe("watched");
-                    expect(last.released).toBe(FOLLOW_UP);
+                    expect(last.released).toBeNull();
                 });
             }, 60_000);
 
@@ -2145,10 +2159,11 @@ describe("POST /api/chat", () => {
                         ).text()
                     );
 
-                    // ARCHITECT: ошибки в русском тексте не разбираем: карточек правки и викторины нет (§спец. 5).
+                    // ARCHITECT: ошибки в русском тексте не разбираем: карточек правки и викторины нет, а открытую
+                    // задачу сервер на кириллицу не выдаёт (§спец. 5, § ТЗ-9).
                     expect(first.corrections).toEqual([]);
                     expect(first.quiz).toBeNull();
-                    expect(first.pending).toMatchObject({ kind: "open" });
+                    expect(first.pending).toBeNull();
 
                     const second = doneOf(
                         await (
@@ -2156,9 +2171,8 @@ describe("POST /api/chat", () => {
                         ).text()
                     );
 
-                    // ARCHITECT: задача остаётся той же, а счётчик попыток растёт: новое задание не выдаётся.
-                    expect(second.pending?.messageId).toBe(first.pending?.messageId);
-                    expect(second.pending).toMatchObject({ kind: "open" });
+                    // ARCHITECT: задания нет вовсе, поэтому и второй ход его не выдаёт: карточек правки тоже нет.
+                    expect(second.pending).toBeNull();
                     expect(second.corrections).toEqual([]);
                 });
             }, 60_000);
@@ -2166,7 +2180,8 @@ describe("POST /api/chat", () => {
             it("33: открытая задача блокирует новое задание и закрывается после третьей попытки", async () => {
                 await withApp(async (app) => {
                     const me = await userWithSession(app.baseUrl);
-                    // Чистый первый ход: ошибки нет, викторина не обязательна — задачей становится вопрос M2.
+                    // Чистый первый ход: ошибки нет, викторина не обязательна — задачей становится открытая
+                    // строка сервера по режиму урока (§ ТЗ-9).
                     openRouterReply = () =>
                         sseResponse([
                             rawReply(ANSWER_TEXT, { ...CLEAN_CARDS, followUp: FOLLOW_UP }),
@@ -2183,8 +2198,11 @@ describe("POST /api/chat", () => {
                         ).text()
                     );
 
-                    expect(first.followUp).toBe(FOLLOW_UP);
+                    // ARCHITECT: открытая задача живёт в самой реплике: её id — id ответа сервера (§ ТЗ-9).
+                    expect(first.followUp).toBeNull();
                     expect(first.pending).toMatchObject({ kind: "open" });
+                    expect(first.pending?.messageId).toBe(first.messageId);
+                    expect(first.reply.split("\n")).toHaveLength(2);
 
                     const followUps: (string | null)[] = [];
                     const taskIds: (string | undefined)[] = [];
@@ -2211,7 +2229,7 @@ describe("POST /api/chat", () => {
                 });
             }, 90_000);
 
-            it("34: задание с пропуском в прозе превращается в карточку gap-fill", async () => {
+            it("34: пропуск в прозе модели не превращается в карточку — задание даёт сервер", async () => {
                 await withApp(async (app) => {
                     const me = await userWithSession(app.baseUrl);
                     const prose = "Complete the sentence: I ___ home early.";
@@ -2229,14 +2247,44 @@ describe("POST /api/chat", () => {
                         ).text()
                     );
 
-                    // ARCHITECT: пропуск живёт только в карточке: сервер собрал gap-fill, а задание из прозы убрал
-                    // (текст второй части не ушёл вовсе).
-                    expect(first.quiz?.type).toBe("gap-fill");
-                    expect(first.quiz?.prompt).toContain("___");
+                    // ARCHITECT: модельный followUp больше не читается: карточки из прозы нет, а открытую задачу
+                    // по режиму урока несёт серверная строка (§ ТЗ-9).
+                    expect(first.quiz).toBeNull();
                     expect(first.followUp).toBeNull();
-                    expect(first.pending).toMatchObject({ kind: "quiz", quizType: "gap-fill" });
+                    expect(first.pending).toMatchObject({ kind: "open" });
+                    expect(first.reply).not.toContain("Complete the sentence");
+                    expect(first.reply.split("\n")).toHaveLength(2);
                 });
             }, 60_000);
+
+            it("34.1: ход без квиза несёт открытую строку сервера и задачу open", async () => {
+                await withApp(async (app) => {
+                    const me = await userWithSession(app.baseUrl);
+                    openRouterReply = () => sseResponse([rawReply(ANSWER_TEXT, CLEAN_CARDS)]);
+
+                    const first = doneOf(
+                        await (
+                            await sendMessage(
+                                app,
+                                me.jar,
+                                me.sessionId,
+                                "I usually walk to work in the morning."
+                            )
+                        ).text()
+                    );
+                    const lines = first.reply.split("\n");
+
+                    // ARCHITECT: открытую задачу хода пишет сервер по режиму урока: рамка идёт второй строкой, а
+                    // задача хода — open с id самой реплики (§ ТЗ-9).
+                    expect(lines).toHaveLength(2);
+                    expect(lines[0]).toBe(ANSWER_TEXT);
+                    expect(lines[1]).toContain("___");
+                    expect(first.quiz).toBeNull();
+                    expect(first.followUp).toBeNull();
+                    expect(first.pending).toMatchObject({ kind: "open" });
+                    expect(first.pending?.messageId).toBe(first.messageId);
+                });
+            }, 30_000);
 
             it("35: состояние викторины переживает перезагрузку, повтор невозможен", async () => {
                 await withApp(async (app) => {
@@ -2856,6 +2904,48 @@ describe("старт нового урока и продление", () => {
             expect(typeof next?.state.opening).toBe("string");
             expect(next?.state.opening).not.toBe("Old opening question?");
             expect(next?.state.opening).not.toBe(first?.state.opening);
+        });
+    }, 60_000);
+
+    it("48: новый урок начинается одним приветственным сообщением", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+
+            // Новый урок начинается только после закрытия текущего: иначе сервер отвечает 409.
+            await setLessonState(me.sessionId, (state) => ({ ...state, closed: true }));
+
+            const created = await postJson(
+                app.baseUrl,
+                "/api/chat/lesson",
+                { sessionId: me.sessionId },
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+
+            expect(created.status).toBe(201);
+
+            const lesson = await latestLesson(me.sessionId);
+            const rows = await createAdminClient()
+                .from("messages")
+                .select("role, content, payload")
+                .eq("lesson_id", lesson?.id ?? "");
+
+            if (rows.error !== null) throw rows.error;
+
+            const messages = rows.data ?? [];
+
+            // ARCHITECT: приветствие и открывающий вопрос — одно сообщение: второго сообщения с followUp нет
+            // (§ ТЗ-9).
+            expect(messages).toHaveLength(1);
+            expect(messages[0]?.role).toBe("assistant");
+
+            const payload = messages[0]?.payload as {
+                readonly opening?: { readonly task?: string };
+                readonly followUp?: unknown;
+            };
+
+            expect(payload.followUp).toBeUndefined();
+            expect(payload.opening?.task).toBeTruthy();
+            expect(messages[0]?.content).toContain(payload.opening?.task ?? "");
         });
     }, 60_000);
 

@@ -21,7 +21,8 @@ import type {
 import {
     ACTIVITY_TYPES,
     frameExample,
-    frameFor,
+    modeFrameFor,
+    modeFrameTranslation,
     patternBank,
     pickSeed,
     quizBank,
@@ -192,6 +193,12 @@ export type LessonState = {
     readonly last_activity_types: ActivityType[];
     readonly recent_contexts: RecentContext[];
     readonly seed: string;
+    /** Режим урока: по нему сервер выбирает открытую задачу хода и её перевод (§ ТЗ-9). */
+    readonly mode: LessonMode;
+    /** Язык объяснений: на нём выводится перевод открытой задачи. */
+    readonly locale: PlanLocale;
+    /** Уровень ученика: перевод открытой задачи даётся только A1-A2. */
+    readonly level: LessonLevel;
     readonly twist: string | null;
     /** Слабые паттерны возвращаются в проверку, пока ученик не соберёт их верно. */
     readonly weak_patterns: string[];
@@ -331,6 +338,11 @@ const LessonStateSchema = z.strictObject({
     last_activity_types: z.array(z.enum(ACTIVITY_TYPES)).max(RECENT_CONTEXT_LIMIT),
     recent_contexts: z.array(RecentContextSchema).max(RECENT_CONTEXT_LIMIT),
     seed: z.string().min(1).max(64),
+    // ARCHITECT: режим, локаль и уровень появились вместе с серверными открытыми задачами (§ ТЗ-9) и потому с
+    // дефолтами: состояние, записанное до них, читается как «общий английский, ru, B1» — прогресс не теряется.
+    mode: z.enum(LESSON_MODES).default("general"),
+    locale: z.enum(["ru", "en", "es"]).default("ru"),
+    level: z.enum(LESSON_LEVELS).default("B1"),
     twist: z.string().min(1).max(200).nullable(),
     weak_patterns: z.array(z.string().min(1).max(120)).max(WEAK_PATTERN_LIMIT),
     checks_done: z.number().int().min(0).max(9),
@@ -449,6 +461,9 @@ export function buildLessonState(input: LessonStateInput): LessonState {
         last_activity_types: [],
         recent_contexts: [],
         seed: scene.id,
+        mode: input.mode,
+        locale: input.locale,
+        level: input.level,
         twist: null,
         // ARCHITECT: стартовые слабые паттерны приходят из дорожной карты: урок возвращает их в проверку с
         // самого начала, а дальше список растёт как раньше (§ канон ТЗ-10).
@@ -618,6 +633,10 @@ export interface LessonDirectives {
     /** Тип викторины для обязательной проверки: «своё предложение» проверкой не является. */
     readonly quizType: ActivityType;
     readonly frame: string;
+    /** Перевод открытой задачи на язык объяснений: null — перевода нет (английская локаль или строки нет). */
+    readonly frameTranslation: string | null;
+    /** Уровень ученика: перевод открытой задачи даётся только A1-A2. */
+    readonly level: LessonLevel;
     /** Короткий пример ответа под рамку хода: каждое задание сопровождается образцом. */
     readonly example: string;
     /** Ученик задал служебный вопрос: ход начинается с прямого ответа на него. */
@@ -752,7 +771,9 @@ export function turnDirectives(
         // ARCHITECT: «своё предложение» проверкой не является: обязательная викторина берёт тип из ротации, где
         // выбор возвращается не реже каждого третьего задания (§спец. 8).
         quizType: nextQuizType(state, state.rule.open_error?.type ?? null),
-        frame: frameFor(position, turnIndex),
+        frame: modeFrameFor(state.mode, position, turnIndex),
+        frameTranslation: modeFrameTranslation(state.mode, position, turnIndex, state.locale),
+        level: state.level,
         example: frameExample(position, turnIndex),
         metaAnswer: moderation.meta === true,
         seedSetting: scene.setting,
@@ -770,6 +791,21 @@ export function turnDirectives(
         weakPatterns: state.weak_patterns,
         wordsPerTurn: pacing === "FINAL" ? FINAL_WORDS_PER_TURN : 1,
     };
+}
+
+/**
+ * Текст открытой задачи хода: рамка по режиму урока, а для A1-A2 и не-английского объяснения — второй строкой
+ * перевод того же задания. Лейблов нет: перевод — отдельная строка, а не подпись (§ ТЗ-9).
+ */
+export function openTaskText(directives: LessonDirectives, locale: PlanLocale): string {
+    const translation =
+        directives.level === "A1" || directives.level === "A2"
+            ? locale === "en"
+                ? null
+                : directives.frameTranslation
+            : null;
+
+    return translation === null ? directives.frame : `${directives.frame}\n${translation}`;
 }
 
 /** Ход глазами движка: то, что сервер посчитал по реплике ученика, ответу викторины и карточкам. */
@@ -1368,6 +1404,7 @@ function stageQuizCard(quiz: Quiz, revealed: boolean): StageQuizCard {
                   quizType: "choice",
                   prompt: quiz.prompt,
                   options,
+                  translation: quiz.translation ?? null,
                   answer: quiz.answerId,
               }
             : {
@@ -1377,6 +1414,7 @@ function stageQuizCard(quiz: Quiz, revealed: boolean): StageQuizCard {
                   quizType: "choice",
                   prompt: quiz.prompt,
                   options,
+                  translation: quiz.translation ?? null,
               };
     }
 
@@ -1387,9 +1425,17 @@ function stageQuizCard(quiz: Quiz, revealed: boolean): StageQuizCard {
               active: false,
               quizType: quiz.type,
               prompt: quiz.prompt,
+              translation: quiz.translation ?? null,
               answer: quiz.answer,
           }
-        : { kind: "quiz", id: "quiz", active: false, quizType: quiz.type, prompt: quiz.prompt };
+        : {
+              kind: "quiz",
+              id: "quiz",
+              active: false,
+              quizType: quiz.type,
+              prompt: quiz.prompt,
+              translation: quiz.translation ?? null,
+          };
 }
 
 /** Статус слова урока по термину: null — слова нет в плане или оно скрыто, тогда карточка не строится. */

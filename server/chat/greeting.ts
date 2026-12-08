@@ -7,14 +7,7 @@ import { z } from "zod";
 
 import { buildLessonPlan, modeOf, LESSON_LEVELS } from "./lessonPlan.ts";
 import type { LessonLevel, LessonPlan, PlanLocale } from "./lessonPlan.ts";
-import {
-    frameExample,
-    frameFor,
-    frameTranslation,
-    sceneSetting,
-    sceneOpening,
-    seedPosition,
-} from "./lessonCatalog.ts";
+import { sceneSetting, sceneOpening } from "./lessonCatalog.ts";
 import { loadRoadmap } from "./roadmap.ts";
 import { buildLessonState } from "./lessonState.ts";
 import type { createServiceClient } from "../supabase.ts";
@@ -86,9 +79,6 @@ export interface OpeningInput {
     readonly locale: PlanLocale;
 }
 
-/** Номер первого хода: карточка знакомства показывает задание первой рамки урока. */
-const OPENING_TURN_INDEX = 1;
-
 /** Структура первого сообщения-карточки: личность репетитора, урок и первое задание с примером. */
 export type LessonOpening = {
     readonly tutorId: string;
@@ -108,6 +98,7 @@ export interface LessonGreetingInput {
     readonly locale: PlanLocale;
     readonly plan: LessonPlan;
     readonly sceneId: string;
+    readonly level: LessonLevel;
 }
 
 /** Текст-носитель и структура карточки знакомства: старый клиент видит задание, новый — карточку. */
@@ -117,24 +108,34 @@ export interface LessonGreeting {
 }
 
 /**
- * Первое сообщение урока: матовая карточка знакомства. content — задание первой рамки, чтобы старые клиенты
- * видели его текстом; payload.opening несёт структуру, а не только строку (§ ТЗ-4).
+ * Первое сообщение урока: одно сообщение — приветствие, цель и правило урока плюс открывающий вопрос сцены.
+ * content несёт и приветствие, и первое задание, а payload.opening — их структуру (§ ТЗ-9).
  */
 export function buildLessonGreeting(input: LessonGreetingInput): LessonGreeting {
-    const position = seedPosition(input.sceneId);
-    const task = frameFor(position, OPENING_TURN_INDEX);
+    const opening = sceneOpening(input.sceneId);
+    const task = buildOpening({
+        sceneId: input.sceneId,
+        level: input.level,
+        locale: input.locale,
+    });
+    const greeting = buildGreeting({
+        tutor: input.tutor,
+        mode: input.mode,
+        locale: input.locale,
+        plan: input.plan,
+    });
 
     return {
-        content: task,
+        content: `${greeting}\n${task}`,
         opening: {
             tutorId: input.tutor.id,
             mode: MODE_LABELS[input.locale][input.mode] ?? input.mode,
             goal: input.plan.goal,
             rule: input.plan.rule,
             scene: sceneSetting(input.sceneId, input.locale),
-            task,
-            example: frameExample(position, OPENING_TURN_INDEX),
-            translation: frameTranslation(position, OPENING_TURN_INDEX, input.locale),
+            task: opening?.en ?? "",
+            example: "",
+            translation: input.locale === "en" ? null : (opening?.[input.locale] ?? null),
             traits: [...traitsFor(input.tutor.id, input.locale)],
         },
     };
@@ -254,13 +255,14 @@ export async function writeSessionGreeting(
     // чтобы старые клиенты видели текст. Без плана/сцены карточку собрать не из чего — остаётся словесное
     // приветствие (§ ТЗ-4).
     const greeting =
-        plan !== null && scene !== null
+        plan !== null && scene !== null && placementRow.success
             ? buildLessonGreeting({
                   tutor: input.tutor,
                   mode: input.mode,
                   locale: row.data.locale,
                   plan,
                   sceneId: scene.seed,
+                  level: placementRow.data.level,
               })
             : null;
 
@@ -280,37 +282,25 @@ export async function writeSessionGreeting(
 
     if (!lesson.success) throw lesson.error;
 
-    // ARCHITECT: payload несёт профиль голоса: и приветствие, и opening озвучиваются. Открывающее задание
-    // помечено followUp, поэтому сортируется после приветствия, а canned-приветствие остаётся первым (§ лекция).
-    const inserted = await client.from("messages").insert([
-        {
-            lesson_id: lesson.data.id,
-            role: "assistant",
-            content:
-                greeting === null
-                    ? buildGreeting({
-                          tutor: input.tutor,
-                          mode: input.mode,
-                          locale: row.data.locale,
-                          plan,
-                      })
-                    : greeting.content,
-            payload:
-                greeting === null
-                    ? { voiceId: input.tutor.voiceId }
-                    : { voiceId: input.tutor.voiceId, opening: greeting.opening },
-        },
-        ...(opening === ""
-            ? []
-            : [
-                  {
-                      lesson_id: lesson.data.id,
-                      role: "assistant",
-                      content: opening,
-                      payload: { voiceId: input.tutor.voiceId, followUp: true },
-                  },
-              ]),
-    ]);
+    // ARCHITECT: первое сообщение ровно одно: приветствие и открывающий вопрос живут в одной реплике, поэтому
+    // карточка знакомства и задание не разъезжаются при перезагрузке ленты (§ ТЗ-9).
+    const inserted = await client.from("messages").insert({
+        lesson_id: lesson.data.id,
+        role: "assistant",
+        content:
+            greeting === null
+                ? buildGreeting({
+                      tutor: input.tutor,
+                      mode: input.mode,
+                      locale: row.data.locale,
+                      plan,
+                  })
+                : greeting.content,
+        payload:
+            greeting === null
+                ? { voiceId: input.tutor.voiceId }
+                : { voiceId: input.tutor.voiceId, opening: greeting.opening },
+    });
 
     if (inserted.error !== null) throw inserted.error;
 }

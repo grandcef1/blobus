@@ -1,8 +1,10 @@
-// ARCHITECT: машина хода — правила «одна задача за раз»: пока задача не закрыта, новое задание не выдаётся, а
-// вторая часть хода (M2) держится как отложенная. Модуль чистый: он решает, что делать с задачей, а запись
-// состояния, проверку ответа и квоты держит роутер (§16.8).
+// ARCHITECT: машина хода — правила «одна задача за раз»: пока задача не закрыта, новое задание не выдаётся.
+// Модуль чистый: он решает, что делать с задачей, а запись состояния, проверку ответа и квоты держит роутер
+// (§16.8).
 // ARCHITECT: русский текст не разбираем: если сообщение преимущественно кириллицей, карточка исправления не
 // создаётся, а счётчик попыток задачи растёт — ученик, скорее всего, просит помощи, а не отвечает (§спец. 5).
+// ARCHITECT: вторая часть хода больше не приходит от модели (§ ТЗ-9): отложенных строк и prose-пропусков здесь
+// нет — открытую задачу пишет сервер, а карточку собирает движок урока.
 
 import { z } from "zod";
 
@@ -16,8 +18,6 @@ export const MAX_QUIZ_ATTEMPTS = 2;
 export const MAX_OPEN_ATTEMPTS = 3;
 /** Слов в сообщении, ниже которых ответ считается не по сути. */
 export const MIN_ANSWER_WORDS = 3;
-/** Пропуск в прозе: подчёркивания или пустые скобки — задание без карточки. */
-const GAP = /_{2,}|\(\s*\)/;
 
 // ARCHITECT: состояние викторины лежит в payload сообщения: после перезагрузки ленты видно, что ответ уже дан,
 // и повторное прохождение невозможно (§спец. 9). Битая форма — null, то есть ответа не было.
@@ -58,101 +58,6 @@ export function wordCount(text: string): number {
 /** Сообщение не отвечает по сути: слишком короткое, не на английском или без слов вовсе. */
 export function isOffTopic(text: string): boolean {
     return isMostlyCyrillic(text) || wordCount(text) < MIN_ANSWER_WORDS;
-}
-
-/** Пропуск в прозе: предложение с ним и текст без него. null — пропуска в тексте нет. */
-export function proseGap(text: string): {
-    readonly sentence: string;
-    readonly cleaned: string;
-} | null {
-    const lines = text.split("\n");
-    const at = lines.findIndex((line) => GAP.test(line));
-
-    if (at < 0) return null;
-
-    const line = lines[at] ?? "";
-
-    if (line.trim() === "") return null;
-
-    const cleaned = lines
-        .map((current, self) =>
-            self === at
-                ? // ARCHITECT: из строки убирается только предложение с пропуском: разбор репетитора остаётся.
-                  current
-                      .split(/(?<=[.!?])\s+/)
-                      .filter((part) => !GAP.test(part))
-                      .join(" ")
-                      .trim()
-                : current
-        )
-        .filter((current) => current.trim() !== "")
-        .join("\n")
-        .trim();
-
-    return { sentence: line.trim(), cleaned };
-}
-
-/** Строка-инструкция задания без самой фразы: пропуск живёт только в карточке. */
-const TASK_INSTRUCTION = /\b(?:fill\s+in|missing\s+word)\b|вставь|пропуск/iu;
-
-/**
- * Убирает строку-инструкцию задания, оставшуюся без фразы (fill in / missing word / вставь / пропуск).
- * Остальной текст сохраняется; пустой результат не допускается — возвращается исходный текст.
- */
-export function stripTaskInstruction(text: string): string {
-    const kept = text
-        .split("\n")
-        .filter((line) => !TASK_INSTRUCTION.test(line))
-        .join("\n")
-        .trim();
-
-    return kept === "" ? text : kept;
-}
-
-/** Предложение без пропуска: по нему узнаётся, чей это пример. */
-function withoutGap(value: string): string {
-    return normalizeSentence(value.replace(new RegExp(GAP.source, "g"), " "));
-}
-
-/** Экранирование термина перед подстановкой в регулярное выражение. */
-function escapeRegExp(value: string): string {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/** Пример слова с вырезанным словом: с ним сравнивается предложение модели. */
-function exampleWithoutWord(word: LessonWord): string {
-    return normalizeSentence(
-        word.example.replace(new RegExp(`\\b${escapeRegExp(word.word)}\\b`, "gi"), " ")
-    );
-}
-
-/**
- * Карточка gap-fill из prose-задания: если пропуск стоит в примере слова урока, ответ известен, иначе карточка
- * строится из примера самого слова — сервер не выдумывает верный ответ (§спец. 6).
- */
-export function gapFillFromProse(sentence: string, words: readonly LessonWord[]): Quiz | null {
-    const stripped = withoutGap(sentence);
-
-    for (const word of words)
-        if (stripped === exampleWithoutWord(word))
-            return { type: "gap-fill", prompt: sentence, answer: word.word };
-
-    const named = words.find((current) => stripped.includes(normalizeSentence(current.word)));
-
-    if (named !== undefined) return { type: "gap-fill", prompt: sentence, answer: named.word };
-
-    const fallback = words[0];
-
-    if (fallback === undefined) return null;
-
-    return {
-        type: "gap-fill",
-        prompt: `Fill in the gap: ${fallback.example.replace(
-            new RegExp(`\\b${escapeRegExp(fallback.word)}\\b`, "gi"),
-            "___"
-        )}`,
-        answer: fallback.word,
-    };
 }
 
 // ARCHITECT: варианты упрощённого повтора берутся из слов урока: так выбор всегда осмысленный, а верный ответ

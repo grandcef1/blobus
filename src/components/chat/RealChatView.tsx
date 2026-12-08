@@ -1,10 +1,10 @@
 // ARCHITECT: реальный чат: сессия и её репетитор читаются из GET /api/sessions (общий кэш со списком сессий),
 // а сцена урока строится из серверного stage (useChat) и сообщений. Лента и старая шапка больше не рендерятся —
 // вместо них LessonStage; их файлы сохранены и ждут отдельной уборки.
-// ARCHITECT: меню сессии (переименование, смена репетитора, сброс, удаление) переезжает в следующее ТЗ вместе
-// со своими функциями: сейчас оно не рендерится, поэтому и не импортируется.
+// ARCHITECT: меню сессии (переименование, сброс, удаление) переезжает в следующее ТЗ; здесь из действий
+// сессии берётся только смена репетитора — она живёт в финале урока (TutorSwitchDialog).
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -16,12 +16,16 @@ import { fetchSessionSummaries } from "@/api/sessions";
 import { ChatNotFound } from "@/components/chat/ChatNotFound";
 import { LessonStage } from "@/components/lesson-stage/LessonStage";
 import { StageComposer } from "@/components/lesson-stage/StageComposer";
+import { StageHistoryDrawer } from "@/components/lesson-stage/StageHistoryDrawer";
 import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
+import { TutorSwitchDialog } from "@/components/lesson-stage/TutorSwitchDialog";
 import { ChatSkeleton } from "@/components/dashboard/skeletons/ChatSkeleton";
 import { useAuthExpiry } from "@/hooks/useAuthExpiry";
 import { useChat } from "@/hooks/useChat";
 import type { ChatFeedMessage } from "@/hooks/useChat";
 import { useProgress } from "@/hooks/useProgress";
+import { useSessionActions } from "@/hooks/useSessionActions";
+import { USE_MOCKS } from "@/lib/env";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 import type { EnglishLevel } from "@/types/onboarding";
@@ -29,12 +33,6 @@ import type { EnglishLevel } from "@/types/onboarding";
 const CHAT_HEIGHT = "h-[calc(100dvh-3.5rem)] md:h-dvh";
 // ARCHITECT: сетевые сбои и 5xx повторяем один раз; 4xx (включая 401 и 429) — нет, как у остальных чтений.
 const MAX_RETRIES = 1;
-/** Primary-кнопка терминальной панели: та же палитра, что у остальных действий приложения. */
-const NEW_LESSON_BUTTON =
-    "flex min-h-11 items-center justify-center rounded-xl bg-[#f0f0f5] px-5 text-sm font-medium text-black transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5] focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#f0f0f5]/30";
-/** Второе действие панели финала: матовая кнопка рядом с primary — закрепить или начать урок. */
-const SECONDARY_BUTTON =
-    "flex min-h-11 items-center justify-center rounded-xl border border-white/10 px-5 text-sm font-medium text-[#f0f0f5] transition-colors hover:border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5] focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:cursor-not-allowed disabled:text-[#f0f0f5]/30";
 
 function isClientError(error: unknown): boolean {
     return error instanceof ApiError && error.statusCode >= 400 && error.statusCode < 500;
@@ -98,6 +96,14 @@ export function RealChatView() {
     // той же сводки прогресса, что и на других экранах — отдельного запроса чат не делает.
     const { progress } = useProgress();
 
+    // ARCHITECT: смена репетитора — действие сессии (PATCH /api/sessions/:id, tutorId), живёт только в финале
+    // урока. Drawer истории и picker смены — состояние страницы; refs возвращают фокус на свои кнопки.
+    const actions = useSessionActions(sessionId, {});
+    const [historyOpen, setHistoryOpen] = useState(false);
+    const [pickerOpen, setPickerOpen] = useState(false);
+    const historyButtonRef = useRef<HTMLButtonElement>(null);
+    const switchButtonRef = useRef<HTMLButtonElement>(null);
+
     // ARCHITECT: уроки живут внутри одного чата: «Закрепить» и «Новый урок» — действия хука, а не создание
     // сессии. Блокировка снимается сменой ссылки плана: ответ урока и перечитывание истории дают новый объект.
     const [pendingPlan, setPendingPlan] = useState<{
@@ -152,6 +158,15 @@ export function RealChatView() {
         action();
     };
 
+    // ARCHITECT: смена репетитора идёт только серверному контракту: PATCH меняет tutor_id и нового урока не
+    // начинает, поэтому после смены достаточно перечитать историю. У мок-ветки контракта нет — смена NOOP.
+    const switchTutor = async (tutorId: string): Promise<void> => {
+        if (USE_MOCKS) return;
+
+        await actions.changeTutor(tutorId);
+        chat.reload();
+    };
+
     return (
         <div className={cn("relative flex min-h-0 flex-col overflow-clip bg-black", CHAT_HEIGHT)}>
             <LessonStage
@@ -163,40 +178,19 @@ export function RealChatView() {
                 isLoading={chat.isLoading}
                 reducedMotion={shouldReduceMotion}
                 visible
+                terminal={chat.isLessonClosed}
+                wrapOffer={chat.wrapOffer}
+                busy={busy}
+                onOpenHistory={() => setHistoryOpen(true)}
+                onNewLesson={() => runLessonAction(chat.startLesson)}
+                onConsolidate={() => runLessonAction(chat.extendLesson)}
+                onSwitchTutor={() => setPickerOpen(true)}
+                historyButtonRef={historyButtonRef}
+                switchButtonRef={switchButtonRef}
             />
-            {/* ARCHITECT: урок не принимает ходов в финале: композер скрыт. При офере ученик выбирает
-                закрепление или новый урок, при закрытом уроке — только новый; новой сессии не создаётся. */}
-            {isTerminal ? (
-                <div className="shrink-0 border-t border-white/5 px-3 py-4 md:px-6">
-                    <div className="mx-auto flex max-w-3xl flex-col items-center gap-3">
-                        <p className="text-center text-xs text-[#f0f0f5]/40">
-                            {tChat(chat.wrapOffer ? "wrap.offerHint" : "wrap.terminal")}
-                        </p>
-                        <div className="flex flex-wrap items-center justify-center gap-3">
-                            {chat.wrapOffer && (
-                                <button
-                                    type="button"
-                                    aria-label={tChat("wrap.consolidate")}
-                                    disabled={busy}
-                                    onClick={() => runLessonAction(chat.extendLesson)}
-                                    className={NEW_LESSON_BUTTON}
-                                >
-                                    {tChat("wrap.consolidate")}
-                                </button>
-                            )}
-                            <button
-                                type="button"
-                                aria-label={tChat("wrap.newLesson")}
-                                disabled={busy}
-                                onClick={() => runLessonAction(chat.startLesson)}
-                                className={chat.wrapOffer ? SECONDARY_BUTTON : NEW_LESSON_BUTTON}
-                            >
-                                {tChat("wrap.newLesson")}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            ) : isPaused ? (
+            {/* ARCHITECT: панель действий финала переехала в сцену урока (LessonStage): здесь только выбор
+                между паузой и композером. Закрытый урок и офер ходов не принимают — композер скрыт. */}
+            {isTerminal ? null : isPaused ? (
                 // ARCHITECT: пауза важнее композера, но слабее закрытого урока: ввод заблокирован, вместо него
                 // тихая строка с обратным отсчётом. Объявление о паузе — одно (aria-live polite), а тикающие
                 // цифры объявляются выключенными: скринридер не читает каждую секунду (§ ТЗ-8).
@@ -229,6 +223,23 @@ export function RealChatView() {
                     </div>
                 </>
             )}
+
+            {/* ARCHITECT: история и смена репетитора — оверлеи сцены: их открывает полоса (кнопка истории) и
+                действия финала; закрытие возвращает фокус на свою кнопку. */}
+            <StageHistoryDrawer
+                open={historyOpen}
+                onOpenChange={setHistoryOpen}
+                currentSessionId={sessionId}
+                messages={chat.messages}
+                triggerRef={historyButtonRef}
+            />
+            <TutorSwitchDialog
+                open={pickerOpen}
+                onOpenChange={setPickerOpen}
+                currentTutorId={summary.tutorId}
+                onConfirm={switchTutor}
+                triggerRef={switchButtonRef}
+            />
         </div>
     );
 }

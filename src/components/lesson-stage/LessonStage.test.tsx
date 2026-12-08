@@ -109,11 +109,22 @@ const WITH_TWO_CARDS: StageCardsModel = {
     quiz: { type: "gap-fill", prompt: "Yesterday I ___ to the store.", answer: "went" },
 };
 
+/** Финал: итоговый блок слов — карточка wrap рисуется одна и во всю ширину сцены. */
+const FINAL_CARDS: StageCardsModel = {
+    ...NO_CARDS,
+    terminal: true,
+    words: [
+        { word: "store", meaning: "магазин", status: "produced" },
+        { word: "yesterday", meaning: "вчера", status: "recognized" },
+    ],
+};
+
 function stage(
     stageDto: StageDto,
     cards: StageCardsModel,
     tutorLine: string,
-    reducedMotion = false
+    reducedMotion = false,
+    terminal = false
 ) {
     return (
         <LessonStage
@@ -125,6 +136,13 @@ function stage(
             isLoading={false}
             reducedMotion={reducedMotion}
             visible
+            terminal={terminal}
+            wrapOffer={false}
+            busy={false}
+            onOpenHistory={() => undefined}
+            onNewLesson={() => undefined}
+            onConsolidate={() => undefined}
+            onSwitchTutor={() => undefined}
         />
     );
 }
@@ -207,10 +225,33 @@ describe("LessonStage", () => {
                 isLoading
                 reducedMotion={false}
                 visible
+                terminal={false}
+                wrapOffer={false}
+                busy={false}
+                onOpenHistory={() => undefined}
+                onNewLesson={() => undefined}
+                onConsolidate={() => undefined}
+                onSwitchTutor={() => undefined}
             />
         );
 
         expect(screen.getByRole("img")).toBeInTheDocument();
         expect(container.querySelector('[data-testid="stage-skeleton"]')).toBeNull();
+    });
+
+    it("финал: одна итоговая карточка и действия конца урока, боковой колонки нет", () => {
+        render(stage(STAGE, FINAL_CARDS, "That is the lesson", false, true));
+
+        expect(screen.getAllByTestId("stage-card")).toHaveLength(1);
+        expect(screen.queryByTestId("stage-cards-column")).toBeNull();
+        expect(screen.getByTestId("stage-new-lesson-button")).toBeInTheDocument();
+        expect(screen.getByTestId("stage-tutor-switch-button")).toBeInTheDocument();
+    });
+
+    it("посреди урока кнопки смены репетитора нет", () => {
+        render(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "Fix it"));
+
+        expect(screen.queryByTestId("stage-tutor-switch-button")).toBeNull();
+        expect(screen.getByTestId("stage-cards-column")).toBeInTheDocument();
     });
 });

@@ -4,7 +4,9 @@
 // ARCHITECT: на 360 разделители скрываются, а блок цели переносится на вторую строку целиком — порядок
 // чтения сохраняется, горизонтального скролла нет.
 
+import type { RefObject } from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import { History } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { DURATIONS, EASE } from "@/lib/lesson-stage/tokens";
@@ -15,7 +17,15 @@ export interface StageProgressProps {
     readonly rule: string;
     readonly messagesLeft: number | null;
     readonly completion: number;
+    /** Открыть drawer истории урока: тихая icon-кнопка слева от остатка сообщений. */
+    readonly onOpenHistory: () => void;
+    /** Триггер истории: на него возвращается фокус при закрытии drawer (шаг 2). */
+    readonly historyButtonRef?: RefObject<HTMLButtonElement | null>;
 }
+
+/** Тихая icon-кнопка полосы: тач-таргет 44 px, отдельной плашки нет. */
+const HISTORY_BUTTON =
+    "ml-auto flex size-11 shrink-0 items-center justify-center rounded-xl text-[#f0f0f5]/40 transition-colors hover:text-[#f0f0f5]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]/60 md:ml-0";
 
 /** Тонкий разделитель блоков: линия, а не рамка вокруг каждого блока. */
 const DIVIDER = "hidden h-4 w-px shrink-0 bg-white/5 md:block";
@@ -26,6 +36,8 @@ export function StageProgress({
     rule,
     messagesLeft,
     completion,
+    onOpenHistory,
+    historyButtonRef,
 }: StageProgressProps) {
     const { t } = useTranslation("chat");
     const shouldReduceMotion = useReducedMotion();
@@ -43,10 +55,20 @@ export function StageProgress({
                         {t("plan.rule", { rule })}
                     </span>
                 </span>
+                <button
+                    ref={historyButtonRef}
+                    type="button"
+                    data-testid="stage-history-button"
+                    aria-label={t("history.open")}
+                    onClick={onOpenHistory}
+                    className={HISTORY_BUTTON}
+                >
+                    <History className="size-5" aria-hidden="true" />
+                </button>
                 {messagesLeft !== null && (
                     <>
                         <span className={DIVIDER} aria-hidden="true" />
-                        <span className="ml-auto shrink-0 text-xs text-[#f0f0f5]/50 md:ml-0">
+                        <span className="shrink-0 text-xs text-[#f0f0f5]/50">
                             {t("header.messagesRemaining")}{" "}
                             <span className="tabular-nums text-[#f0f0f5]/70">{messagesLeft}</span>
                         </span>

@@ -13,10 +13,11 @@ import type { AuthUser } from "@/api/auth";
 import { useAuthStore } from "@/store/auth";
 import { renderWithProviders } from "@/test/utils";
 
-const { chatMock, createSessionMock, navigateMock } = vi.hoisted(() => ({
+const { chatMock, createSessionMock, navigateMock, changeTutorMock } = vi.hoisted(() => ({
     chatMock: vi.fn(),
     createSessionMock: vi.fn(),
     navigateMock: vi.fn(),
+    changeTutorMock: vi.fn(),
 }));
 
 // ARCHITECT: мокаем только сеть, а не модули целиком: реальные экспорты остаются на месте (§ ТЗ-11).
@@ -56,7 +57,13 @@ vi.mock("@/api/progress", async (importOriginal) => ({
 }));
 vi.mock("@/hooks/useSessionActions", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/hooks/useSessionActions")>()),
-    useSessionActions: () => undefined,
+    // ARCHITECT: страница берёт из действий только смену репетитора: остальные ветки моку не нужны.
+    useSessionActions: () => ({
+        rename: vi.fn(),
+        changeTutor: changeTutorMock,
+        reset: vi.fn(),
+        remove: vi.fn(),
+    }),
 }));
 vi.mock("@/hooks/useAuthExpiry", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/hooks/useAuthExpiry")>()),
@@ -129,11 +136,14 @@ describe("RealChatView", () => {
         vi.useRealTimers();
     });
 
-    it("9.1 закрытый урок: терминальная строка и ровно одна кнопка «Новый урок»", async () => {
+    it("9.1 закрытый урок: терминальная строка и действия финала без композера", async () => {
         renderWithProviders(<RealChatView />);
 
         expect(await screen.findByText("Урок завершён. Новых сообщений нет.")).toBeInTheDocument();
-        expect(screen.getAllByRole("button")).toHaveLength(1);
+        // ARCHITECT: финал показывает ровно два действия — новый урок и тихую смену репетитора.
+        expect(screen.getAllByRole("button")).toHaveLength(2);
+        expect(screen.getByRole("button", { name: "Новый урок" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Сменить репетитора" })).toBeInTheDocument();
         // Композера при закрытом уроке нет: ход в закрытый урок сервер не принимает.
         expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     });

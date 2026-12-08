@@ -169,5 +169,17 @@
   },
   "feedback": {
     "retry": "Reintentar"
+  },
+  "history": {
+    "open": "Historial",
+    "title": "Historial",
+    "sessions": "Sesiones",
+    "lesson": "Lección actual",
+    "empty": "Aún no hay nada"
+  },
+  "tutorSwitch": {
+    "open": "Cambiar tutor",
+    "title": "Tutor",
+    "confirm": "Elegir"
   }
 }

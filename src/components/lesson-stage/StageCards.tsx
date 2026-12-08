@@ -146,7 +146,12 @@ export function StageCards({
 }: StageCardsProps) {
     const { t } = useTranslation("chat");
     const { t: tCommon } = useTranslation("common");
-    const order = requestedOrder.length > 0 ? requestedOrder : FIXED_ORDER;
+    // ARCHITECT: в финале рендерится только итоговая карточка: порядок и логика остальных состояний не меняются.
+    const order: readonly StageCard["kind"][] = model.terminal
+        ? ["wrap"]
+        : requestedOrder.length > 0
+          ? requestedOrder
+          : FIXED_ORDER;
     const sections = sectionsFor(model, order, correctionIds);
     const containerRef = useRef<HTMLDivElement>(null);
     const [expandedKey, setExpandedKey] = useState<string | null>(null);

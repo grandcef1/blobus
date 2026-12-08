@@ -330,3 +330,75 @@ test("шапка без пилюль", async ({ page }, testInfo) => {
 
     expect(consoleErrors).toEqual([]);
 });
+
+test("drawer истории", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=0`);
+
+    // Тихая icon-кнопка полосы открывает drawer поверх сцены.
+    const historyButton = page.getByTestId("stage-history-button");
+
+    await expect(historyButton).toBeVisible();
+    await historyButton.click();
+
+    const dialog = page.getByRole("dialog");
+
+    await expect(dialog).toBeVisible();
+    // Список сессий мок-хранилища непустой: строка сессии появляется.
+    await expect(page.getByTestId("stage-history-session").first()).toBeVisible();
+
+    await page.screenshot({ path: `.visual/${testInfo.project.name}-history.png`, fullPage: true });
+
+    // Esc закрывает drawer.
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    expect(consoleErrors).toEqual([]);
+});
+
+test("сцена финала", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=3`);
+
+    // В финале колонки сбоку нет: персонаж по центру, одна итоговая карточка, действия конца урока.
+    await expect(page.getByTestId("stage-cards-column")).toHaveCount(0);
+    await expect(page.getByTestId("stage-card")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Новый урок" })).toBeVisible();
+    await expect(page.getByTestId("stage-tutor-switch-button")).toBeVisible();
+
+    await page.screenshot({ path: `.visual/${testInfo.project.name}-final.png`, fullPage: true });
+
+    expect(consoleErrors).toEqual([]);
+});
+
+test("выбор репетитора", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=3`);
+
+    const switchButton = page.getByTestId("stage-tutor-switch-button");
+
+    await expect(switchButton).toBeVisible();
+    await switchButton.click();
+
+    // Каталог — 10 репетиторов: radiogroup с десятью radio.
+    await expect(page.getByRole("radiogroup")).toBeVisible();
+    await expect(page.getByRole("radio")).toHaveCount(10);
+
+    await page.screenshot({
+        path: `.visual/${testInfo.project.name}-tutor-picker.png`,
+        fullPage: true,
+    });
+
+    // Esc возвращает фокус на кнопку смены и закрывает диалог.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("radiogroup")).toBeHidden();
+    await expect(switchButton).toBeFocused();
+
+    expect(consoleErrors).toEqual([]);
+});

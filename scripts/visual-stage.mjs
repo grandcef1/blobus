@@ -16,7 +16,8 @@ const STATES = [
     { index: 2, name: "listening-word", wave: 1, cards: 1 },
     { index: 3, name: "idle", wave: 1, cards: 1 },
     { index: 4, name: "praised", wave: 1, cards: 0 },
-    { index: 5, name: "concerned", wave: 1, cards: 0 },
+    // ARCHITECT: индекс 5 несёт карточку choice (payload фикстуры), поэтому в состоянии одна карточка.
+    { index: 5, name: "concerned", wave: 1, cards: 1 },
     { index: 6, name: "paused", wave: 1, cards: 0 },
     { index: 7, name: "thinking", wave: 1, cards: 0 },
 ];
@@ -134,6 +135,25 @@ async function horizontalOverflow(page) {
     );
 }
 
+// ARCHITECT: computed color в Chromium сериализуется как oklab из-за color-mix Tailwind v4; canvas-пиксель
+// даёт компоненты независимо от формата сериализации. Невалидный цвет оставит fillStyle чёрным и проверка
+// упадёт — молчаливого пропуска нет.
+async function borderPixel(locator) {
+    return locator.evaluate((node) => {
+        const value = getComputedStyle(node).borderTopColor;
+        const canvas = document.createElement("canvas");
+        canvas.width = 1;
+        canvas.height = 1;
+        const ctx = canvas.getContext("2d");
+        if (ctx === null) return null;
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = value;
+        ctx.fillRect(0, 0, 1, 1);
+        const data = ctx.getImageData(0, 0, 1, 1).data;
+        return { r: data[0], g: data[1], b: data[2], a: data[3], raw: value };
+    });
+}
+
 test("полоса: три блока и остаток сообщений", async ({ page }, testInfo) => {
     const consoleErrors = collectErrors(page);
 
@@ -173,6 +193,140 @@ test("поле ввода: покой и фокус", async ({ page }, testInfo)
         path: `.visual/${testInfo.project.name}-composer-focus.png`,
         fullPage: true,
     });
+
+    // ARCHITECT: служебных подсказок и быстрых промптов у поля нет: фокус их не показывает (§ ТЗ-11).
+    await expect(page.getByText("Объясни это правило")).toHaveCount(0);
+    await expect(page.getByText("Enter — отправить, Shift+Enter — новая строка")).toHaveCount(0);
+
+    expect(consoleErrors).toEqual([]);
+});
+
+test("карточки матовые", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=1`);
+
+    // ARCHITECT: цветных подложек статусов в разметке сцены больше нет — ни indigo, ни amber.
+    const cards = page.getByTestId("stage-card");
+
+    await expect(cards).toHaveCount(2);
+
+    await expect(page.locator('[class*="indigo"], [class*="amber"]')).toHaveCount(0);
+
+    // ARCHITECT: обе карточки матовые: граница — белая с низкой альфой из палитры проекта, а не акцентная.
+    // Компоненты берём из canvas-пикселя: computed color приходит как oklab из-за color-mix Tailwind v4.
+    const surfaces = [
+        page.getByTestId("stage-card-collapsed"),
+        cards.filter({ hasText: "Yesterday I ___ to the store." }).locator(":scope > *").first(),
+    ];
+
+    for (const surface of surfaces) {
+        const color = await borderPixel(surface);
+
+        expect(color).not.toBeNull();
+        expect(color.r >= 250 && color.g >= 250 && color.b >= 250).toBe(true);
+        expect(color.a >= 10 && color.a <= 16).toBe(true);
+    }
+
+    // ARCHITECT: кнопка проверки задания — тач-таргет не меньше 44 px.
+    const checkButton = cards
+        .filter({ hasText: "Yesterday I ___ to the store." })
+        .locator("button")
+        .first();
+
+    await expect(checkButton).toBeVisible();
+    expect(await checkButton.evaluate((node) => node.offsetHeight)).toBeGreaterThanOrEqual(44);
+
+    // ARCHITECT: негативный кейс: акцентная граница не проходит проверку палитры (компоненты не белые либо
+    // альфа вне 10..16) — значит проверка не «зелёная всегда». Узел живёт только внутри пробы и удаляется.
+    await page.evaluate(() => {
+        const probe = document.createElement("div");
+        probe.id = "palette-probe";
+        probe.className = "border border-indigo-400/20";
+        document.body.appendChild(probe);
+    });
+
+    const probe = await borderPixel(page.locator("#palette-probe"));
+
+    expect(probe).not.toBeNull();
+    expect(
+        probe.r >= 250 && probe.g >= 250 && probe.b >= 250 && probe.a >= 10 && probe.a <= 16
+    ).toBe(false);
+
+    await page.evaluate(() => document.getElementById("palette-probe")?.remove());
+
+    // ARCHITECT: вариант выбора виден только в состоянии choice — кадр колонки снимаем здесь.
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=5`);
+
+    const choiceCard = page
+        .getByTestId("stage-card")
+        .filter({ hasText: "Which option is correct?" });
+
+    // ARCHITECT: сцена монтируется после ответа мок-сессии — ждём карточку, иначе счёт кнопок пуст.
+    await expect(choiceCard).toHaveCount(1);
+    await expect(page.locator('[class*="indigo"], [class*="amber"]')).toHaveCount(0);
+
+    const options = choiceCard.locator("button");
+
+    await expect(options.first()).toBeVisible();
+
+    const optionCount = await options.count();
+
+    expect(optionCount).toBeGreaterThan(1);
+
+    for (let index = 0; index < optionCount; index += 1) {
+        const option = options.nth(index);
+        const color = await borderPixel(option);
+
+        expect(await option.evaluate((node) => node.offsetHeight)).toBeGreaterThanOrEqual(44);
+        expect(color).not.toBeNull();
+        expect(color.r >= 250 && color.g >= 250 && color.b >= 250).toBe(true);
+        expect(color.a >= 10 && color.a <= 16).toBe(true);
+    }
+
+    await page.screenshot({ path: `.visual/${testInfo.project.name}-cards.png`, fullPage: true });
+
+    expect(consoleErrors).toEqual([]);
+});
+
+test("композер без подсказок", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=0`);
+
+    const field = page.getByRole("textbox").first();
+
+    await expect(field).toBeVisible();
+    // ARCHITECT: плейсхолдер — человеческий, из словаря текущего языка (в мок-режиме это ru).
+    await expect(field).toHaveAttribute("placeholder", "Напишите что-нибудь");
+
+    // ARCHITECT: служебных подсказок нет: ни старой подсказки про ответ, ни строки про Enter.
+    await expect(page.getByText("Ответьте короткой фразой")).toHaveCount(0);
+    await expect(page.getByText(/Enter — отправить/)).toHaveCount(0);
+
+    await page.screenshot({
+        path: `.visual/${testInfo.project.name}-composer.png`,
+        fullPage: true,
+    });
+
+    expect(consoleErrors).toEqual([]);
+});
+
+test("шапка без пилюль", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=3`);
+
+    // ARCHITECT: правило урока — тихая подпись без подложки: фон прозрачный, пилюли нет.
+    const rule = page.getByText(/Правило:/);
+
+    await expect(rule).toBeVisible();
+    await expect(rule).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+    await page.screenshot({ path: `.visual/${testInfo.project.name}-strip.png`, fullPage: true });
 
     expect(consoleErrors).toEqual([]);
 });

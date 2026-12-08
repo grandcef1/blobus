@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ChatInput } from "@/components/chat/ChatInput";
+import ruChat from "@/locales/ru/chat.json";
 import { renderWithProviders } from "@/test/utils";
 
 /** Заглушка распознавания: браузера нет, текст подаёт тест. */
@@ -217,5 +218,27 @@ describe("ChatInput", () => {
         // Архит.: повторный запуск в цикле отказов только мигал бы микрофоном — после отказа запись стоит.
         expect(active?.starts).toBe(1);
         expect(active?.stopped).toBe(true);
+    });
+
+    it("7.8 быстрых промптов и служебной подсказки нет", async () => {
+        const user = userEvent.setup();
+
+        renderWithProviders(<ChatInput onSend={vi.fn()} />);
+
+        await user.click(screen.getByLabelText("Поле ввода сообщения"));
+
+        // ARCHITECT: фокус на пустом поле больше не поднимает быстрые промпты, а нижней строки-подсказки нет.
+        expect(screen.queryByText("Объясни это правило")).toBeNull();
+        expect(screen.queryByText("Enter — отправить, Shift+Enter — новая строка")).toBeNull();
+    });
+
+    it("7.9 плейсхолдер поля равен input.placeholder текущего языка", () => {
+        renderWithProviders(<ChatInput />);
+
+        // ARCHITECT: подпись берётся из словаря, а не хардкодится: тест ловит и смену текста, и рассинхрон.
+        expect(screen.getByLabelText("Поле ввода сообщения")).toHaveAttribute(
+            "placeholder",
+            ruChat.input.placeholder
+        );
     });
 });

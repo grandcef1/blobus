@@ -225,11 +225,7 @@ export function RealChatView() {
                     {/* ARCHITECT: строка ввода прижата к низу; нижний отступ safe-area уже даёт сам композер
                         (pb-[env(safe-area-inset-bottom)]) — это произвольное значение, в шкале Tailwind его нет. */}
                     <div className="sticky bottom-0 z-10">
-                        <StageComposer
-                            expects={chat.stage?.expects ?? null}
-                            disabled={chat.isStreaming}
-                            onSend={chat.send}
-                        />
+                        <StageComposer disabled={chat.isStreaming} onSend={chat.send} />
                     </div>
                 </>
             )}

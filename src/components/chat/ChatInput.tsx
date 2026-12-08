@@ -1,15 +1,15 @@
 // ARCHITECT: Поле ввода сообщения. Отправка вынесена наружу через onSend: компонент не знает
 // про хранилище, поэтому его легко переиспользовать, а заглушка отправки живёт в api/chat.
 // ARCHITECT: textarea text-base на телефоне — 16px отключает автозум iOS при фокусе, с md
-// возвращаются прежние 14px; кнопки 44px, поле и кнопки выровнены по одной сетке строки; подсказка про Enter
-// скрыта на телефоне — там нет Enter. Нижний отступ учитывает env(safe-area-inset-bottom).
+// возвращаются прежние 14px; кнопки 44px, поле и кнопки выровнены по одной сетке строки. Нижний отступ
+// учитывает env(safe-area-inset-bottom).
 // ARCHITECT: прикрепление файла убрано целиком: загрузки в контракте чата нет, а кнопка обещала её.
 // ARCHITECT: микрофон показывается только там, где браузер умеет распознавание — нерабочей кнопки нет; во время
 // записи строка ввода заменяется панелью VoiceRecorder.
+// ARCHITECT: быстрых промптов и служебных подсказок нет: поле говорит само за себя, а лишние строки отвлекали.
 
 import { useState, useRef, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Send, Mic, Sparkles } from "lucide-react";
+import { Send, Mic } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { isDictationSupported } from "@/lib/dictation";
 import { cn } from "@/lib/utils";
@@ -24,15 +24,6 @@ interface ChatInputProps {
      */
     variant?: "chat" | "stage";
 }
-
-// ARCHITECT: быстрые промпты лежат ключами: t() резолвит подпись и в рендере, и в момент клика,
-// поэтому в поле попадает текст текущего языка (введённый пользователем текст не перепереводится).
-const QUICK_PROMPT_KEYS = [
-    "input.quickPrompts.rule",
-    "input.quickPrompts.examples",
-    "input.quickPrompts.dialogue",
-    "input.quickPrompts.check",
-] as const;
 
 const ACTION_BUTTON =
     "flex size-11 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]";
@@ -93,33 +84,6 @@ export function ChatInput({ disabled = false, onSend, variant = "chat" }: ChatIn
                     variant === "stage" ? "py-1.5 md:py-2" : "py-3 md:py-4"
                 )}
             >
-                <AnimatePresence>
-                    {isFocused && !message && !isRecording && (
-                        <motion.div
-                            initial={{ opacity: 0, y: 8 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: 8 }}
-                            className="mb-3 flex flex-wrap gap-2"
-                        >
-                            {QUICK_PROMPT_KEYS.map((key) => (
-                                <button
-                                    key={key}
-                                    onClick={() => setMessage(t(key))}
-                                    className={cn(
-                                        "flex min-h-11 items-center gap-1.5 rounded-full px-3 text-xs text-[#f0f0f5]/50 transition-colors hover:bg-white/[0.08] hover:text-[#f0f0f5]/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5] md:min-h-0 md:py-1.5",
-                                        variant === "stage"
-                                            ? "bg-white/[0.03]"
-                                            : "border border-white/10 bg-white/[0.04] hover:border-white/25"
-                                    )}
-                                >
-                                    <Sparkles className="size-3" aria-hidden="true" />
-                                    {t(key)}
-                                </button>
-                            ))}
-                        </motion.div>
-                    )}
-                </AnimatePresence>
-
                 {isRecording ? (
                     <VoiceRecorder onSend={handleRecorded} onCancel={() => setIsRecording(false)} />
                 ) : (
@@ -178,15 +142,6 @@ export function ChatInput({ disabled = false, onSend, variant = "chat" }: ChatIn
                         </button>
                     </div>
                 )}
-
-                <p
-                    className={cn(
-                        "mt-2 hidden text-center text-[10px] md:block",
-                        variant === "stage" ? "text-[#f0f0f5]/15" : "text-[#f0f0f5]/20"
-                    )}
-                >
-                    {isRecording ? t("input.record.escapeHint") : t("input.hint")}
-                </p>
             </div>
         </div>
     );

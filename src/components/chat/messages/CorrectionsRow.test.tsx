@@ -31,11 +31,11 @@ describe("CorrectionsRow", () => {
             <CorrectionsRow corrections={[CORRECTION]} source={SOURCE} level="B1" />
         );
 
-        // Неверный фрагмент красный и зачёркнутый: начертание дублирует цвет.
+        // Неверный фрагмент красный (семантически) и зачёркнутый: начертание дублирует цвет.
         const wrongFragment = screen.getByText("I go to");
 
         expect(wrongFragment.className).toContain("line-through");
-        expect(wrongFragment.closest("p")?.className).toContain("red");
+        expect(wrongFragment.className).toContain("text-red-300/90");
         // ARCHITECT: карточка показывает только фрагмент правки, а не всю реплику ученика.
         expect(container.textContent).toContain("I go to");
         expect(container.textContent).not.toContain(SOURCE);
@@ -46,8 +46,10 @@ describe("CorrectionsRow", () => {
         expect(fixedFragments[0]?.className).toContain("emerald");
         expect(fixedFragments[0]?.className).toContain("font-semibold");
 
-        // Правило стоит отдельной строкой с слабой левой линией.
-        expect(screen.getByText(CORRECTION.rule).className).toContain("border-l");
+        // Правило стоит строкой тела, разделённой волосяной линией сверху.
+        expect(screen.getByText(CORRECTION.rule).closest("section")?.className).toContain(
+            "border-t"
+        );
     });
 
     it("4.7 несколько правок дают несколько подчёркнутых фрагментов", () => {
@@ -126,27 +128,30 @@ describe("CorrectionsRow", () => {
         expect(container.firstChild).toBeNull();
     });
 
-    it("4.6 фрагменты помечены фоном, а разделы стоят отдельными подложками", () => {
+    it("4.6 фрагменты помечены семантическим цветом, вложенных подложек нет", () => {
         const { container } = renderWithProviders(
             <CorrectionsRow corrections={[CORRECTION]} source={SOURCE} level="B1" />
         );
 
-        // ARCHITECT: красный фон-маркер низкой альфы лежит поверх неверного фрагмента, зелёный — на верном;
-        // начертание дублирует цвет, поэтому карточка читается и без него (§спец. 3).
+        // ARCHITECT: неверный фрагмент красный, верный — зелёный; начертание дублирует цвет, поэтому карточка
+        // читается и без него (§спец. 3).
         const wrongFragment = screen.getByText("I go to");
 
-        expect(wrongFragment.className).toContain("bg-red-500/20");
+        expect(wrongFragment.className).toContain("text-red-300/90");
         expect(wrongFragment.className).toContain("line-through");
-        expect(screen.getAllByText("went")[0]?.className).toContain("bg-emerald-500/20");
+        expect(screen.getAllByText("went")[0]?.className).toContain("text-emerald-300/90");
 
-        // ARCHITECT: «как было», «как верно» и правило — три подложки светлее базовой поверхности.
+        // ARCHITECT: «как было», «как верно», правило и примеры — четыре раздела без собственной поверхности.
         const sections = [...container.querySelectorAll("section")];
 
-        expect(sections).toHaveLength(3);
-        for (const section of sections) expect(section.className).toContain("bg-[#1a1a1c]");
+        expect(sections).toHaveLength(4);
+        for (const section of sections) {
+            expect(section.className).not.toContain("bg-");
+            expect(section.className).not.toContain("rounded-");
+        }
 
-        // ARCHITECT: разделы разделены вертикальным отступом, а не только подложкой.
-        expect(container.querySelector("li")?.className).toContain("gap-2");
+        // ARCHITECT: разделы разделяет волосяная линия сверху, а не подложка.
+        expect(sections.some((section) => section.className.includes("border-t"))).toBe(true);
     });
 
     it("4.5 подсветка исправления не выдумывает текст и режет перевод по тире", () => {

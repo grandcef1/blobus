@@ -102,4 +102,15 @@ describe("LessonWrapBlock", () => {
 
         expect(screen.queryByText(/Следующий урок/)).not.toBeInTheDocument();
     });
+
+    it("5.6 подпись карточки — предложение, без uppercase", () => {
+        render(
+            <LessonWrapBlock
+                words={[{ word: "deadline", meaning: "срок", status: "introduced" }]}
+            />
+        );
+
+        // ARCHITECT: подписи карточек перестали быть прописными и цветными — их роль несёт типографика.
+        expect(screen.getByText("Урок завершён").className).not.toContain("uppercase");
+    });
 });

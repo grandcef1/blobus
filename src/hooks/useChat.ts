@@ -387,7 +387,20 @@ export const MOCK_STAGE_TURNS: readonly MockStageTurn[] = [
             annotation: null,
         },
         tutorLine: "Think about the verb form. Which option is right?",
-        cards: null,
+        cards: {
+            corrections: [],
+            quiz: {
+                type: "choice",
+                prompt: "Which option is correct?",
+                options: [
+                    { id: "a", text: "I goed to school" },
+                    { id: "b", text: "I went to school" },
+                ],
+                answerId: "b",
+                translation: null,
+            },
+            vocabWord: null,
+        },
         words: [],
         terminal: false,
         userText: null,

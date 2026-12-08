@@ -1,6 +1,8 @@
 // ARCHITECT: викторина «собери предложение»: слова перемешаны, ученик набирает их в верхнюю строку нажатиями,
 // а нажатие по слову в строке возвращает его назад. Проверка — по собранной строке на клиенте.
 // ARCHITECT: исход проверки подтверждают поздравление и мягкий сигнал: верный — вверх, промах — вниз.
+// ARCHITECT: собранное предложение отделено волосяной линией, а не поверхностью; токены — матовые строки,
+// управление — «Сбросить» и «Проверить».
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -47,12 +49,12 @@ function shuffle(tokens: readonly Token[]): Token[] {
     return mixed;
 }
 
-const CHIP =
-    "flex min-h-11 items-center rounded-xl border border-white/10 bg-[#141416] px-3 text-sm text-[#f0f0f5] transition-colors hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5] disabled:opacity-40";
-const BUILD_LINE =
-    "flex min-h-11 flex-wrap items-center gap-2 rounded-xl border border-dashed border-white/10 p-2";
-const CHECK_BUTTON =
-    "flex min-h-11 w-fit items-center rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs text-[#f0f0f5]/70 transition-colors hover:border-white/25 hover:text-[#f0f0f5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5] disabled:opacity-40";
+const OPTION_ROW =
+    "flex min-h-11 w-full items-center gap-3 rounded-xl border border-white/5 bg-transparent px-4 text-left text-sm text-[#f0f0f5]/80 transition-colors hover:border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]";
+const CHIP = cn(OPTION_ROW, "w-auto px-3");
+const FLAT_ACTION =
+    "min-h-11 rounded-xl bg-[#f0f0f5] px-4 text-sm font-medium text-black transition-colors hover:bg-[#f0f0f5]/90 disabled:cursor-not-allowed disabled:bg-white/[0.06] disabled:text-[#f0f0f5]/20";
+const HAIRLINE = "border-t border-white/5";
 
 export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOrderProps) {
     const { t } = useTranslation("chat");
@@ -78,6 +80,15 @@ export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOr
         setPicked((previous) => previous.filter((item) => item.id !== token.id));
     };
 
+    // ARCHITECT: сброс возвращает все собранные слова в пул и снимает результат — начать сборку заново.
+    const reset = (): void => {
+        if (picked.length === 0 || isSolved) return;
+
+        setPool((previous) => [...previous, ...picked]);
+        setPicked([]);
+        setResult(null);
+    };
+
     const check = (): void => {
         if (picked.length === 0 || isSolved) return;
 
@@ -94,8 +105,11 @@ export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOr
     };
 
     return (
-        <div className="relative mt-4 flex flex-col gap-2">
-            <div className={BUILD_LINE} aria-label={t("card.orderLabel")}>
+        <div className="relative flex flex-col gap-3">
+            <div
+                className={cn("flex min-h-11 flex-wrap items-center gap-2", HAIRLINE, "mt-3 pt-3")}
+                aria-label={t("card.orderLabel")}
+            >
                 {picked.length === 0 ? (
                     <span className="text-xs text-[#f0f0f5]/25">{t("card.orderHint")}</span>
                 ) : (
@@ -105,7 +119,7 @@ export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOr
                             type="button"
                             onClick={() => drop(token)}
                             disabled={isSolved}
-                            className={cn(CHIP, result === "wrong" && "border-red-400/40")}
+                            className={CHIP}
                         >
                             {token.text}
                         </button>
@@ -127,14 +141,24 @@ export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOr
                 ))}
             </div>
 
-            <button
-                type="button"
-                onClick={check}
-                disabled={picked.length === 0 || isSolved}
-                className={CHECK_BUTTON}
-            >
-                {t("card.check")}
-            </button>
+            <div className="flex items-center gap-2">
+                <button
+                    type="button"
+                    onClick={reset}
+                    disabled={picked.length === 0 || isSolved}
+                    className={CHIP}
+                >
+                    {t("card.reset")}
+                </button>
+                <button
+                    type="button"
+                    onClick={check}
+                    disabled={picked.length === 0 || isSolved}
+                    className={cn(FLAT_ACTION, "flex-1")}
+                >
+                    {t("card.check")}
+                </button>
+            </div>
 
             <QuizFeedback
                 text={

@@ -1,10 +1,11 @@
 // ARCHITECT: закрытое задание: ответ уже дан, повторное прохождение невозможно (§спец. 9). Кнопок здесь нет
-// вовсе, а выбранный и верный вариант показаны отдельными подложками светлее карточки; цвет продублирован
-// начертанием — зачёркиванием промаха и жирным верного варианта (§8.2).
+// вовсе, а выбранный и верный вариант показаны строками без подложек: раздел отделяет волосяная линия, цвет
+// семантический и продублирован начертанием — зачёркиванием промаха и жирным верного варианта (§8.2).
 // ARCHITECT: на верный ответ обе строки не дублируются: выбранное и есть верное, поэтому строка одна.
 
 import { useTranslation } from "react-i18next";
 import type { ChatQuiz, ChatQuizState } from "@/api/chat";
+import { cn } from "@/lib/utils";
 import { answerTextFor, correctAnswerText } from "./quizCheck";
 
 interface QuizLockedStateProps {
@@ -12,10 +13,13 @@ interface QuizLockedStateProps {
     readonly state: ChatQuizState;
 }
 
-const ROW = "rounded-lg bg-[#1a1a1c] px-3 py-2.5";
-const LABEL = "text-[11px] uppercase tracking-wider text-[#f0f0f5]/30";
-const SELECTED = "mt-1 text-sm leading-[1.6] text-red-300 line-through decoration-red-400/50";
-const CORRECT = "mt-1 text-sm font-semibold leading-[1.6] text-emerald-300";
+const CARD_MUTED = "text-xs text-[#f0f0f5]/50";
+const CARD_BODY = "text-sm leading-relaxed text-[#f0f0f5]/70";
+const HAIRLINE = "border-t border-white/5";
+const SEMANTIC_OK = "text-emerald-300/90";
+const SEMANTIC_BAD = "text-red-300/90";
+const SELECTED = cn(SEMANTIC_BAD, "line-through");
+const CORRECT = cn(SEMANTIC_OK, "font-semibold");
 
 export function QuizLockedState({ quiz, state }: QuizLockedStateProps) {
     const { t } = useTranslation("chat");
@@ -24,18 +28,22 @@ export function QuizLockedState({ quiz, state }: QuizLockedStateProps) {
     const selected = state.selected === null ? null : answerTextFor(quiz, state.selected);
 
     return (
-        <div className="mt-4 flex flex-col gap-2" aria-live="polite">
+        <div className={cn(HAIRLINE, "mt-4 flex flex-col gap-3 pt-3")} aria-live="polite">
             {!state.correct && selected !== null && (
-                <div className={ROW}>
-                    <p className={LABEL}>{t("quiz.yourAnswer")}</p>
-                    <p className={SELECTED}>{selected}</p>
+                <div>
+                    <p className={CARD_MUTED}>{t("quiz.yourAnswer")}</p>
+                    <p className={cn(CARD_BODY, "mt-1")}>
+                        <span className={SELECTED}>{selected}</span>
+                    </p>
                 </div>
             )}
 
             {right !== "" && (
-                <div className={ROW}>
-                    <p className={LABEL}>{t("quiz.rightAnswer")}</p>
-                    <p className={CORRECT}>{right}</p>
+                <div>
+                    <p className={CARD_MUTED}>{t("quiz.rightAnswer")}</p>
+                    <p className={cn(CARD_BODY, "mt-1")}>
+                        <span className={CORRECT}>{right}</span>
+                    </p>
                 </div>
             )}
         </div>

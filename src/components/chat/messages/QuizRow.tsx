@@ -3,9 +3,12 @@
 // ARCHITECT: выбранный ответ уходит наверх отдельным вызовом /chat/quiz-answer: верность сверяет сервер по
 // сохранённой карточке (метрики урока и статусы слов считает он, а не интерфейс, §16.2).
 // ARCHITECT: закрытое задание (state.answered) телом не рисуется: показывается ответ, кнопок нет (§спец. 9).
+// ARCHITECT: карточка матовая и на всю ширину колонки: подпись — предложение (CARD_LABEL), текст задания
+// крупнее (CARD_TITLE); цвет в теле только семантический, цветных подложек статусов нет.
 
 import { useTranslation } from "react-i18next";
 import type { ChatQuiz, ChatQuizState } from "@/api/chat";
+import { cn } from "@/lib/utils";
 import { QuizChoice } from "./QuizChoice";
 import { QuizGapFill } from "./QuizGapFill";
 import { QuizLockedState } from "./QuizLockedState";
@@ -19,7 +22,10 @@ interface QuizRowProps {
     readonly onAnswer?: (answer: string) => void;
 }
 
-const EYEBROW = "text-[11px] uppercase tracking-wider text-indigo-300/70";
+const CARD_SHELL = "w-full rounded-2xl border border-white/5 bg-white/[0.02] p-5";
+const CARD_LABEL = "text-xs text-[#f0f0f5]/40";
+const CARD_TITLE = "text-lg font-medium leading-snug text-[#f0f0f5]";
+const CARD_MUTED = "text-xs text-[#f0f0f5]/50";
 
 export function QuizRow({ quiz, state = null, onAnswer }: QuizRowProps) {
     const { t } = useTranslation("chat");
@@ -29,14 +35,12 @@ export function QuizRow({ quiz, state = null, onAnswer }: QuizRowProps) {
     const locked = state !== null && state.answered;
 
     return (
-        <div className="w-full rounded-xl border border-indigo-400/20 bg-indigo-500/[0.08] p-4 md:max-w-[min(85%,70ch)]">
-            <p className={EYEBROW}>{t("quiz.title")}</p>
-            <p className="mt-3 text-[15px] leading-[1.6] text-[#f0f0f5]/90 md:text-base">
-                {quiz.prompt}
-            </p>
+        <div className={CARD_SHELL}>
+            <p className={CARD_LABEL}>{t("quiz.title")}</p>
+            <p className={cn(CARD_TITLE, "mt-3")}>{quiz.prompt}</p>
 
             {quiz.translation != null && (
-                <p className="mt-2 text-xs text-[#f0f0f5]/50">{quiz.translation}</p>
+                <p className={cn(CARD_MUTED, "mt-2")}>{quiz.translation}</p>
             )}
 
             {locked ? (

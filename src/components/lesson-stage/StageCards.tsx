@@ -191,7 +191,10 @@ export function StageCards({
     };
 
     return (
-        <div ref={containerRef} className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
+        <div
+            ref={containerRef}
+            className="thin-scroll flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto"
+        >
             {sections.map((section, index) => (
                 <motion.div
                     key={section.key}

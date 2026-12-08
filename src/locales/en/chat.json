@@ -85,6 +85,7 @@
   },
   "card": {
     "check": "Check",
+    "reset": "Reset",
     "correct": "Correct",
     "answerLabel": "Answer",
     "answerPlaceholder": "Type your answer",
@@ -92,31 +93,21 @@
     "orderHint": "Tap the words in order"
   },
   "input": {
-    "placeholder": "Write a message in English...",
+    "placeholder": "Write something",
     "inputLabel": "Message input field",
     "startRecording": "Start recording",
     "send": "Send message",
-    "hint": "Enter — send, Shift+Enter — new line",
-    "hintChoice": "Pick an option or ask the tutor about the rule",
-    "hintText": "Answer with a short English phrase",
     "record": {
       "listening": "Listening…",
       "cancel": "Cancel recording",
       "send": "Send recording",
       "duration": "Recording duration",
-      "escapeHint": "Esc — cancel recording",
       "errors": {
         "permission": "No microphone access. Allow it in your browser settings and try again.",
         "unsupported": "The microphone is unavailable: check that it is connected and not used by another app.",
         "failed": "Speech recognition stopped. Check your connection and try again.",
         "noSpeech": "No speech recognised. Please try again."
       }
-    },
-    "quickPrompts": {
-      "rule": "Explain this rule",
-      "examples": "Give me more examples",
-      "dialogue": "Let's practise a dialogue",
-      "check": "Quiz me on this topic"
     }
   },
   "vocab": {

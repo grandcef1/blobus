@@ -1,6 +1,8 @@
 // ARCHITECT: викторина с пропуском: ответ вводится в поле и проверяется кнопкой, Enter нажимает её же.
 // После верного ответа поле запирается — повторять проверку незачем; после неверного доступен повтор.
 // ARCHITECT: исход проверки подтверждают поздравление и мягкий сигнал: верный — вверх, промах — вниз.
+// ARCHITECT: поле и кнопка встают в строку на md и столбиком на телефоне; заливок статусов нет — промах
+// объясняет строка разбора.
 
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,9 +24,9 @@ interface QuizGapFillProps {
 type GapFillResult = "correct" | "wrong" | null;
 
 const FIELD =
-    "min-h-11 flex-1 rounded-xl border border-white/10 bg-[#141416] px-3 text-sm text-[#f0f0f5] placeholder:text-[#f0f0f5]/25 focus-visible:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5] disabled:opacity-50";
-const CHECK_BUTTON =
-    "flex min-h-11 shrink-0 items-center rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs text-[#f0f0f5]/70 transition-colors hover:border-white/25 hover:text-[#f0f0f5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5] disabled:opacity-40";
+    "min-h-11 w-full rounded-xl border border-white/5 bg-white/[0.02] px-4 text-base text-[#f0f0f5] placeholder:text-[#f0f0f5]/25 focus:border-white/15 focus:outline-none";
+const FLAT_ACTION =
+    "min-h-11 rounded-xl bg-[#f0f0f5] px-4 text-sm font-medium text-black transition-colors hover:bg-[#f0f0f5]/90 disabled:cursor-not-allowed disabled:bg-white/[0.06] disabled:text-[#f0f0f5]/20";
 
 export function QuizGapFill({ answer, onOutcome, onAnswer }: QuizGapFillProps) {
     const { t } = useTranslation("chat");
@@ -49,7 +51,7 @@ export function QuizGapFill({ answer, onOutcome, onAnswer }: QuizGapFillProps) {
 
     return (
         <div className="relative mt-4 flex flex-col gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col gap-2 md:flex-row md:items-center">
                 <label htmlFor={fieldId} className="sr-only">
                     {t("card.answerLabel")}
                 </label>
@@ -65,13 +67,13 @@ export function QuizGapFill({ answer, onOutcome, onAnswer }: QuizGapFillProps) {
                     }}
                     placeholder={t("card.answerPlaceholder")}
                     disabled={result === "correct"}
-                    className={cn(FIELD, result === "wrong" && "border-red-400/40")}
+                    className={cn(FIELD, "flex-1")}
                 />
                 <button
                     type="button"
                     onClick={check}
                     disabled={value.trim() === "" || result === "correct"}
-                    className={CHECK_BUTTON}
+                    className={FLAT_ACTION}
                 >
                     {t("card.check")}
                 </button>

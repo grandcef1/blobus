@@ -241,7 +241,7 @@ export function LessonStage({
                     центру. Волосяной разделитель с затуханием к краям отделяет сцену от колонки: desktop —
                     вертикальная линия слева, mobile — горизонтальная сверху. */}
                 {hasCards && (
-                    <div className="relative min-h-0 max-h-[46dvh] overflow-y-auto lg:col-span-1 lg:max-h-none lg:max-w-md">
+                    <div className="thin-scroll relative min-h-0 max-h-[46dvh] overflow-y-auto lg:col-span-1 lg:max-h-none lg:max-w-md">
                         <span
                             aria-hidden="true"
                             className="pointer-events-none absolute inset-y-0 left-0 hidden w-px bg-white/10 lg:block [mask-image:linear-gradient(to_bottom,transparent,black_15%,black_85%,transparent)]"

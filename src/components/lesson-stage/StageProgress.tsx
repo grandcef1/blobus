@@ -36,10 +36,10 @@ export function StageProgress({
                 <span className="shrink-0 font-medium text-[#f0f0f5]">{tutorName}</span>
                 <span className={DIVIDER} aria-hidden="true" />
                 {/* ARCHITECT: на 360 блок цели уходит на вторую строку целиком (basis-full), на десктопе он
-                    растягивается между соседями; на md:contents снимает обёртку, чтобы чип правила стоял в ряд. */}
+                    растягивается между соседями; на md:contents снимает обёртку, чтобы правило стояло в ряд. */}
                 <span className="order-last flex min-w-0 basis-full items-center gap-3 md:order-none md:contents">
                     <span className="min-w-0 flex-1 truncate text-[#f0f0f5]/70">{goal}</span>
-                    <span className="max-w-[45%] shrink-0 truncate rounded-full bg-white/[0.03] px-2.5 py-0.5 text-xs text-[#f0f0f5]/50">
+                    <span className="max-w-[45%] shrink-0 truncate text-xs text-[#f0f0f5]/50">
                         {t("plan.rule", { rule })}
                     </span>
                 </span>

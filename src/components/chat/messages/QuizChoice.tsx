@@ -1,5 +1,5 @@
 // ARCHITECT: викторина с выбором варианта: проверка на клиенте, как и у примеров-сессий — верный ответ входит
-// в карточку. Опции рисует общий QuizOptionButton, состояние считает эта карточка.
+// в карточку. Варианты — матовые строки без заливки: выбранный выделяется границей и цветом текста.
 // ARCHITECT: верный ответ подтверждают поздравление и мягкий сигнал, промах — сигнал промаха без
 // поздравления: ответ остаётся закрытым, пока ученик не попробует сам.
 
@@ -7,10 +7,9 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatQuizOption } from "@/api/chat";
 import { CorrectAnswerCelebration } from "@/components/shared/CorrectAnswerCelebration";
-import { QuizOptionButton } from "@/components/shared/QuizOptionButton";
-import type { QuizOptionState } from "@/components/shared/QuizOptionButton";
 import { useCelebration } from "@/hooks/useCelebration";
 import { playSound } from "@/lib/sounds";
+import { cn } from "@/lib/utils";
 import { LETTERS_KEYS } from "./quizConstants";
 import { QuizFeedback } from "./QuizFeedback";
 
@@ -22,6 +21,10 @@ interface QuizChoiceProps {
     /** Выбранный вариант: уходит со следующим сообщением, верность сверяет сервер. */
     readonly onAnswer?: (answer: string) => void;
 }
+
+const OPTION_ROW =
+    "flex min-h-11 w-full items-center gap-3 rounded-xl border border-white/5 bg-transparent px-4 text-left text-sm text-[#f0f0f5]/80 transition-colors hover:border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]";
+const OPTION_SELECTED = "border-white/25 text-[#f0f0f5]";
 
 export function QuizChoice({ options, answerId, onOutcome, onAnswer }: QuizChoiceProps) {
     const { t } = useTranslation("chat");
@@ -41,13 +44,6 @@ export function QuizChoice({ options, answerId, onOutcome, onAnswer }: QuizChoic
         onAnswer?.(optionId);
     };
 
-    const stateFor = (option: ChatQuizOption): QuizOptionState => {
-        if (!isAnswered) return "idle";
-        if (option.id === selectedId) return option.id === answerId ? "correct" : "wrong";
-
-        return "dimmed";
-    };
-
     return (
         <div
             className="relative mt-4 flex flex-col gap-2"
@@ -58,14 +54,18 @@ export function QuizChoice({ options, answerId, onOutcome, onAnswer }: QuizChoic
                 const letterKey = LETTERS_KEYS[index];
 
                 return (
-                    <QuizOptionButton
+                    <button
                         key={option.id}
-                        marker={letterKey ? t(letterKey) : ""}
-                        text={option.text}
-                        state={stateFor(option)}
+                        type="button"
+                        onClick={() => select(option.id)}
                         disabled={isAnswered}
-                        onSelect={() => select(option.id)}
-                    />
+                        className={cn(OPTION_ROW, option.id === selectedId && OPTION_SELECTED)}
+                    >
+                        <span className="w-4 shrink-0 text-xs text-[#f0f0f5]/40" aria-hidden="true">
+                            {letterKey ? t(letterKey) : ""}
+                        </span>
+                        <span className="flex-1">{option.text}</span>
+                    </button>
                 );
             })}
 

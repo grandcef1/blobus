@@ -1,11 +1,13 @@
-// ARCHITECT: одна правка карточки: разделы «как было / как верно / правило» стоят отдельными подложками светлее
-// базовой поверхности, а между ними вертикальный отступ (§спец. 3). Файл отдельный: карточка-список остаётся
-// короткой, а разметка одной правки живёт здесь (одна компонента на файл, §5.2).
+// ARCHITECT: одна правка карточки: «как было» и «как верно» — строки текста с фрагментами семантического цвета,
+// следом правило и примеры. Внутри нет вложенных поверхностей: разделы отделяет волосяная линия (HAIRLINE) с
+// отступом, а не подложка (§спец. 3). Файл отдельный: карточка-список остаётся короткой, а разметка одной
+// правки живёт здесь (одна компонента на файл, §5.2).
 // ARCHITECT: цвет значимого состояния продублирован начертанием: неверный фрагмент зачёркнут, верный — жирный:
-// фон-маркер низкой альфы показывает место правки, не заливая строку, а без цвета карточка читается так же (§8.2).
+// без цвета карточка читается так же (§8.2).
 
 import { useTranslation } from "react-i18next";
 import type { ChatCorrection } from "@/api/chat";
+import { cn } from "@/lib/utils";
 import {
     emphasizeExample,
     fragmentText,
@@ -22,15 +24,17 @@ interface CorrectionItemProps {
     readonly showTranslation: boolean;
 }
 
-const EYEBROW = "text-[11px] uppercase tracking-wider text-amber-300/70";
-const SECTION = "flex flex-col gap-1.5 rounded-lg bg-[#1a1a1c] px-3 py-2.5";
-const LABEL = "text-[11px] uppercase tracking-wider text-[#f0f0f5]/30";
-const WRONG_TEXT = "text-sm leading-[1.6] text-red-300";
-const WRONG_MARK = "rounded bg-red-500/20 line-through decoration-red-400/50";
-const RIGHT_TEXT = "text-sm leading-[1.6] text-[#f0f0f5]/90";
-const RIGHT_MARK = "rounded bg-emerald-500/20 px-0.5 font-semibold text-emerald-300";
-// ARCHITECT: правило стоит с слабой левой линией — оно опора карточки, а не ещё одна строка текста.
-const RULE_TEXT = "border-l border-white/10 pl-3 text-xs leading-[1.6] text-[#f0f0f5]/60";
+const CARD_LABEL = "text-xs text-[#f0f0f5]/40";
+const CARD_BODY = "text-sm leading-relaxed text-[#f0f0f5]/70";
+const CARD_MUTED = "text-xs text-[#f0f0f5]/50";
+const HAIRLINE = "border-t border-white/5";
+const SEMANTIC_OK = "text-emerald-300/90";
+const SEMANTIC_BAD = "text-red-300/90";
+// ARCHITECT: раздел внутри карточки отделяет волосяная линия с отступом — собственной поверхности у него нет.
+const SECTION_SEP = cn(HAIRLINE, "mt-3 pt-3");
+const WRONG_MARK = cn(SEMANTIC_BAD, "line-through");
+const RIGHT_MARK = cn(SEMANTIC_OK, "font-semibold");
+const EXAMPLE_STRONG = "font-semibold text-[#f0f0f5]";
 
 export function CorrectionItem({ correction, source, showTranslation }: CorrectionItemProps) {
     const { t } = useTranslation("common");
@@ -43,21 +47,23 @@ export function CorrectionItem({ correction, source, showTranslation }: Correcti
     const rest = correction.examples.slice(1, 4);
     const form = keyForm(before, corrected ?? correction.fragment);
 
+    const hasBefore = before !== "";
+
     return (
-        <li className="flex flex-col gap-2">
-            {before !== "" && (
-                <section className={SECTION}>
-                    <p className={LABEL}>{t("correction.original")}</p>
-                    <p className={WRONG_TEXT}>
+        <li className="flex flex-col">
+            {hasBefore && (
+                <section>
+                    <p className={CARD_LABEL}>{t("correction.original")}</p>
+                    <p className={cn(CARD_BODY, "mt-1")}>
                         <span className={WRONG_MARK}>{before}</span>
                     </p>
                 </section>
             )}
 
             {corrected !== null && (
-                <section className={SECTION}>
-                    <p className={LABEL}>{t("correction.improved")}</p>
-                    <p className={RIGHT_TEXT}>
+                <section className={hasBefore ? SECTION_SEP : undefined}>
+                    <p className={CARD_LABEL}>{t("correction.improved")}</p>
+                    <p className={cn(CARD_BODY, "mt-1")}>
                         {highlightFixed(before, corrected).map((segment, part) => (
                             <span key={part} className={segment.fixed ? RIGHT_MARK : undefined}>
                                 {segment.text}
@@ -67,43 +73,37 @@ export function CorrectionItem({ correction, source, showTranslation }: Correcti
                 </section>
             )}
 
-            <section className={SECTION}>
-                <p className={LABEL}>{t("correction.rule")}</p>
-                <p className={RULE_TEXT}>{correction.rule}</p>
+            <section className={hasBefore || corrected !== null ? SECTION_SEP : undefined}>
+                <p className={CARD_LABEL}>{t("correction.rule")}</p>
+                <p className={cn(CARD_BODY, "mt-2")}>{correction.rule}</p>
             </section>
 
             {rest.length > 0 && (
-                <div className="mt-1 border-t border-white/5 pt-3">
-                    <p className={EYEBROW}>{t("correction.examples")}</p>
-                    <ul className="mt-1.5 flex flex-col gap-1.5">
+                <section className={SECTION_SEP}>
+                    <p className={CARD_LABEL}>{t("correction.examples")}</p>
+                    <ul className="mt-2 flex flex-col gap-1.5">
                         {rest.map((example, part) => {
                             const split = splitExample(example, showTranslation);
 
                             return (
-                                <li key={part} className="text-xs leading-[1.6] text-[#f0f0f5]/70">
+                                <li key={part} className={CARD_MUTED}>
                                     {emphasizeExample(split.text, form).map((segment, at) => (
                                         <span
                                             key={at}
-                                            className={
-                                                segment.strong
-                                                    ? "font-semibold text-[#f0f0f5]"
-                                                    : undefined
-                                            }
+                                            className={segment.strong ? EXAMPLE_STRONG : undefined}
                                         >
                                             {segment.text}
                                         </span>
                                     ))}
 
                                     {split.translation !== null && (
-                                        <span className="mt-0.5 block text-[#f0f0f5]/40">
-                                            {split.translation}
-                                        </span>
+                                        <span className="mt-0.5 block">{split.translation}</span>
                                     )}
                                 </li>
                             );
                         })}
                     </ul>
-                </div>
+                </section>
             )}
         </li>
     );

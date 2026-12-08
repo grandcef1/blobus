@@ -85,6 +85,7 @@
   },
   "card": {
     "check": "Comprobar",
+    "reset": "Reiniciar",
     "correct": "Correcto",
     "answerLabel": "Respuesta",
     "answerPlaceholder": "Escribe tu respuesta",
@@ -92,31 +93,21 @@
     "orderHint": "Toca las palabras en orden"
   },
   "input": {
-    "placeholder": "Escribe un mensaje en inglés...",
+    "placeholder": "Escribe algo",
     "inputLabel": "Campo de entrada del mensaje",
     "startRecording": "Empezar a grabar",
     "send": "Enviar mensaje",
-    "hint": "Enter — enviar, Shift+Enter — nueva línea",
-    "hintChoice": "Elige una opción o pregunta al tutor por la regla",
-    "hintText": "Responde con una frase corta en inglés",
     "record": {
       "listening": "Escuchando…",
       "cancel": "Cancelar la grabación",
       "send": "Enviar la grabación",
       "duration": "Duración de la grabación",
-      "escapeHint": "Esc — cancelar la grabación",
       "errors": {
         "permission": "Sin acceso al micrófono. Permítelo en el navegador y vuelve a intentarlo.",
         "unsupported": "El micrófono no está disponible: comprueba que esté conectado y libre.",
         "failed": "El reconocimiento se interrumpió. Comprueba la conexión y vuelve a intentarlo.",
         "noSpeech": "No se reconoció la voz. Inténtalo de nuevo."
       }
-    },
-    "quickPrompts": {
-      "rule": "Explícame esta regla",
-      "examples": "Dame más ejemplos",
-      "dialogue": "Practiquemos un diálogo",
-      "check": "Pregúntame sobre este tema"
     }
   },
   "vocab": {

@@ -97,6 +97,7 @@ function chat(extra: Partial<RealChatResult> = {}): RealChatResult {
         wordsProduced: null,
         turnsLeft: null,
         quotaResetNotice: false,
+        lessonQuota: null,
         messagesLeft: null,
         isAwaitingFollowUp: false,
         isLoading: false,

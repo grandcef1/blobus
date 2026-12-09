@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "framer-motion";
 import { useTranslation } from "react-i18next";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
 import type { ChatLessonPlan } from "@/api/chat";
 import { getBlobatarById } from "@/api/mocks/blobatars";
@@ -82,6 +82,9 @@ function buildStageCards(
 export function RealChatView() {
     const { sessionId = "" } = useParams<{ sessionId: string }>();
     const { t: tChat } = useTranslation("chat");
+    // ARCHITECT: ссылка на подписку берёт подпись из существующего ключа billing.page.title — новых строк для
+    // ссылки задача не разрешает (§ ТЗ-15).
+    const { t: tBilling } = useTranslation("billing");
     const shouldReduceMotion = useReducedMotion() ?? false;
     const userId = useAuthStore((state) => state.user?.id ?? null);
     const { data, isLoading, error, isSuccess } = useQuery({
@@ -216,6 +219,26 @@ export function RealChatView() {
                             className="shrink-0 px-3 pt-2 text-xs text-[#f0f0f5]/50 md:px-6"
                         >
                             {tChat("notice.quotaReset")}
+                        </p>
+                    )}
+                    {/* ARCHITECT: исчерпанная квота урока — тихая строка над композером со ссылкой на подписку:
+                        это предел плана, а не сбой, поэтому ни тоста, ни полосы ошибки (§ ТЗ-15). */}
+                    {chat.lessonQuota !== null && (
+                        <p
+                            aria-live="polite"
+                            className="shrink-0 px-3 pt-2 text-xs text-[#f0f0f5]/50 md:px-6"
+                        >
+                            {tChat(
+                                chat.lessonQuota === "monthly"
+                                    ? "quota.monthlyLesson"
+                                    : "quota.dailyLesson"
+                            )}{" "}
+                            <Link
+                                to="/app/billing"
+                                className="text-[#f0f0f5]/70 underline underline-offset-2 hover:text-[#f0f0f5]"
+                            >
+                                {tBilling("page.title")}
+                            </Link>
                         </p>
                     )}
                     {/* ARCHITECT: строка ввода прижата к низу; нижний отступ safe-area уже даёт сам композер

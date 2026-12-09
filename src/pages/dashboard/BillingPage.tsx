@@ -5,6 +5,7 @@
 
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
+import { getPlanLimits } from "@/api/billing";
 import {
     CHROME_GLASS,
     CHROME_PANEL_RADIUS,
@@ -19,6 +20,7 @@ import { BillingSkeleton } from "@/components/dashboard/skeletons/BillingSkeleto
 import { useBillingMutations } from "@/hooks/queries/billing/useBillingMutations";
 import { useInvoices } from "@/hooks/queries/billing/useInvoices";
 import { useSubscription } from "@/hooks/queries/billing/useSubscription";
+import { PLAN_ORDER } from "@/lib/plans";
 import { cn } from "@/lib/utils";
 
 // ARCHITECT: панель разработки подключается условно: в прод-сборке ветка import.meta.env.DEV
@@ -87,6 +89,40 @@ export function BillingPage() {
                         undoDowngrade: () => mutations.undoDowngrade.mutate(),
                     }}
                 />
+
+                {/* ARCHITECT: честные лимиты планов: квота выражена в уроках и сообщениях, токены пользователю не
+                    показываются. Числа читает api-слой (getPlanLimits) из того же каталога, что и server/billing.ts
+                    PLAN_LIMITS, поэтому страница и сервер не расходятся (§ ТЗ-15). */}
+                <section className="rounded-2xl bg-[#111113] p-5">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        {PLAN_ORDER.map((planId) => {
+                            const limits = getPlanLimits(planId);
+
+                            return (
+                                <div key={planId} className="rounded-xl border border-white/10 p-4">
+                                    <p className="text-sm font-medium text-[#f0f0f5]/80">
+                                        {t(
+                                            planId === "free" ? "plans.free.name" : "plans.pro.name"
+                                        )}
+                                    </p>
+                                    <ul className="mt-3 space-y-1 text-xs text-[#f0f0f5]/60">
+                                        <li>{t(planId === "free" ? "free.daily" : "pro.daily")}</li>
+                                        <li>
+                                            {t(planId === "free" ? "free.monthly" : "pro.monthly")}
+                                        </li>
+                                    </ul>
+                                    {/* ARCHITECT: цену показывает только платный план — ноль центов значит
+                                        «цена не задана», а не «0». */}
+                                    {limits.priceCents > 0 && (
+                                        <p className="mt-3 text-sm tabular-nums text-[#f0f0f5]/70">
+                                            {t("pro.price")}
+                                        </p>
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                </section>
 
                 <UsageMeter usage={current.usage} />
                 <InvoicesList invoices={invoices.data} />

@@ -12,6 +12,10 @@
   "notice": {
     "quotaReset": "Message limit refreshed: a new day started."
   },
+  "quota": {
+    "dailyLesson": "One lesson a day. Next one tomorrow.",
+    "monthlyLesson": "This month's lessons are used up. Continue with a subscription."
+  },
   "plan": {
     "title": "Lesson goal",
     "rule": "Rule: {{rule}}",

@@ -10,15 +10,34 @@
 import { apiClient } from "@/api/client";
 import { billingMock, delayBillingMock } from "@/api/mocks/billing";
 import { USE_MOCKS } from "@/lib/env";
-import type { Invoice, Subscription } from "@/types/billing";
+import { PLANS } from "@/lib/plans";
+import type { Invoice, PlanId, PlanLimits, Subscription } from "@/types/billing";
 
 export type {
     Invoice,
     PlanId,
+    PlanLimits,
     Subscription,
     SubscriptionStatus,
     SubscriptionUsage,
 } from "@/types/billing";
+
+/**
+ * Лимиты плана для интерфейса подписки: квота выражена в уроках и сообщениях, а не в токенах. Серверного
+ * billing-эндпоинта в этом репозитории ещё нет, поэтому числа берутся из того же каталога, что показывает
+ * лендинг (PLANS), и совпадают с server/billing.ts PLAN_LIMITS и триггером public.entitlements. Когда
+ * появится бэкенд подписки, функция прочитает их из его ответа, а потребители не изменятся.
+ */
+export function getPlanLimits(plan: PlanId): PlanLimits {
+    const source = PLANS[plan];
+
+    return {
+        dailyLessons: source.lessonsLimit,
+        monthlyLessons: source.monthlyLessonsLimit,
+        dailyMessages: source.messagesLimit,
+        priceCents: Math.round(source.priceUsd * 100),
+    };
+}
 
 export async function getSubscription(): Promise<Subscription> {
     if (USE_MOCKS) {

@@ -8,6 +8,18 @@ export type { PlanId };
 /** free — тарифа нет, trialing — пробный период Pro, scheduled_cancel — доступ до конца периода. */
 export type SubscriptionStatus = "free" | "trialing" | "active" | "past_due" | "scheduled_cancel";
 
+/**
+ * Лимиты плана в том виде, в каком их показывает подписка: квота выражена в уроках и сообщениях, а не в
+ * токенах — токены остаются внутренним предохранителем сервера и наружу не выходят. Цена — в центах, без
+ * валюты: символ и разделители делает i18n/Intl.
+ */
+export interface PlanLimits {
+    readonly dailyLessons: number;
+    readonly monthlyLessons: number;
+    readonly dailyMessages: number;
+    readonly priceCents: number;
+}
+
 export interface SubscriptionUsage {
     /** Счётчики за день, сбрасываются по UTC-дате. lessonsLimit и messagesLimit всегда числа,
      * безлимитных тарифов нет. */

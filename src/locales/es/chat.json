@@ -12,6 +12,10 @@
   "notice": {
     "quotaReset": "Límite de mensajes renovado: empezó un nuevo día."
   },
+  "quota": {
+    "dailyLesson": "Una lección al día. La siguiente, mañana.",
+    "monthlyLesson": "Las lecciones del mes se agotaron. Continúa con una suscripción."
+  },
   "plan": {
     "title": "Objetivo de la lección",
     "rule": "Regla: {{rule}}",

@@ -62,6 +62,9 @@ export interface ChatFeedMessage {
 /** Причина, по которой ответ не пришёл: исчерпан дневной лимит или сорвался поток. */
 export type ChatErrorKind = "limit" | "stream";
 
+/** Исчерпанная грань квоты урока: 'daily' — лимит урока на сегодня, 'monthly' — лимит уроков месяца. */
+export type LessonQuotaNotice = "daily" | "monthly";
+
 interface ChatCommon {
     readonly isStreaming: boolean;
     readonly error: ChatErrorKind | null;
@@ -72,6 +75,11 @@ interface ChatCommon {
     readonly wordsProduced: number | null;
     /** Смена дня: остаток сообщений вырос относительно прошлого чтения; мок-лента — false. */
     readonly quotaResetNotice: boolean;
+    /**
+     * Исчерпанная квота урока: страница показывает тихую строку над композером со ссылкой на подписку, тоста
+     * нет. null — строки нет; квота уроков приходит сервером (код LESSON_QUOTA*), клиент её не выводит.
+     */
+    readonly lessonQuota: LessonQuotaNotice | null;
     readonly send: (text: string) => void;
     /**
      * Ответ на задание: отдельный вызов /chat/quiz-answer. Верность считает сервер, а полученная вторая часть
@@ -168,6 +176,15 @@ const NO_HEADER: ChatHeaderState = {
 // ARCHITECT: 700 мс лежит в диапазоне 500-900 мс из спецификации, а потолок в 1.5 с не достигается никогда:
 // длиннее пауза выглядела бы зависанием, и её проверяет тест.
 export const FOLLOW_UP_PAUSE_MS = 700;
+
+/** Грань исчерпанной квоты урока из кода конверта: null — код не про квоту урока. */
+function lessonQuotaOf(error: unknown): LessonQuotaNotice | null {
+    if (!(error instanceof ApiError)) return null;
+    if (error.code === "LESSON_QUOTA_MONTHLY") return "monthly";
+    if (error.code === "LESSON_QUOTA") return "daily";
+
+    return null;
+}
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {
     return new Promise((resolve) => {
@@ -526,6 +543,8 @@ function useMockChat(sessionId: string): MockChatResult {
         wordsProduced: 0,
         // ARCHITECT: мок-лента не знает серверной квоты: подсказки о смене дня нет.
         quotaResetNotice: false,
+        // ARCHITECT: мок-лента серверной квоты урока не знает: тихой строки нет.
+        lessonQuota: null,
         session,
         send,
         // ARCHITECT: в мок-ленте задание проверяется на месте (QuizCard): отдельного вызова у неё нет.
@@ -621,6 +640,9 @@ function useRealChat(sessionId: string): RealChatResult {
         readonly value: number | null;
     } | null>(null);
     const [quotaResetNotice, setQuotaResetNotice] = useState(false);
+    // ARCHITECT: исчерпанная квота урока приходит кодом конверта (LESSON_QUOTA / LESSON_QUOTA_MONTHLY):
+    // страница показывает тихую строку над композером, тоста нет (§ ТЗ-15).
+    const [lessonQuota, setLessonQuota] = useState<LessonQuotaNotice | null>(null);
     const abortRef = useRef<AbortController | null>(null);
     // ARCHITECT: последний отправленный текст живёт в ref: после обрыва повтор отправляет именно его, а не
     // то, что пользователь успел набрать в поле заново.
@@ -745,8 +767,9 @@ function useRealChat(sessionId: string): RealChatResult {
             const controller = new AbortController();
             abortRef.current = controller;
             pendingRef.current = { content };
-            // ARCHITECT: подсказка о смене дня живёт до следующей отправки ученика.
+            // ARCHITECT: подсказка о смене дня и строка квоты урока живут до следующей отправки ученика.
             setQuotaResetNotice(false);
+            setLessonQuota(null);
 
             const assistantId = crypto.randomUUID();
             const placeholder: ChatFeedMessage = {
@@ -901,6 +924,16 @@ function useRealChat(sessionId: string): RealChatResult {
                     return;
                 }
 
+                // ARCHITECT: исчерпанная квота урока — тихая строка над композером со ссылкой на подписку, без
+                // тоста: это предел плана, а не сбой. Остальные 429 — прежний дневной лимит сообщений (feed.limit).
+                const lessonScope = lessonQuotaOf(failure);
+
+                if (lessonScope !== null) {
+                    setState((previous) => ({ ...previous, error: null }));
+                    setLessonQuota(lessonScope);
+                    return;
+                }
+
                 const kind: ChatErrorKind =
                     failure instanceof ApiError && failure.statusCode === 429 ? "limit" : "stream";
 
@@ -926,6 +959,7 @@ function useRealChat(sessionId: string): RealChatResult {
             const controller = new AbortController();
             abortRef.current = controller;
             setQuotaResetNotice(false);
+            setLessonQuota(null);
 
             try {
                 const result = await sendQuizAnswer({ messageId: serverId, answer });
@@ -1031,6 +1065,14 @@ function useRealChat(sessionId: string): RealChatResult {
             // перечитывание истории лечит его без тоста.
             if (failure instanceof ApiError && failure.statusCode === 409) {
                 await reloadHistory();
+                return;
+            }
+
+            // ARCHITECT: исчерпанная квота урока на старте нового урока — тихая строка над композером, без тоста.
+            const lessonScope = lessonQuotaOf(failure);
+
+            if (lessonScope !== null) {
+                setLessonQuota(lessonScope);
                 return;
             }
 
@@ -1153,6 +1195,7 @@ function useRealChat(sessionId: string): RealChatResult {
         turnsLeft: header.turnsLeft,
         messagesLeft: header.messagesLeft,
         quotaResetNotice,
+        lessonQuota,
         isAwaitingFollowUp: live.awaitingFollowUp,
         error: live.error,
         messagesRemaining: live.messagesRemaining,

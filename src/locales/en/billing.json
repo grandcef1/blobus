@@ -10,6 +10,15 @@
       "name": "Blobus Pro"
     }
   },
+  "free": {
+    "daily": "1 lesson a day",
+    "monthly": "30 lessons a month"
+  },
+  "pro": {
+    "daily": "6 lessons a day",
+    "monthly": "60 lessons a month",
+    "price": "6.99"
+  },
   "status": {
     "free": "Free plan",
     "trialing": "Trial period",

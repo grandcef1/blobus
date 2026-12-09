@@ -153,7 +153,19 @@ describe("LessonStage", () => {
     it("рендерит реплику в aria-live регионе", () => {
         render(stage(NO_CARDS_STAGE, NO_CARDS, "Hello there"));
 
-        expect(screen.getByText("Hello there").getAttribute("aria-live")).toBe("polite");
+        expect(screen.getByText("Hello there").closest('[aria-live="polite"]')).not.toBeNull();
+    });
+
+    it("реплика читается ритмом строк: первая основная, следующие тише, пустые пропущены", () => {
+        const { container } = render(stage(NO_CARDS_STAGE, NO_CARDS, "First line\n\nSecond line"));
+        const lines = container.querySelectorAll('[aria-live="polite"] p');
+
+        expect(lines).toHaveLength(2);
+        // Первая строка — реакция, основная; вторая (задание/перевод) тише и с отступом сверху.
+        expect(lines[0]?.className).toContain("text-[#f0f0f5]/90");
+        expect(lines[0]?.className).not.toContain("mt-2");
+        expect(lines[1]?.className).toContain("mt-2");
+        expect(lines[1]?.className).toContain("text-[#f0f0f5]/60");
     });
 
     it("колонка появляется при непустом stage.cards независимо от active", () => {

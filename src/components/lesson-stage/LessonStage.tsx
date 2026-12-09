@@ -1,9 +1,9 @@
 // ARCHITECT: оркестратор сцены урока: полоса-chrome, персонаж с репликой и колонка карточек. Сцена — не
-// экран данных: без карточек репетитор по центру, с карточками уходит влево, а справа встаёт колонка.
+// экран данных: персонаж и реплика стоят на одной вертикальной оси центра колонки сцены, а справа встаёт
+// колонка карточек (§ ТЗ-16).
 
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
-import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 
 import { StudentAnnotation } from "@/components/lesson-stage/StudentAnnotation";
@@ -14,7 +14,7 @@ import { TutorPresence } from "@/components/lesson-stage/TutorPresence";
 import type { StageDto, StageTutorEvent } from "@/lib/lesson-stage/contract";
 import { resolveStagePose } from "@/lib/lesson-stage/pose";
 import type { ActiveCard, StagePhase } from "@/lib/lesson-stage/pose";
-import { BREAKPOINT, DURATIONS, EASE } from "@/lib/lesson-stage/tokens";
+import { BREAKPOINT } from "@/lib/lesson-stage/tokens";
 import { cn } from "@/lib/utils";
 import type { Blobatar as BlobatarData } from "@/types/blobatar";
 
@@ -41,8 +41,6 @@ export interface LessonStageProps {
     readonly historyButtonRef?: RefObject<HTMLButtonElement | null>;
     readonly switchButtonRef?: RefObject<HTMLButtonElement | null>;
 }
-
-const TRANSITION = { duration: DURATIONS.sceneTransition / 1000, ease: EASE.sceneShift };
 
 /** Primary-действие финала: та же палитра, что у остальных главных кнопок приложения. */
 const FINAL_PRIMARY_BUTTON =
@@ -114,6 +112,32 @@ function StageEmpty() {
         <div className="flex min-h-0 flex-1 items-center justify-center px-3 py-4 md:px-6">
             <p className="text-sm text-[#f0f0f5]/40">{t("feed.resume")}</p>
         </div>
+    );
+}
+
+/**
+ * Реплика репетитора: строки идут позиционным ритмом — первая (реакция модели или сервера) основная, каждая
+ * следующая (задание и перевод, дописанные сервером) тише. Пустые строки пропускаются, поэтому перевод строки в
+ * тексте задаёт ритм, а не эвристика по языку (§ ТЗ-16). Выравнивание и меру задаёт родительский блок.
+ */
+function ReplyLines({ text }: { readonly text: string }) {
+    const lines = text.split("\n").filter((line) => line.trim() !== "");
+
+    return (
+        <>
+            {lines.map((line, index) => (
+                <p
+                    key={index}
+                    className={
+                        index === 0
+                            ? "text-base leading-relaxed text-[#f0f0f5]/90 md:text-lg"
+                            : "mt-2 text-sm leading-relaxed text-[#f0f0f5]/60 md:text-base"
+                    }
+                >
+                    {line}
+                </p>
+            ))}
+        </>
     );
 }
 
@@ -201,7 +225,7 @@ export function LessonStage({
                   visible,
               });
 
-    // ARCHITECT: очередь карточек решает видимость колонки: пустая очередь возвращает персонажа в центр.
+    // ARCHITECT: очередь карточек решает видимость колонки: пустая очередь убирает колонку сцены.
     const hasCards = firstPendingSection(cards, dismissedKeys) !== null;
     // ARCHITECT: в финале колонка нужна и без карточки: под карточкой итога живёт панель действий конца урока.
     const columnVisible = hasCards || terminal || wrapOffer;
@@ -265,12 +289,9 @@ export function LessonStage({
                 </div>
 
                 {tutorLine !== "" && (
-                    <p
-                        aria-live="polite"
-                        className="max-w-prose whitespace-pre-wrap text-center text-base text-[#f0f0f5]/90 md:text-lg"
-                    >
-                        {tutorLine}
-                    </p>
+                    <div aria-live="polite" className="w-full max-w-prose text-left">
+                        <ReplyLines text={tutorLine} />
+                    </div>
                 )}
 
                 {finalActions !== null && (
@@ -304,39 +325,30 @@ export function LessonStage({
                         columnVisible && "lg:col-span-2"
                     )}
                 >
-                    {/* ARCHITECT: позиция (x) — единственный трансформ обёртки: два трансформа на одном
-                        элементе запрещены (§7.3). */}
-                    <motion.div
-                        className="flex w-full justify-center"
-                        animate={{ x: columnVisible ? -32 : 0 }}
-                        transition={reducedMotion ? { duration: 0 } : TRANSITION}
+                    {/* ARCHITECT: одна ось центра персонажа и реплики: без карточек и с карточками персонаж
+                        стоит по центру колонки сцены, а колонка карточек встаёт справа (§ ТЗ-16). */}
+                    {/* ARCHITECT: значения дублируют SIZES из tokens, произвольные dvh неизбежны
+                        (шкалы Tailwind нет). */}
+                    <div
+                        className={cn(
+                            "flex justify-center",
+                            columnVisible
+                                ? "h-[36dvh] lg:h-[42dvh] lg:max-h-[400px]"
+                                : "h-[36dvh] lg:h-[56dvh] lg:max-h-[520px]"
+                        )}
                     >
-                        {/* ARCHITECT: значения дублируют SIZES из tokens, произвольные dvh неизбежны
-                            (шкалы Tailwind нет). */}
-                        <div
-                            className={cn(
-                                "flex justify-center",
-                                columnVisible
-                                    ? "h-[36dvh] lg:h-[42dvh] lg:max-h-[400px]"
-                                    : "h-[36dvh] lg:h-[56dvh] lg:max-h-[520px]"
-                            )}
-                        >
-                            <TutorPresence
-                                tutor={tutor}
-                                pose={pose}
-                                reducedMotion={reducedMotion}
-                                visible={visible}
-                                className="aspect-square h-full"
-                            />
-                        </div>
-                    </motion.div>
+                        <TutorPresence
+                            tutor={tutor}
+                            pose={pose}
+                            reducedMotion={reducedMotion}
+                            visible={visible}
+                            className="aspect-square h-full"
+                        />
+                    </div>
 
-                    <p
-                        aria-live="polite"
-                        className="mt-4 max-w-prose whitespace-pre-wrap text-center text-base text-[#f0f0f5]/90 md:text-lg"
-                    >
-                        {tutorLine}
-                    </p>
+                    <div aria-live="polite" className="mt-4 w-full max-w-prose text-left">
+                        <ReplyLines text={tutorLine} />
+                    </div>
 
                     {/* ARCHITECT: фраза ученика под репликой, над колонкой карточек; источник — серверная
                         аннотация, клиент текст не реконструирует. */}

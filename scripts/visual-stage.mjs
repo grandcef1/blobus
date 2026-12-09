@@ -1,7 +1,8 @@
 // ARCHITECT: визуальная проверка сцены урока: восемь состояний мок-режима (?mockStage=0..7) на desktop и
 // mobile, по два кадра с интервалом 500 ms. Гейт падает, если состояние не отрисовалось, на 360 есть
 // горизонтальный скролл, волна не видна в thinking и listening, кадры идентичны там, где движение
-// обязательно, или в консоли браузера есть ошибки. Скриншоты складываются в .visual/ (каталог в .gitignore).
+// обязательно, или в консоли браузера есть ошибки. Отдельный кадр держит одну ось центра персонажа и реплики.
+// Скриншоты складываются в .visual/ (каталог в .gitignore).
 
 import { mkdirSync } from "node:fs";
 
@@ -64,16 +65,33 @@ for (const state of STATES) {
         // Волна-эхо одна во всех состояниях: контур силуэта не размножается в кольца и точки.
         await expect(wave).toHaveCount(state.wave);
 
-        // Волна видна всегда: thinking расходится и гаснет (ярче покоя), покой и listening дышат тихо.
         await page.waitForTimeout(300);
 
-        const opacity = await wave
-            .first()
-            .evaluate((node) => Number(window.getComputedStyle(node).opacity));
+        // ARCHITECT: в thinking волна расходится и гаснет циклом 1.8 s, поэтому один замер может попасть в зону
+        // низкой opacity и дать флейк. Шесть замеров за 0.75 s (окно шире низкой зоны) гарантируют попадание в
+        // яркую фазу: проверяем максимум, а не единственное значение (§ ТЗ-16).
+        if (state.name === "thinking") {
+            const samples = [];
 
-        const floor = state.name === "thinking" ? 0.05 : 0.03;
+            for (let index = 0; index < 6; index += 1) {
+                samples.push(
+                    await wave
+                        .first()
+                        .evaluate((node) => Number(window.getComputedStyle(node).opacity))
+                );
 
-        expect(opacity, `волна в ${state.name} не видна`).toBeGreaterThan(floor);
+                if (index < 5) await page.waitForTimeout(150);
+            }
+
+            expect(Math.max(...samples), "волна в thinking не видна").toBeGreaterThan(0.05);
+        } else {
+            // Волна видна всегда: покой и listening дышат тихо (ярче нуля).
+            const opacity = await wave
+                .first()
+                .evaluate((node) => Number(window.getComputedStyle(node).opacity));
+
+            expect(opacity, `волна в ${state.name} не видна`).toBeGreaterThan(0.03);
+        }
 
         const prefix = `${testInfo.project.name}-${state.name}`;
         const first = await page.screenshot({
@@ -98,6 +116,44 @@ for (const state of STATES) {
         expect(consoleErrors).toEqual([]);
     });
 }
+
+// ARCHITECT: одна ось центра: персонаж (role=img) и блок реплики стоят на одной вертикальной оси колонки сцены,
+// а текст реплики выровнен по левому краю центрированного блока max-w-prose (§1, § ТЗ-16).
+test("ось центра: персонаж по центру реплики", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=1`);
+
+    const tutor = page.getByRole("img").first();
+    const reply = page.getByText("Almost. Look at the verb form and fill the gap.", {
+        exact: true,
+    });
+
+    await expect(tutor).toBeVisible();
+    await expect(reply).toBeVisible();
+
+    const tutorBox = await tutor.boundingBox();
+    const replyBox = await reply.boundingBox();
+
+    expect(tutorBox).not.toBeNull();
+    expect(replyBox).not.toBeNull();
+
+    // Центры X персонажа и блока реплики различаются не более чем на 2 px: одна ось центра.
+    expect(
+        Math.abs(tutorBox.x + tutorBox.width / 2 - (replyBox.x + replyBox.width / 2))
+    ).toBeLessThanOrEqual(2);
+
+    // Реплика выровнена по левому краю блока, а не по центру.
+    expect(await reply.evaluate((node) => window.getComputedStyle(node).textAlign)).toBe("left");
+
+    await page.screenshot({
+        path: `.visual/${testInfo.project.name}-typography.png`,
+        fullPage: true,
+    });
+
+    expect(consoleErrors).toEqual([]);
+});
 
 // ARCHITECT: мок-пользователь, язык и решение о согласии кладутся в localStorage до первого кадра: /app/*
 // стоит за ProtectedRoute, подписи полосы и композера проверяются по словарю (иначе браузер Playwright даёт en),

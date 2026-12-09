@@ -9,7 +9,7 @@ import { z } from "zod";
 import { createInMemoryTokenCache, verifyAccessToken } from "../auth.ts";
 import { writeSessionGreeting } from "../chat/greeting.ts";
 import { readLessonDocument } from "../chat/lessonState.ts";
-import { startNextLesson } from "./chat.ts";
+import { releaseLesson, reserveLesson, startNextLesson } from "./chat.ts";
 import { COOKIE_NAMES, getCookie } from "../cookies.ts";
 import { validateCsrf } from "../csrf.ts";
 import { errorEnvelope } from "../http.ts";
@@ -141,12 +141,19 @@ export function createSessionsRouter(options: { readonly env: SupabaseEnv }): Ro
 
         if (tutor === undefined) return;
 
-        await startNextLesson(service, {
+        // ARCHITECT: новый урок в существующей сессии тоже расходует квоту урока: резерв до вставки строки, а
+        // отказ по квоте не ломает отдачу сессии — урок просто не начинается (best-effort). Если урок так и не
+        // создан (нет профиля или теста уровня, сбой вставки), резерв возвращаем, чтобы неудача не съедала квоту.
+        if ((await reserveLesson(service, row.user_id)) !== null) return;
+
+        const started = await startNextLesson(service, {
             userId: row.user_id,
             sessionId: row.id,
             tutor,
             mode: row.mode,
-        }).catch(() => undefined);
+        }).catch(() => null);
+
+        if (started === null) await releaseLesson(service, row.user_id).catch(() => undefined);
     };
 
     // ARCHITECT: GET — безопасный метод: смысла запроса чтение не меняет, поэтому CSRF не применяется (как /api/profile).
@@ -248,6 +255,16 @@ export function createSessionsRouter(options: { readonly env: SupabaseEnv }): Ro
             return;
         }
 
+        // ARCHITECT: приветствие сразу пишет первый урок сессии, поэтому квота урока проверяется до создания
+        // сессии: исчерпанный дневной или месячный кап отклоняет запрос кодом LESSON_QUOTA, а строк в БД не
+        // появляется. Резерв берётся один раз на создание сессии и возвращается, если сессия или урок не записались.
+        const quota = await reserveLesson(service, payload.userId);
+
+        if (quota !== null) {
+            res.status(429).json(errorEnvelope(quota, res));
+            return;
+        }
+
         const { data, error } = await service
             .from("sessions")
             .insert({
@@ -258,15 +275,22 @@ export function createSessionsRouter(options: { readonly env: SupabaseEnv }): Ro
             .select("id, user_id, title, tutor_id, mode, created_at, updated_at")
             .single();
 
-        if (error !== null) throw error;
+        if (error !== null) {
+            await releaseLesson(service, payload.userId).catch(() => undefined);
+            throw error;
+        }
 
         const row = SessionRowSchema.safeParse(data);
 
-        if (!row.success) throw row.error;
+        if (!row.success) {
+            await releaseLesson(service, payload.userId).catch(() => undefined);
+            throw row.error;
+        }
 
         // ARCHITECT: приветствие репетитора попадает в историю вместе с созданием сессии, поэтому первый экран
         // чата не пустой. Вставка best-effort: сессия уже создана, и сбой приветствия не должен её отменять —
-        // ошибка гасится строкой лога без текста сообщения и PII (§16.11).
+        // ошибка гасится строкой лога без текста сообщения и PII (§16.11), но резерв урока возвращается, потому
+        // что урок, ради которого он брался, не появился.
         const tutor = getTutorById(row.data.tutor_id);
 
         if (tutor !== undefined) {
@@ -275,9 +299,10 @@ export function createSessionsRouter(options: { readonly env: SupabaseEnv }): Ro
                 sessionId: row.data.id,
                 tutor,
                 mode: row.data.mode,
-            }).catch(() =>
-                console.log(JSON.stringify({ level: "warn", msg: "chat.greeting_failed" }))
-            );
+            }).catch(async () => {
+                await releaseLesson(service, payload.userId).catch(() => undefined);
+                console.log(JSON.stringify({ level: "warn", msg: "chat.greeting_failed" }));
+            });
         }
 
         // ARCHITECT: ответ создания — тот же DTO, что в GET: user_id и служебные поля наружу не уходят, а

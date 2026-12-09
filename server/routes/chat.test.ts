@@ -308,6 +308,18 @@ async function dbMessages(sessionId: string): Promise<
     return messages.data ?? [];
 }
 
+/** Число строк lessons сессии: проверка, что отклонённый старт не создал урок. */
+async function countLessons(sessionId: string): Promise<number> {
+    const { count, error } = await createAdminClient()
+        .from("lessons")
+        .select("id", { count: "exact", head: true })
+        .eq("session_id", sessionId);
+
+    if (error !== null) throw error;
+
+    return count ?? 0;
+}
+
 /**
  * Payload ответов модели: приветствие тоже лежит в messages репликой ассистента, поэтому ответ отличается
  * наличием usage — выборка не зависит от порядка строк, который запрос не задаёт.
@@ -475,6 +487,8 @@ async function setMessageLimit(userId: string, limit: number): Promise<void> {
 /** Правка лимитов плана: бюджета, дневной квоты и, для проверки терминала, месячного расхода токенов. */
 interface EntitlementPatch {
     readonly plan?: "free" | "pro";
+    readonly daily_lessons_limit?: number;
+    readonly monthly_lessons_limit?: number;
     readonly daily_messages_limit?: number;
     readonly monthly_token_budget?: number;
     readonly tokensMonth?: number;
@@ -704,7 +718,8 @@ describe("POST /api/chat", () => {
             // отброшена, хотя модель её прислала, а разбор и викторина остались.
             expect(payload.vocabWord).toBeNull();
             expect(payload.usage.model).toBe(DEFAULT_MODEL_PRIMARY);
-            expect(payload.usage.messagesRemaining).toBe(19);
+            // ARCHITECT: дневной кап сообщений free (60) сервер берёт из entitlements: после первого хода остаётся 59.
+            expect(payload.usage.messagesRemaining).toBe(59);
 
             const messages = await dbMessages(me.sessionId);
 
@@ -2642,6 +2657,42 @@ describe("entitlements: бюджет плана", () => {
         expect(downgraded.error).toBeNull();
         expect(downgraded.data?.monthly_token_budget).toBe(300_000);
     }, 30_000);
+
+    // ARCHITECT: лимиты урока и сообщений — тоже производное от plan: триггер провижининга проставляет их при
+    // смене плана, поэтому клиент эти числа не задаёт.
+    it("смена plan триггером меняет лимиты урока и сообщений", async () => {
+        const admin = createAdminClient();
+        const userId = await freshUser();
+        const created = await admin.rpc("get_or_create_entitlements", { p_user_id: userId });
+
+        expect(created.error).toBeNull();
+
+        const free = await admin
+            .from("entitlements")
+            .select("daily_lessons_limit, monthly_lessons_limit, daily_messages_limit")
+            .eq("user_id", userId)
+            .single();
+
+        expect(free.data).toMatchObject({
+            daily_lessons_limit: 1,
+            monthly_lessons_limit: 30,
+            daily_messages_limit: 60,
+        });
+
+        const upgraded = await admin
+            .from("entitlements")
+            .update({ plan: "pro" })
+            .eq("user_id", userId)
+            .select("daily_lessons_limit, monthly_lessons_limit, daily_messages_limit")
+            .single();
+
+        expect(upgraded.error).toBeNull();
+        expect(upgraded.data).toMatchObject({
+            daily_lessons_limit: 6,
+            monthly_lessons_limit: 60,
+            daily_messages_limit: 400,
+        });
+    }, 30_000);
 });
 
 describe("модерация чата", () => {
@@ -2884,6 +2935,9 @@ describe("старт нового урока и продление", () => {
     it("45: POST /lesson создаёт свежий урок без pendingTask и с новым opening", async () => {
         await withApp(async (app) => {
             const me = await userWithSession(app.baseUrl);
+            // ARCHITECT: создание сессии уже израсходовало дневной кап free (1 урок): поднимаем его явно, чтобы
+            // проверялся старт нового урока, а не квота.
+            await setEntitlements(me.id, { daily_lessons_limit: 5, monthly_lessons_limit: 60 });
             const first = await latestLesson(me.sessionId);
 
             // Первый урок: закрыт, с открытой задачей и своим открытием — новый урок их не наследует.
@@ -2922,6 +2976,10 @@ describe("старт нового урока и продление", () => {
     it("48: новый урок начинается одним приветственным сообщением", async () => {
         await withApp(async (app) => {
             const me = await userWithSession(app.baseUrl);
+
+            // ARCHITECT: дневной кап free (1 урок) израсходован созданием сессии — поднимаем его явно, чтобы
+            // проверялся состав нового урока, а не квота.
+            await setEntitlements(me.id, { daily_lessons_limit: 5, monthly_lessons_limit: 60 });
 
             // Новый урок начинается только после закрытия текущего: иначе сервер отвечает 409.
             await setLessonState(me.sessionId, (state) => ({ ...state, closed: true }));
@@ -3011,6 +3069,30 @@ describe("старт нового урока и продление", () => {
             // Чужая и несуществующая сессия отвечают одинаково — 404 (§16.4).
             expect(started.status).toBe(404);
             expect(extended.status).toBe(404);
+        });
+    }, 60_000);
+
+    // ARCHITECT: негатив квоты урока: создание сессии уже израсходовало дневной кап free (1 урок), поэтому
+    // старт нового урока отклоняется кодом урока, а строка урока не появляется.
+    it("49: второй урок сверх дневного лимита — 429 LESSON_QUOTA", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+
+            // Новый урок начинается только после закрытия текущего.
+            await setLessonState(me.sessionId, (state) => ({ ...state, closed: true }));
+
+            const lessonsBefore = await countLessons(me.sessionId);
+            const created = await postJson(
+                app.baseUrl,
+                "/api/chat/lesson",
+                { sessionId: me.sessionId },
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+
+            expect(created.status).toBe(429);
+            expect(errorBody(await created.json()).error.code).toBe("LESSON_QUOTA");
+            // Урок не создан: число строк lessons не изменилось.
+            expect(await countLessons(me.sessionId)).toBe(lessonsBefore);
         });
     }, 60_000);
 });

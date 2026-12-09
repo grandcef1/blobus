@@ -11,6 +11,11 @@ export type ErrorCode =
     | "FORBIDDEN"
     | "LESSON_CLOSED"
     | "LESSON_OPEN"
+    // ARCHITECT: квота уроков исчерпана (дневная или месячная): отдельный код нужен клиенту, чтобы показать
+    // тихую строку о лимите урока и ссылку на подписку, а не общий лимит сообщений. Сообщение дневной и
+    // месячной грани разное, поэтому и код разный: клиент выбирает строку по коду, а не по догадке.
+    | "LESSON_QUOTA"
+    | "LESSON_QUOTA_MONTHLY"
     | "NO_OFFER"
     | "CHAT_COOLDOWN"
     | "INTERNAL";
@@ -39,6 +44,8 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
     LESSON_CLOSED: "Lesson is closed",
     // ARCHITECT: урок ещё открыт: новый урок не начинают поверх идущего — клиент ждёт закрытия или офера.
     LESSON_OPEN: "Lesson is still open",
+    LESSON_QUOTA: "Lesson quota exhausted",
+    LESSON_QUOTA_MONTHLY: "Monthly lesson quota exhausted",
     // ARCHITECT: офера закрепления нет: продлевать нечего — урок либо идёт, либо уже закрыт. Отдельный код
     // нужен клиенту, чтобы не предлагать продление без офера.
     NO_OFFER: "No wrap offer",

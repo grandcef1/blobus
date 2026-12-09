@@ -41,9 +41,9 @@ const QUOTA_MESSAGES = "QUOTA_EXHAUSTED:messages";
 const QUOTA_SQLSTATE = "P0001";
 const DENIED = "42501";
 const FREE_LESSONS = 1;
-const FREE_MESSAGES = 20;
-const PRO_LESSONS = 10;
-const PRO_MESSAGES = 300;
+const FREE_MESSAGES = 60;
+const PRO_LESSONS = 6;
+const PRO_MESSAGES = 400;
 
 // ARCHITECT: пароль генерируется на прогон: тестовые пользователи локальные и живут только до afterAll.
 const PASSWORD = `quota-${randomUUID()}-pass`;
@@ -282,7 +282,7 @@ describe("квоты и атомарный резерв", () => {
             expect(reserved.error).toBeNull();
         }
 
-        // ARCHITECT: при лимите 300 счётчик проверяется до инкремента, поэтому 300-я попытка успешна
+        // ARCHITECT: при лимите 400 счётчик проверяется до инкремента, поэтому 400-я попытка успешна
         // (остаток 0), а падает следующая — так и должен работать guard «used < limit».
         await expectQuotaError(
             admin.rpc("reserve_message", { p_user_id: actorA.id }),

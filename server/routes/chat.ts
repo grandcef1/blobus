@@ -286,6 +286,38 @@ async function releaseMessage(client: ServiceClient, userId: string): Promise<vo
     if (released.error !== null) throw released.error;
 }
 
+/** Код конверта исчерпанной квоты урока: дневная и месячная грани несут разные строки клиента. */
+export type LessonQuotaCode = "LESSON_QUOTA" | "LESSON_QUOTA_MONTHLY";
+
+/**
+ * Резерв урока: вызывается ДО вставки строки lessons, поэтому урок без резерва не создаётся, а параллельные
+ * запросы не обходят дневной и месячный кап урока. null — резерв взят; иначе код конверта для исчерпанной
+ * грани (дневной или месячной). Прочие ошибки БД пробрасываются и уходят общим обработчиком как аномалия.
+ */
+export async function reserveLesson(
+    client: ServiceClient,
+    userId: string
+): Promise<LessonQuotaCode | null> {
+    const reserved = await client.rpc("reserve_lesson", { p_user_id: userId });
+
+    if (reserved.error === null) return null;
+
+    // ARCHITECT: грань квоты различает текст исключения БД (reserve_lesson): суффикс :daily/:month.
+    const message = reserved.error.message ?? "";
+
+    if (message.includes("QUOTA_EXHAUSTED:lessons:month")) return "LESSON_QUOTA_MONTHLY";
+    if (isQuotaExhausted(reserved.error)) return "LESSON_QUOTA";
+
+    throw reserved.error;
+}
+
+/** Возврат резерва урока: вызывается, когда урок после резерва так и не создан (сбой вставки). */
+export async function releaseLesson(client: ServiceClient, userId: string): Promise<void> {
+    const released = await client.rpc("release_lesson", { p_user_id: userId });
+
+    if (released.error !== null) throw released.error;
+}
+
 /** Строка истории в порядке диалога: роль, время и (у сообщений из БД) payload. */
 interface OrderableHistoryRow {
     readonly created_at: string;
@@ -1504,6 +1536,16 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
             return;
         }
 
+        // ARCHITECT: резерв урока до вставки строки lessons: исчерпанный дневной или месячный кап отклоняет
+        // старт кодом LESSON_QUOTA (или LESSON_QUOTA_MONTHLY), а новый урок не создаётся (§16.6). Все дешёвые
+        // проверки стоят выше, поэтому квота не расходуется на заведомо отклонённый запрос.
+        const quota = await reserveLesson(service, payload.userId);
+
+        if (quota !== null) {
+            res.status(429).json(errorEnvelope(quota, res));
+            return;
+        }
+
         const started = await startNextLesson(service, {
             userId: payload.userId,
             sessionId: session.id,
@@ -1512,6 +1554,9 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         });
 
         if (started === null) {
+            // ARCHITECT: урок не начался (нет профиля или результата теста) — резерв возвращаем, чтобы
+            // неудачный старт не съедал квоту урока.
+            await releaseLesson(service, payload.userId).catch(() => undefined);
             res.status(403).json(errorEnvelope("FORBIDDEN", res));
             return;
         }

@@ -142,7 +142,9 @@ export const WEAK_PATTERN_LIMIT = 3;
 export const TOKENS_PER_TURN_ESTIMATE = 900;
 export const TOKENS_ESTIMATE_FACTOR = 1.2;
 // ARCHITECT: бюджет плана живёт в entitlements.monthly_token_budget; константа — только fallback, когда строки
-// лимитов нет вовсе.
+// лимитов нет вовсе. Токены — внутренний предохранитель, а не пользовательская квота: наружу уходят уроки и
+// сообщения (dailyLessons/monthlyLessons/dailyMessages), а остаток токенов не показывается ни в шапке, ни в
+// turnsLeftFor — он лишь жёстко обнуляет ходы, когда бюджет плана исчерпан.
 export const MONTHLY_TOKEN_BUDGET = 300_000;
 /** В FINAL одно предложение викторины может нести два слова — больше не вводится за ход. */
 export const FINAL_WORDS_PER_TURN = 2;

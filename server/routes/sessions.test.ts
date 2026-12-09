@@ -388,6 +388,29 @@ async function sessionCount(userId: string): Promise<number> {
     return count ?? 0;
 }
 
+/**
+ * Поднимает квоту урока пользователю: тест проверяет переиспользование сессии и владение, а не дневной кап
+ * free (1 урок в день), который исчерпывается созданием первой сессии. Значения заданы явно, поэтому триггер
+ * провижининга их не перетирает.
+ */
+async function grantLessonQuota(
+    userId: string,
+    dailyLessons: number,
+    monthlyLessons: number
+): Promise<void> {
+    const admin = createAdminClient();
+    const created = await admin.rpc("get_or_create_entitlements", { p_user_id: userId });
+
+    if (created.error !== null) throw created.error;
+
+    const updated = await admin
+        .from("entitlements")
+        .update({ daily_lessons_limit: dailyLessons, monthly_lessons_limit: monthlyLessons })
+        .eq("user_id", userId);
+
+    if (updated.error !== null) throw updated.error;
+}
+
 beforeAll(() => {
     const stack = readLocalStack();
 
@@ -767,6 +790,9 @@ describe("POST /api/sessions", () => {
         await withApp(async (app) => {
             const me = await freshUser(app.baseUrl);
             const stranger = await freshUser(app.baseUrl);
+            // ARCHITECT: тест создаёт две сессии одного ученика: дневной кап free (1) поднят явно, иначе вторая
+            // сессия упёрлась бы в квоту урока, а проверяются переиспользование и владение.
+            await grantLessonQuota(me.id, 5, 60);
             const headers = mutationHeaders(me.jar, app.baseUrl);
             const pair = { tutorId: "miya", mode: "speaking" };
 
@@ -813,6 +839,57 @@ describe("POST /api/sessions", () => {
             expect(await sessionCount(stranger.id)).toBe(1);
         });
     }, 60_000);
+
+    // ARCHITECT: негатив квоты урока: создание сессии сразу пишет первый урок, поэтому вторая сессия дня
+    // упирается в дневной кап и отклоняется кодом урока, а не создаёт строку.
+    it("3.6б второй урок сверх дневного лимита — 429 LESSON_QUOTA, новой сессии нет", async () => {
+        await withApp(async (app) => {
+            const me = await freshUser(app.baseUrl);
+            const headers = mutationHeaders(me.jar, app.baseUrl);
+
+            const first = await postJson(
+                app.baseUrl,
+                "/api/sessions",
+                { tutorId: "miya", mode: "speaking" },
+                headers
+            );
+
+            expect(first.status).toBe(201);
+
+            // Другая пара — это новая сессия с новым уроком: дневной кап free (1 урок) уже израсходован.
+            const second = await postJson(
+                app.baseUrl,
+                "/api/sessions",
+                { tutorId: "max", mode: "grammar" },
+                headers
+            );
+
+            expect(second.status).toBe(429);
+            expect(errorBody(await second.json()).error.code).toBe("LESSON_QUOTA");
+            // Отказ не оставил ни второй сессии, ни её урока.
+            expect(await sessionCount(me.id)).toBe(1);
+        });
+    }, 30_000);
+
+    // ARCHITECT: негатив месячной грани: дневной кап поднят, но месячный ноль — отказ приходит из месячной
+    // ветки reserve_lesson и несёт свой код, чтобы клиент показал строку про уроки месяца.
+    it("3.6в исчерпан месячный лимит урока — 429 LESSON_QUOTA_MONTHLY", async () => {
+        await withApp(async (app) => {
+            const me = await freshUser(app.baseUrl);
+            await grantLessonQuota(me.id, 5, 0);
+
+            const response = await postJson(
+                app.baseUrl,
+                "/api/sessions",
+                { tutorId: "miya", mode: "speaking" },
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+
+            expect(response.status).toBe(429);
+            expect(errorBody(await response.json()).error.code).toBe("LESSON_QUOTA_MONTHLY");
+            expect(await sessionCount(me.id)).toBe(0);
+        });
+    }, 30_000);
 
     it("3.7 гранты: authenticated не может insert, запись делает только service-role", async () => {
         const email = `${EMAIL_PREFIX}-grants-${randomUUID()}@example.test`;

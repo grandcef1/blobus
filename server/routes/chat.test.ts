@@ -1612,7 +1612,12 @@ describe("POST /api/chat", () => {
                 const response = await getJson(app.baseUrl, chatHistoryPath(me.sessionId), me.jar);
                 const body = (await response.json()) as {
                     readonly messages: readonly { readonly content: string }[];
-                    readonly plan: { readonly step: number } | null;
+                    readonly plan: {
+                        readonly step: number;
+                        readonly total: number;
+                        readonly wordsDone: number;
+                        readonly wordsTotal: number;
+                    } | null;
                 };
 
                 // ARCHITECT: opening идёт первым, за ним пара хода: отложенной второй части в ленте нет.
@@ -1620,7 +1625,14 @@ describe("POST /api/chat", () => {
                     MESSAGE,
                     ANSWER_TEXT,
                 ]);
+                // ARCHITECT: план истории — тот же DTO, что у done (toLessonPlanDto): счётчики на месте, иначе
+                // клиентский readPlan отбросил бы карточку цели и стартовый кадр сцены остался бы пустым.
                 expect(body.plan?.step).toBe(1);
+                expect(body.plan?.total).toBe(6);
+                expect(body.plan?.wordsDone).toBeGreaterThanOrEqual(0);
+                expect(body.plan?.wordsTotal).toBe(5);
+                expect(Object.keys(body.plan ?? {})).not.toContain("targetWords");
+                expect(Object.keys(body.plan ?? {})).not.toContain("usedWords");
             });
         }, 30_000);
 

@@ -12,7 +12,8 @@ const SESSION_ID = "8f1c2e5a-1c3b-4d2e-9a7f-2b6c4d8e0a11";
 // ARCHITECT: индекс -> состояние персонажа (см. MOCK_STAGE_TURNS в src/hooks/useChat.ts).
 const STATES = [
     { index: 0, name: "listening", wave: 1, cards: 0 },
-    { index: 1, name: "correcting", wave: 1, cards: 2 },
+    // ARCHITECT: очередь показывает одну карточку за раз: в состоянии correcting сначала идёт разбор.
+    { index: 1, name: "correcting", wave: 1, cards: 1 },
     { index: 2, name: "listening-word", wave: 1, cards: 1 },
     { index: 3, name: "idle", wave: 1, cards: 1 },
     { index: 4, name: "praised", wave: 1, cards: 0 },
@@ -115,6 +116,16 @@ async function useMockUser(page) {
             "blobus-consent",
             JSON.stringify({ state: { analytics: false, decidedAt: 1 }, version: 0 })
         );
+        // ARCHITECT: dev-панель наблюдаемости (aside.fixed, z-50) — артефакт dev-сборки, а не сцена: в нижнем
+        // левом углу mobile она перекрывает карточку и ловит клик. В гейте сцены её скрываем.
+        const hideDevPanel = () => {
+            const style = document.createElement("style");
+            style.textContent = "aside.fixed{display:none !important}";
+            (document.head ?? document.documentElement).appendChild(style);
+        };
+
+        if (document.head) hideDevPanel();
+        else document.addEventListener("DOMContentLoaded", hideDevPanel, { once: true });
     });
 }
 
@@ -208,35 +219,27 @@ test("карточки матовые", async ({ page }, testInfo) => {
     await page.goto(`/app/chat/${SESSION_ID}?mockStage=1`);
 
     // ARCHITECT: цветных подложек статусов в разметке сцены больше нет — ни indigo, ни amber.
+    // Очередь показывает одну карточку за раз: сначала идёт разбор.
     const cards = page.getByTestId("stage-card");
 
-    await expect(cards).toHaveCount(2);
+    await expect(cards).toHaveCount(1);
 
     await expect(page.locator('[class*="indigo"], [class*="amber"]')).toHaveCount(0);
 
-    // ARCHITECT: обе карточки матовые: граница — белая с низкой альфой из палитры проекта, а не акцентная.
-    // Компоненты берём из canvas-пикселя: computed color приходит как oklab из-за color-mix Tailwind v4.
-    const surfaces = [
-        page.getByTestId("stage-card-collapsed"),
-        cards.filter({ hasText: "Yesterday I ___ to the store." }).locator(":scope > *").first(),
-    ];
+    // ARCHITECT: поверхность карточки матовая: граница — белая с низкой альфой из палитры проекта, а не
+    // акцентная. Компоненты берём из canvas-пикселя: computed color приходит как oklab из-за color-mix Tailwind v4.
+    const surface = cards.first().locator(":scope > *").first();
+    const color = await borderPixel(surface);
 
-    for (const surface of surfaces) {
-        const color = await borderPixel(surface);
+    expect(color).not.toBeNull();
+    expect(color.r >= 250 && color.g >= 250 && color.b >= 250).toBe(true);
+    expect(color.a >= 10 && color.a <= 16).toBe(true);
 
-        expect(color).not.toBeNull();
-        expect(color.r >= 250 && color.g >= 250 && color.b >= 250).toBe(true);
-        expect(color.a >= 10 && color.a <= 16).toBe(true);
-    }
+    // ARCHITECT: тихое «Понятно» у разбора — тач-таргет не меньше 44 px.
+    const understood = page.getByTestId("stage-card-understood");
 
-    // ARCHITECT: кнопка проверки задания — тач-таргет не меньше 44 px.
-    const checkButton = cards
-        .filter({ hasText: "Yesterday I ___ to the store." })
-        .locator("button")
-        .first();
-
-    await expect(checkButton).toBeVisible();
-    expect(await checkButton.evaluate((node) => node.offsetHeight)).toBeGreaterThanOrEqual(44);
+    await expect(understood).toBeVisible();
+    expect(await understood.evaluate((node) => node.offsetHeight)).toBeGreaterThanOrEqual(44);
 
     // ARCHITECT: негативный кейс: акцентная граница не проходит проверку палитры (компоненты не белые либо
     // альфа вне 10..16) — значит проверка не «зелёная всегда». Узел живёт только внутри пробы и удаляется.
@@ -290,6 +293,47 @@ test("карточки матовые", async ({ page }, testInfo) => {
     expect(consoleErrors).toEqual([]);
 });
 
+test("очередь карточек: одна карточка и переход по «Понятно»", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=1`);
+
+    // Сначала показан разбор: карточка ровно одна, свёрнутых строк нет.
+    const cards = page.getByTestId("stage-card");
+
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toContainText("go → went");
+
+    // Тихая кнопка «Понятно» закрывает разбор — очередь открывает задание, карточка по-прежнему одна.
+    await page.getByTestId("stage-card-understood").click();
+
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toContainText("Yesterday I ___ to the store.");
+
+    await page.screenshot({ path: `.visual/${testInfo.project.name}-queue.png`, fullPage: true });
+
+    expect(consoleErrors).toEqual([]);
+});
+
+test("старт не пустой: полоса и реплика репетитора", async ({ page }) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=0`);
+
+    // Полоса-подсказка видна, реплика репетитора не пуста: пустого состояния «Продолжаем урок» нет.
+    await expect(page.getByText("сообщений осталось")).toBeVisible();
+    await expect(page.getByText("Продолжаем урок")).toHaveCount(0);
+    await expect(
+        page.getByText(
+            "Hi! I am Miya, your tutor. Tell me about your usual morning in two sentences."
+        )
+    ).toBeVisible();
+
+    expect(consoleErrors).toEqual([]);
+});
+
 test("композер без подсказок", async ({ page }, testInfo) => {
     const consoleErrors = collectErrors(page);
 
@@ -335,7 +379,7 @@ test("drawer истории", async ({ page }, testInfo) => {
     const consoleErrors = collectErrors(page);
 
     await useMockUser(page);
-    await page.goto(`/app/chat/${SESSION_ID}?mockStage=0`);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=1`);
 
     // Тихая icon-кнопка полосы открывает drawer поверх сцены.
     const historyButton = page.getByTestId("stage-history-button");
@@ -348,6 +392,11 @@ test("drawer истории", async ({ page }, testInfo) => {
     await expect(dialog).toBeVisible();
     // Список сессий мок-хранилища непустой: строка сессии появляется.
     await expect(page.getByTestId("stage-history-session").first()).toBeVisible();
+
+    // ARCHITECT: реплики идут от новых к старым: первая строка списка — последняя реплика ленты.
+    await expect(page.getByTestId("stage-history-message").first()).toContainText(
+        "Almost. Look at the verb form and fill the gap."
+    );
 
     await page.screenshot({ path: `.visual/${testInfo.project.name}-history.png`, fullPage: true });
 
@@ -364,11 +413,14 @@ test("сцена финала", async ({ page }, testInfo) => {
     await useMockUser(page);
     await page.goto(`/app/chat/${SESSION_ID}?mockStage=3`);
 
-    // В финале колонки сбоку нет: персонаж по центру, одна итоговая карточка, действия конца урока.
-    await expect(page.getByTestId("stage-cards-column")).toHaveCount(0);
+    // Финал: карточка итога и действия конца урока стоят в правой колонке.
+    const column = page.getByTestId("stage-cards-column");
+
+    await expect(column).toHaveCount(1);
     await expect(page.getByTestId("stage-card")).toHaveCount(1);
-    await expect(page.getByRole("button", { name: "Новый урок" })).toBeVisible();
-    await expect(page.getByTestId("stage-tutor-switch-button")).toBeVisible();
+    await expect(column.getByTestId("stage-card")).toHaveCount(1);
+    await expect(column.getByRole("button", { name: "Новый урок" })).toBeVisible();
+    await expect(column.getByTestId("stage-tutor-switch-button")).toBeVisible();
 
     await page.screenshot({ path: `.visual/${testInfo.project.name}-final.png`, fullPage: true });
 

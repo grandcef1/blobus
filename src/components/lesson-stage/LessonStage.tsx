@@ -7,7 +7,7 @@ import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 
 import { StudentAnnotation } from "@/components/lesson-stage/StudentAnnotation";
-import { StageCards } from "@/components/lesson-stage/StageCards";
+import { StageCards, firstPendingSection } from "@/components/lesson-stage/StageCards";
 import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
 import { StageProgress } from "@/components/lesson-stage/StageProgress";
 import { TutorPresence } from "@/components/lesson-stage/TutorPresence";
@@ -106,16 +106,6 @@ function useIsDesktop(): boolean {
     return isDesktop;
 }
 
-/** Есть ли что показать в колонке: по message-payload; пустой stage.cards проверяет сам оркестратор. */
-function cardsPresent(cards: StageCardsModel): boolean {
-    return (
-        cards.corrections.length > 0 ||
-        cards.quiz !== null ||
-        cards.vocabWord !== null ||
-        (cards.terminal && cards.words.length > 0)
-    );
-}
-
 /** Пустое состояние сцены: одна короткая строка без иллюстрации (§3.11). */
 function StageEmpty() {
     const { t } = useTranslation("chat");
@@ -149,6 +139,15 @@ export function LessonStage({
     const { t } = useTranslation("chat");
     // ARCHITECT: id разбора, к которому увёл клик по аннотации: колонка прокручивает и фокусирует его.
     const [focusedCorrectionId, setFocusedCorrectionId] = useState<string | null>(null);
+    // ARCHITECT: закрытые кнопкой «Понятно» разборы живут до смены источника хода: новый ответ сервера
+    // (другой serverId) открывает очередь заново, а в текущем ходу разбор пропускается.
+    const [dismissed, setDismissed] = useState<{
+        readonly sourceId: string | null;
+        readonly keys: readonly string[];
+    }>({ sourceId: cards.sourceId, keys: [] });
+    const dismissedKeys = dismissed.sourceId === cards.sourceId ? dismissed.keys : [];
+    const dismiss = (key: string): void =>
+        setDismissed({ sourceId: cards.sourceId, keys: [...dismissedKeys, key] });
     const isDesktop = useIsDesktop();
 
     // ARCHITECT: у сцены нет скелетона: состояние загрузки — сам репетитор в покое (project-rules §3.8).
@@ -202,110 +201,84 @@ export function LessonStage({
                   visible,
               });
 
-    // ARCHITECT: финал — персонаж по центру (x=0), под репликой одна итоговая карточка, ниже действия конца
-    // урока: «Новый урок» и тихая смена репетитора. Колонки сбоку нет, смены репетитора посреди урока нет.
-    if (terminal || wrapOffer) {
-        return (
-            <div className="flex min-h-0 flex-1 flex-col gap-4 px-3 py-4 md:px-6 lg:gap-6">
-                {stage !== null && (
-                    <StageProgress
-                        tutorName={tutor.name}
-                        goal={stage.progress.goal}
-                        rule={stage.progress.rule}
-                        messagesLeft={stage.progress.messagesLeft}
-                        completion={stage.progress.completion}
-                        onOpenHistory={onOpenHistory}
-                        historyButtonRef={historyButtonRef}
-                    />
-                )}
-
-                <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
-                    <motion.div
-                        className="flex w-full justify-center"
-                        animate={{ x: 0 }}
-                        transition={reducedMotion ? { duration: 0 } : TRANSITION}
+    // ARCHITECT: очередь карточек решает видимость колонки: пустая очередь возвращает персонажа в центр.
+    const hasCards = firstPendingSection(cards, dismissedKeys) !== null;
+    // ARCHITECT: в финале колонка нужна и без карточки: под карточкой итога живёт панель действий конца урока.
+    const columnVisible = hasCards || terminal || wrapOffer;
+    // ARCHITECT: панель действий конца урока — одна разметка на два места: под карточкой итога в колонке и под
+    // репликой, когда серверного stage нет и колонки тоже.
+    const finalActions =
+        terminal || wrapOffer ? (
+            <div className="flex flex-col gap-2">
+                <p className="text-center text-xs text-[#f0f0f5]/40">
+                    {t(wrapOffer ? "wrap.offerHint" : "wrap.terminal")}
+                </p>
+                {wrapOffer && (
+                    <button
+                        type="button"
+                        aria-label={t("wrap.consolidate")}
+                        disabled={busy}
+                        onClick={onConsolidate}
+                        className={FINAL_PRIMARY_BUTTON}
                     >
-                        <div className="flex h-[36dvh] justify-center lg:h-[42dvh] lg:max-h-[400px]">
-                            <TutorPresence
-                                tutor={tutor}
-                                pose={pose}
-                                reducedMotion={reducedMotion}
-                                visible={visible}
-                                className="aspect-square h-full"
-                            />
-                        </div>
-                    </motion.div>
+                        {t("wrap.consolidate")}
+                    </button>
+                )}
+                <button
+                    type="button"
+                    data-testid="stage-new-lesson-button"
+                    aria-label={t("wrap.newLesson")}
+                    disabled={busy}
+                    onClick={onNewLesson}
+                    className={FINAL_ACTION_BUTTON}
+                >
+                    {t("wrap.newLesson")}
+                </button>
+                <button
+                    ref={switchButtonRef}
+                    type="button"
+                    data-testid="stage-tutor-switch-button"
+                    aria-label={t("tutorSwitch.open")}
+                    onClick={onSwitchTutor}
+                    className={FINAL_QUIET_BUTTON}
+                >
+                    {t("tutorSwitch.open")}
+                </button>
+            </div>
+        ) : null;
 
+    // ARCHITECT: пустой сцены нет, пока есть реплика или очередь карточек: без серверного stage персонаж
+    // стоит по центру с репликой, без полосы и колонки (§ старт не пустой).
+    if (stage === null) {
+        if (tutorLine === "" && !columnVisible) return <StageEmpty />;
+
+        return (
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-3 py-4 md:px-6">
+                <div className="flex h-[36dvh] justify-center lg:h-[56dvh] lg:max-h-[520px]">
+                    <TutorPresence
+                        tutor={tutor}
+                        pose={IDLE_POSE}
+                        reducedMotion={reducedMotion}
+                        visible={visible}
+                        className="aspect-square h-full"
+                    />
+                </div>
+
+                {tutorLine !== "" && (
                     <p
                         aria-live="polite"
                         className="max-w-prose whitespace-pre-wrap text-center text-base text-[#f0f0f5]/90 md:text-lg"
                     >
                         {tutorLine}
                     </p>
+                )}
 
-                    {/* ARCHITECT: одна итоговая карточка на всю ширину сцены: те же слова с сервера, что и в колонке. */}
-                    {cards.words.length > 0 && (
-                        <div className="w-full max-w-prose">
-                            <StageCards
-                                model={cards}
-                                order={["wrap"]}
-                                activeKind="wrap"
-                                correctionIds={[]}
-                                focusedCorrectionId={null}
-                                reducedMotion={reducedMotion}
-                            />
-                        </div>
-                    )}
-
-                    <div className="flex w-full flex-col items-center gap-3">
-                        <p className="text-center text-xs text-[#f0f0f5]/40">
-                            {t(wrapOffer ? "wrap.offerHint" : "wrap.terminal")}
-                        </p>
-                        <div className="flex flex-wrap items-center justify-center gap-3">
-                            {wrapOffer && (
-                                <button
-                                    type="button"
-                                    aria-label={t("wrap.consolidate")}
-                                    disabled={busy}
-                                    onClick={onConsolidate}
-                                    className={FINAL_PRIMARY_BUTTON}
-                                >
-                                    {t("wrap.consolidate")}
-                                </button>
-                            )}
-                            <button
-                                type="button"
-                                data-testid="stage-new-lesson-button"
-                                aria-label={t("wrap.newLesson")}
-                                disabled={busy}
-                                onClick={onNewLesson}
-                                className={FINAL_ACTION_BUTTON}
-                            >
-                                {t("wrap.newLesson")}
-                            </button>
-                            <button
-                                ref={switchButtonRef}
-                                type="button"
-                                data-testid="stage-tutor-switch-button"
-                                aria-label={t("tutorSwitch.open")}
-                                onClick={onSwitchTutor}
-                                className={FINAL_QUIET_BUTTON}
-                            >
-                                {t("tutorSwitch.open")}
-                            </button>
-                        </div>
-                    </div>
-                </div>
+                {finalActions !== null && (
+                    <div className="mt-4 w-full max-w-prose">{finalActions}</div>
+                )}
             </div>
         );
     }
-
-    if (stage === null) return <StageEmpty />;
-
-    const hasCards = stage.cards.length > 0 || cardsPresent(cards);
-
-    // ARCHITECT: пустое состояние — только когда нет ни реплики, ни карточек (§3.11).
-    if (tutorLine === "" && !hasCards) return <StageEmpty />;
 
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-4 px-3 py-4 md:px-6 lg:gap-6">
@@ -322,20 +295,20 @@ export function LessonStage({
             <div
                 className={cn(
                     "grid min-h-0 flex-1 grid-cols-1 gap-4 lg:gap-6",
-                    hasCards && "lg:grid-cols-3"
+                    columnVisible && "lg:grid-cols-3"
                 )}
             >
                 <div
                     className={cn(
                         "flex min-h-0 flex-col items-center justify-center",
-                        hasCards && "lg:col-span-2"
+                        columnVisible && "lg:col-span-2"
                     )}
                 >
                     {/* ARCHITECT: позиция (x) — единственный трансформ обёртки: два трансформа на одном
                         элементе запрещены (§7.3). */}
                     <motion.div
                         className="flex w-full justify-center"
-                        animate={{ x: hasCards ? -32 : 0 }}
+                        animate={{ x: columnVisible ? -32 : 0 }}
                         transition={reducedMotion ? { duration: 0 } : TRANSITION}
                     >
                         {/* ARCHITECT: значения дублируют SIZES из tokens, произвольные dvh неизбежны
@@ -343,7 +316,7 @@ export function LessonStage({
                         <div
                             className={cn(
                                 "flex justify-center",
-                                hasCards
+                                columnVisible
                                     ? "h-[36dvh] lg:h-[42dvh] lg:max-h-[400px]"
                                     : "h-[36dvh] lg:h-[56dvh] lg:max-h-[520px]"
                             )}
@@ -376,13 +349,14 @@ export function LessonStage({
                     </div>
                 </div>
 
-                {/* ARCHITECT: колонка существует только при карточках: без них сцена — один столбец по
-                    центру. Волосяной разделитель с затуханием к краям отделяет сцену от колонки: desktop —
-                    вертикальная линия слева, mobile — горизонтальная сверху. */}
-                {hasCards && (
+                {/* ARCHITECT: колонка существует, пока очередь карточек не пуста: одна карточка по центру высоты,
+                    отступ от разделителя на desktop и сверху на mobile. Действия финала живут под карточкой
+                    итога внутри той же колонки, а не под персонажем. Волосяной разделитель с затуханием к краям
+                    отделяет сцену от колонки: desktop — вертикальная линия слева, mobile — горизонтальная сверху. */}
+                {columnVisible && (
                     <div
                         data-testid="stage-cards-column"
-                        className="thin-scroll relative min-h-0 max-h-[46dvh] overflow-y-auto lg:col-span-1 lg:max-h-none lg:max-w-md"
+                        className="relative flex min-h-0 max-h-[46dvh] flex-col pt-4 lg:col-span-1 lg:max-h-none lg:max-w-md lg:pl-6"
                     >
                         <span
                             aria-hidden="true"
@@ -394,14 +368,18 @@ export function LessonStage({
                         />
                         <StageCards
                             model={cards}
-                            order={stage.cards.map((card) => card.kind)}
-                            activeKind={stage.cards.find((card) => card.active)?.kind ?? null}
                             correctionIds={
                                 stage.annotation?.spans.map((span) => span.correctionId) ?? []
                             }
                             focusedCorrectionId={focusedCorrectionId}
+                            dismissedKeys={dismissedKeys}
+                            onDismiss={dismiss}
                             reducedMotion={reducedMotion}
                         />
+
+                        {/* ARCHITECT: панель действий конца урока стоит под карточкой итога в колонке: «Новый
+                            урок» и тихая смена репетитора; при офере — ещё и «Закрепить». */}
+                        {finalActions !== null && <div className="mt-4">{finalActions}</div>}
                     </div>
                 )}
             </div>

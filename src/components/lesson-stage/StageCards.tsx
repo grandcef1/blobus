@@ -1,9 +1,10 @@
-// ARCHITECT: колонка карточек — не карточка: обычный скроллируемый контейнер gap-6. Содержимое рисуют
-// существующие компоненты чата тем же view-model, что RealChatView строит из серверного message-payload.
-// ARCHITECT: развёрнута одна карточка (с active с сервера, иначе первая), остальные — строка с заголовком и
-// разворотом по клику; порядок секций фиксирован: исправление, задание, слово, итог.
+// ARCHITECT: колонка карточек — очередь одной карточки: показывается ровно один раздел, следующий появляется
+// после закрытия предыдущего (ответ на задание или тихое «Понятно» у разбора). Порядок очереди фиксирован:
+// разбор, задание, слово, итог; свёрнутых строк и стопки карточек больше нет.
+// ARCHITECT: содержимое рисуют существующие компоненты чата тем же view-model, что RealChatView строит из
+// серверного message-payload. Клик по аннотации перебивает очередь и показывает нужный разбор.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -21,10 +22,15 @@ import { QuizRow } from "@/components/chat/messages/QuizRow";
 import { VocabRow } from "@/components/chat/messages/VocabRow";
 import { LessonWrapBlock } from "@/components/chat/LessonWrapBlock";
 import type { StageCard } from "@/lib/lesson-stage/contract";
+import { cn } from "@/lib/utils";
 import type { EnglishLevel } from "@/types/onboarding";
 
-/** Фиксированный порядок секций: он же порядок серверного buildStage. */
+/** Фиксированный порядок очереди: он же порядок приоритета разделов. */
 const FIXED_ORDER: readonly StageCard["kind"][] = ["correction", "quiz", "word", "wrap"];
+
+/** Тихая текстовая кнопка карточки: «Понятно» закрывает разбор и открывает следующий раздел очереди. */
+const CARD_MUTED =
+    "flex min-h-11 items-center text-xs text-[#f0f0f5]/50 transition-colors hover:text-[#f0f0f5]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]/60";
 
 /** View-model колонки: собран из серверного message-payload последнего ответа репетитора. */
 export interface StageCardsModel {
@@ -36,6 +42,8 @@ export interface StageCardsModel {
     readonly plan: ChatLessonPlan | null;
     /** Реплика ученика: источник пары «как было — как верно» в правке. */
     readonly source: string | null;
+    /** id источника очереди (serverId ответа): по его смене закрытые разборы сбрасываются. */
+    readonly sourceId: string | null;
     readonly level: EnglishLevel | null;
     /** Терминальное состояние урока: блок слов финала рисуется только тогда (§16.6). */
     readonly terminal: boolean;
@@ -45,35 +53,29 @@ export interface StageCardsModel {
 
 export interface StageCardsProps {
     readonly model: StageCardsModel;
-    /** Порядок секций из stage.cards; пусто — берётся фиксированный порядок. */
-    readonly order: readonly StageCard["kind"][];
-    /** Развёрнутая карточка с сервера (active у stage.cards); null — разворачивается первая. */
-    readonly activeKind: StageCard["kind"] | null;
     /** id разборов из аннотации: ими разборы размечаются, чтобы фокус нашёл нужный. */
     readonly correctionIds: readonly string[];
-    /** Разбор, к которому увёл клик по аннотации: колонка разворачивает, прокручивает и фокусирует его. */
+    /** Разбор, к которому увёл клик по аннотации: очередь показывает его, а не первый незакрытый. */
     readonly focusedCorrectionId: string | null;
+    /** Ключи закрытых разборов: очередь их пропускает, пока не сменится источник хода. */
+    readonly dismissedKeys: readonly string[];
+    /** Разбор закрыт кнопкой «Понятно»: очередь открывает следующий раздел. */
+    readonly onDismiss: (key: string) => void;
     readonly reducedMotion: boolean;
 }
 
-/** Секция колонки: узел карточки, её вид и id разбора из аннотации. */
-interface Section {
+/** Раздел очереди: узел карточки, её вид и id разбора из аннотации. */
+export interface Section {
     readonly key: string;
     readonly kind: StageCard["kind"];
     readonly correctionId: string | null;
     readonly node: ReactNode;
 }
 
-/** Свёрнутая карточка: одна строка с заголовком, разворот по клику. */
-const COLLAPSED_ROW =
-    "flex min-h-11 w-full items-center rounded-2xl border border-white/5 bg-white/[0.02] px-5 py-3 text-left text-sm text-[#f0f0f5]/70 transition-colors hover:border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]";
-
-function sectionsFor(
-    model: StageCardsModel,
-    order: readonly StageCard["kind"][],
-    correctionIds: readonly string[]
-): Section[] {
+/** Разделы модели в порядке очереди: в финале рисуется только итоговая карточка. */
+function sectionsFor(model: StageCardsModel, correctionIds: readonly string[]): Section[] {
     const sections: Section[] = [];
+    const order: readonly StageCard["kind"][] = model.terminal ? ["wrap"] : FIXED_ORDER;
 
     for (const kind of order) {
         switch (kind) {
@@ -136,32 +138,52 @@ function sectionsFor(
     return sections;
 }
 
+/** Задание закрыто: ответ дан или сервер раскрыл верный вариант (§спец. 9). */
+function quizClosed(state: ChatQuizState | null): boolean {
+    return state !== null && (state.answered || state.revealed);
+}
+
+/** Первый незакрытый раздел очереди: разбор закрывается локально, задание — ответом, слово и итог — нет. */
+// ARCHITECT: очередь карточек — чистая функция рядом с компонентом: вынесена сюда по списку файлов ТЗ-14,
+// поэтому fast-refresh для одного экспорта отключён точечно (файл экспортирует компонент и этот хелпер).
+// eslint-disable-next-line react-refresh/only-export-components
+export function firstPendingSection(
+    model: StageCardsModel,
+    dismissedKeys: readonly string[]
+): Section | null {
+    for (const section of sectionsFor(model, [])) {
+        if (section.kind === "correction" && dismissedKeys.includes(section.key)) continue;
+        if (section.kind === "quiz" && quizClosed(model.quizState)) continue;
+        return section;
+    }
+
+    return null;
+}
+
 export function StageCards({
     model,
-    order: requestedOrder,
-    activeKind,
     correctionIds,
     focusedCorrectionId,
+    dismissedKeys,
+    onDismiss,
     reducedMotion,
 }: StageCardsProps) {
     const { t } = useTranslation("chat");
-    const { t: tCommon } = useTranslation("common");
-    // ARCHITECT: в финале рендерится только итоговая карточка: порядок и логика остальных состояний не меняются.
-    const order: readonly StageCard["kind"][] = model.terminal
-        ? ["wrap"]
-        : requestedOrder.length > 0
-          ? requestedOrder
-          : FIXED_ORDER;
-    const sections = sectionsFor(model, order, correctionIds);
     const containerRef = useRef<HTMLDivElement>(null);
-    const [expandedKey, setExpandedKey] = useState<string | null>(null);
-    const focusedSection = sections.find((section) => section.correctionId === focusedCorrectionId);
-    const defaultSection = sections.find((section) => section.kind === activeKind) ?? sections[0];
-    const expanded = expandedKey ?? focusedSection?.key ?? defaultSection?.key ?? null;
+    const sections = sectionsFor(model, correctionIds);
+    const pending = firstPendingSection(model, dismissedKeys);
+    // ARCHITECT: разбор из аннотации перебивает очередь — он выводится из focusedCorrectionId, а не из порядка;
+    // закрытый разбор очередь больше не показывает.
+    const focused =
+        focusedCorrectionId === null
+            ? undefined
+            : sections.find((section) => section.correctionId === focusedCorrectionId);
+    const active =
+        focused !== undefined && !dismissedKeys.includes(focused.key) ? focused : pending;
+    const activeKey = active?.key ?? null;
 
-    // ARCHITECT: разбор из аннотации разворачивается без состояния — он выводится из focusedCorrectionId, а
-    // клик по строке лишь перебивает выбор. Прокрутка и фокус — сама обратная связь, подсветки нет.
-    // tabIndex -1 делает обёртку фокусируемой, не включая её в порядок табуляции.
+    // ARCHITECT: прокрутка и фокус — сама обратная связь, подсветки нет; tabIndex -1 делает обёртку
+    // фокусируемой, не включая её в порядок табуляции.
     useEffect(() => {
         if (focusedCorrectionId === null) return;
 
@@ -178,56 +200,38 @@ export function StageCards({
             });
 
         node.focus();
-    }, [focusedCorrectionId, expanded, reducedMotion]);
+    }, [focusedCorrectionId, activeKey, reducedMotion]);
 
-    if (sections.length === 0) return null;
-
-    const titleFor = (kind: StageCard["kind"]): string => {
-        switch (kind) {
-            case "correction":
-                return tCommon("correction.title");
-            case "quiz":
-                return t("quiz.title");
-            case "word":
-                return t("vocabularyCard.newWord");
-            case "wrap":
-                return t("wrap.doneTitle");
-        }
-    };
+    if (active === null) return null;
 
     return (
         <div
             ref={containerRef}
-            className="thin-scroll flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto"
+            className="thin-scroll flex min-h-0 flex-1 flex-col justify-center gap-6 overflow-y-auto"
         >
-            {sections.map((section, index) => (
-                <motion.div
-                    key={section.key}
-                    data-testid="stage-card"
-                    data-correction-id={section.correctionId ?? undefined}
-                    tabIndex={section.correctionId === null ? undefined : -1}
-                    initial={reducedMotion ? false : { opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={
-                        reducedMotion
-                            ? { duration: 0 }
-                            : { duration: 0.28, delay: index * 0.06, ease: "easeOut" }
-                    }
-                >
-                    {section.key === expanded ? (
-                        section.node
-                    ) : (
-                        <button
-                            type="button"
-                            data-testid="stage-card-collapsed"
-                            onClick={() => setExpandedKey(section.key)}
-                            className={COLLAPSED_ROW}
-                        >
-                            {titleFor(section.kind)}
-                        </button>
-                    )}
-                </motion.div>
-            ))}
+            <motion.div
+                key={active.key}
+                data-testid="stage-card"
+                data-correction-id={active.correctionId ?? undefined}
+                tabIndex={active.correctionId === null ? undefined : -1}
+                initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={reducedMotion ? { duration: 0 } : { duration: 0.28, ease: "easeOut" }}
+            >
+                {active.node}
+
+                {/* ARCHITECT: тихое «Понятно» закрывает разбор и открывает следующий раздел очереди. */}
+                {active.kind === "correction" && (
+                    <button
+                        type="button"
+                        data-testid="stage-card-understood"
+                        onClick={() => onDismiss(active.key)}
+                        className={cn(CARD_MUTED, "mt-2")}
+                    >
+                        {t("card.understood")}
+                    </button>
+                )}
+            </motion.div>
         </div>
     );
 }

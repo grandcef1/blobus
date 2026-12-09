@@ -1315,8 +1315,9 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
                 payload: row.payload,
                 createdAt: row.created_at,
             })),
-            // ARCHITECT: план урока отдаётся рядом с сообщениями: карточка цели восстанавливается после
-            // перезагрузки ленты без отдельного запроса, а прогресс и closed считает сервер.
+            // ARCHITECT: план урока отдаётся рядом с сообщениями тем же DTO, что у done (toLessonPlanDto):
+            // карточка цели восстанавливается после перезагрузки без отдельного запроса, а клиентский readPlan
+            // получает счётчики step/total/wordsDone/wordsTotal — без них стартовый кадр сцены не собрать.
             plan: plan === null ? null : toLessonPlanDto(plan, document?.state ?? null),
             // ARCHITECT: срок паузы — часть состояния чата: клиент блокирует композер по нему, а не по таймеру
             // в памяти вкладки.

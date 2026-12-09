@@ -5,6 +5,7 @@ import type { ChatLessonPlan, ChatOpening } from "@/api/chat";
 import { MOCK_BLOBATARS } from "@/api/mocks/blobatars";
 import { ChatInput } from "@/components/chat/ChatInput";
 import { LessonStage } from "@/components/lesson-stage/LessonStage";
+import { firstPendingSection } from "@/components/lesson-stage/StageCards";
 import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
 import type { StageDto } from "@/lib/lesson-stage/contract";
 import { buildInitialStage } from "@/lib/lesson-stage/initialStage";
@@ -87,6 +88,7 @@ const NO_CARDS: StageCardsModel = {
     words: [],
     plan: PLAN,
     source: null,
+    sourceId: "answer-1",
     level: null,
     terminal: false,
     answer: undefined,
@@ -157,7 +159,8 @@ describe("LessonStage", () => {
     it("колонка появляется при непустом stage.cards независимо от active", () => {
         const { container } = render(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "Fix it"));
 
-        expect(screen.getAllByTestId("stage-card")).toHaveLength(2);
+        // Очередь показывает ровно один раздел: разбор идёт первым, задание ждёт его закрытия.
+        expect(screen.getAllByTestId("stage-card")).toHaveLength(1);
         expect(container.querySelector('[class*="lg:grid-cols-3"]')).not.toBeNull();
     });
 
@@ -179,22 +182,48 @@ describe("LessonStage", () => {
         expect(screen.getByLabelText("Поле ввода сообщения")).toBeInTheDocument();
     });
 
-    it("развёрнута ровно одна карточка", () => {
+    it("очередь: «Понятно» закрывает разбор и открывает задание", () => {
         render(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "Fix it"));
 
-        expect(screen.getAllByTestId("stage-card")).toHaveLength(2);
-        expect(screen.getAllByTestId("stage-card-collapsed")).toHaveLength(1);
-    });
-
-    it("клик по свёрнутой карточке разворачивает её", () => {
-        render(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "Fix it"));
-
-        // По умолчанию развёрнут разбор, задание свёрнуто строкой с заголовком.
+        // Сначала показан разбор: поля ответа задания ещё нет, карточка ровно одна.
+        expect(screen.getAllByTestId("stage-card")).toHaveLength(1);
         expect(screen.queryByRole("textbox")).toBeNull();
 
-        fireEvent.click(screen.getByTestId("stage-card-collapsed"));
+        fireEvent.click(screen.getByTestId("stage-card-understood"));
 
+        // Разбор закрыт — очередь открыла задание; карточка по-прежнему одна.
+        expect(screen.getAllByTestId("stage-card")).toHaveLength(1);
         expect(screen.getByRole("textbox")).toBeInTheDocument();
+    });
+
+    it("закрытое задание закрывает очередь: колонка исчезает", () => {
+        const { container } = render(
+            stage(
+                TWO_CARDS_STAGE,
+                {
+                    ...WITH_TWO_CARDS,
+                    corrections: [],
+                    quizState: { answered: true, selected: "went", correct: true, revealed: false },
+                },
+                "Fix it"
+            )
+        );
+
+        expect(screen.queryAllByTestId("stage-card")).toHaveLength(0);
+        expect(container.querySelector('[class*="lg:grid-cols-3"]')).toBeNull();
+    });
+
+    it("смена источника сбрасывает закрытые разборы", () => {
+        const { rerender } = render(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "Fix it"));
+
+        fireEvent.click(screen.getByTestId("stage-card-understood"));
+        expect(screen.getByRole("textbox")).toBeInTheDocument();
+
+        // Новый ход (другой serverId): разбор снова первый в очереди.
+        rerender(stage(TWO_CARDS_STAGE, { ...WITH_TWO_CARDS, sourceId: "answer-2" }, "Fix it"));
+
+        expect(screen.queryByRole("textbox")).toBeNull();
+        expect(screen.getByTestId("stage-card-understood")).toBeInTheDocument();
     });
 
     it("клик по спану аннотации фокусирует разбор в колонке", () => {
@@ -239,13 +268,15 @@ describe("LessonStage", () => {
         expect(container.querySelector('[data-testid="stage-skeleton"]')).toBeNull();
     });
 
-    it("финал: одна итоговая карточка и действия конца урока, боковой колонки нет", () => {
+    it("финал: карточка итога и действия конца урока стоят в правой колонке", () => {
         render(stage(STAGE, FINAL_CARDS, "That is the lesson", false, true));
 
+        const column = screen.getByTestId("stage-cards-column");
+
         expect(screen.getAllByTestId("stage-card")).toHaveLength(1);
-        expect(screen.queryByTestId("stage-cards-column")).toBeNull();
-        expect(screen.getByTestId("stage-new-lesson-button")).toBeInTheDocument();
-        expect(screen.getByTestId("stage-tutor-switch-button")).toBeInTheDocument();
+        expect(column).toBeInTheDocument();
+        expect(column).toContainElement(screen.getByTestId("stage-new-lesson-button"));
+        expect(column).toContainElement(screen.getByTestId("stage-tutor-switch-button"));
     });
 
     it("посреди урока кнопки смены репетитора нет", () => {
@@ -253,5 +284,24 @@ describe("LessonStage", () => {
 
         expect(screen.queryByTestId("stage-tutor-switch-button")).toBeNull();
         expect(screen.getByTestId("stage-cards-column")).toBeInTheDocument();
+    });
+});
+
+describe("firstPendingSection", () => {
+    it("возвращает первый незакрытый раздел в порядке разбор → задание → слово → итог", () => {
+        expect(firstPendingSection(WITH_TWO_CARDS, [])?.kind).toBe("correction");
+        expect(firstPendingSection(WITH_TWO_CARDS, ["correction-0"])?.kind).toBe("quiz");
+        expect(firstPendingSection({ ...WITH_TWO_CARDS, corrections: [] }, [])?.kind).toBe("quiz");
+        expect(firstPendingSection(FINAL_CARDS, [])?.kind).toBe("wrap");
+        expect(firstPendingSection(NO_CARDS, [])).toBeNull();
+    });
+
+    it("слово и итог локально не закрываются", () => {
+        const word = {
+            ...NO_CARDS,
+            vocabWord: { term: "store", translation: "магазин", context: "" },
+        };
+
+        expect(firstPendingSection(word, ["word"])?.kind).toBe("word");
     });
 });

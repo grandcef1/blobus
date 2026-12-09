@@ -64,6 +64,23 @@ describe("buildInitialStage", () => {
         expect(stage.progress.messagesLeft).toBe(12);
     });
 
+    it("строит старт без карточки знакомства: сцена не пустая, карточек нет", () => {
+        const stage = buildInitialStage({ plan: PLAN, messagesLeft: 12 });
+
+        expect(isStageDto(stage)).toBe(true);
+        expect(stage.tutorEvent).toBe("greeting");
+        expect(stage.expects).toBe("text");
+        expect(stage.cards).toEqual([]);
+        expect(stage.progress.goal).toBe(PLAN.goal);
+        expect(stage.progress.wordsLearned).toBe(PLAN.wordsDone);
+    });
+
+    it("opening null читается так же, как его отсутствие", () => {
+        expect(buildInitialStage({ plan: PLAN, opening: null, messagesLeft: null })).toStrictEqual(
+            buildInitialStage({ plan: PLAN, messagesLeft: null })
+        );
+    });
+
     it("is deterministic", () => {
         expect(buildInitialStage(input)).toStrictEqual(buildInitialStage(input));
     });

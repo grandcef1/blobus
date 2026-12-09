@@ -141,7 +141,8 @@ export function StageHistoryDrawer({
                         <p className="mt-2 text-sm text-[#f0f0f5]/40">{t("history.empty")}</p>
                     ) : (
                         <ul className="mt-2 flex flex-col gap-2">
-                            {messages.map((message) => {
+                            {/* ARCHITECT: список реплик идёт от новых к старым: последняя реплика урока видна сверху. */}
+                            {[...messages].reverse().map((message) => {
                                 const kinds = cardKinds(message);
 
                                 return (

@@ -73,6 +73,8 @@ function buildStageCards(
         source,
         level,
         terminal,
+        // ARCHITECT: id источника очереди: по смене serverId карточки сбрасывают закрытые разборы (новый ход).
+        sourceId: serverId,
         answer: serverId === null ? undefined : (value) => answerQuiz(serverId, value),
     };
 }

@@ -1134,10 +1134,11 @@ function useRealChat(sessionId: string): RealChatResult {
         null
     );
     const tutorLine = lastAssistant?.content ?? "";
-    // ARCHITECT: до первого хода серверного stage нет — стартовый кадр строится из серверных plan и opening.
+    // ARCHITECT: до первого хода серверного stage нет — стартовый кадр строится из серверного plan. Карточка
+    // знакомства для старта не обязательна: пустой сцены не бывает, пока есть план урока (§ старт не пустой).
     const stage =
         live.stage ??
-        (live.plan !== null && opening !== null
+        (live.plan !== null
             ? buildInitialStage({ plan: live.plan, opening, messagesLeft: header.messagesLeft })
             : null);
 

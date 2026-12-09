@@ -90,7 +90,8 @@
     "answerLabel": "Ответ",
     "answerPlaceholder": "Введите ответ",
     "orderLabel": "Собери предложение",
-    "orderHint": "Нажимайте на слова по порядку"
+    "orderHint": "Нажимайте на слова по порядку",
+    "understood": "Понятно"
   },
   "input": {
     "placeholder": "Напишите что-нибудь",

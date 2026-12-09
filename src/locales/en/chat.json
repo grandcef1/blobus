@@ -90,7 +90,8 @@
     "answerLabel": "Answer",
     "answerPlaceholder": "Type your answer",
     "orderLabel": "Build the sentence",
-    "orderHint": "Tap the words in order"
+    "orderHint": "Tap the words in order",
+    "understood": "Got it"
   },
   "input": {
     "placeholder": "Write something",

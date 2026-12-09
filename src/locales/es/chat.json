@@ -90,7 +90,8 @@
     "answerLabel": "Respuesta",
     "answerPlaceholder": "Escribe tu respuesta",
     "orderLabel": "Forma la frase",
-    "orderHint": "Toca las palabras en orden"
+    "orderHint": "Toca las palabras en orden",
+    "understood": "Entendido"
   },
   "input": {
     "placeholder": "Escribe algo",

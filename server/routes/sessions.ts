@@ -13,7 +13,8 @@ import { releaseLesson, reserveLesson, startNextLesson } from "./chat.ts";
 import { COOKIE_NAMES, getCookie } from "../cookies.ts";
 import { validateCsrf } from "../csrf.ts";
 import { errorEnvelope } from "../http.ts";
-import { createMemoryRateLimitStore, createRateLimiter } from "../rate-limit.ts";
+import { createRateLimiter, readKey, userIpKey } from "../rate-limit.ts";
+import type { RateLimitStore } from "../rate-limit.ts";
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
 import { TUTORS, getTutorById } from "../tutorCatalog.ts";
@@ -76,8 +77,8 @@ const UpdateSessionSchema = z
     })
     .refine((value) => Object.keys(value).length > 0);
 
-// ARCHITECT: лимит чтения стоит первым middleware, чтобы поток отсекался до Supabase. Счёт в памяти —
-// дев/тесты: инстансы Vercel не делят память, прод получит общий RateLimitStore (как в profile.ts).
+// ARCHITECT: лимит чтения стоит первым middleware, чтобы поток отсекался до Supabase. Ключ чтения — общий
+// ("read:" + userId, иначе адрес): окно делится между чтениями, а не плодится на каждый маршрут.
 const READ_WINDOW_MS = 15 * 60_000;
 const READ_MAX = 60;
 // ARCHITECT: limit 50 — защита от неограниченного чтения; порядок под существующий
@@ -92,26 +93,29 @@ const WRITE_MAX = 10;
 const MANAGE_WINDOW_MS = 15 * 60_000;
 const MANAGE_MAX = 30;
 
-export function createSessionsRouter(options: { readonly env: SupabaseEnv }): Router {
-    const { env } = options;
+export function createSessionsRouter(options: {
+    readonly env: SupabaseEnv;
+    readonly store: RateLimitStore;
+}): Router {
+    const { env, store } = options;
     const router = Router();
     const readLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: READ_WINDOW_MS,
         max: READ_MAX,
-        scope: "sessions:read",
+        keyOf: readKey,
     });
     const writeLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: WRITE_WINDOW_MS,
         max: WRITE_MAX,
-        scope: "sessions:create",
+        keyOf: userIpKey("sessions:create"),
     });
     const manageLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: MANAGE_WINDOW_MS,
         max: MANAGE_MAX,
-        scope: "sessions:manage",
+        keyOf: userIpKey("sessions:manage"),
     });
     // ARCHITECT: кэш проверки токена — на экземпляр роутера: verifyAccessToken сам ограничивает срок записи
     // min от ttl кэша и exp токена.

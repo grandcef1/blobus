@@ -14,6 +14,7 @@ interface HeaderEntry {
 
 interface VercelConfig {
     readonly headers: readonly { readonly headers: readonly HeaderEntry[] }[];
+    readonly functions?: Readonly<Record<string, { readonly maxDuration?: number }>>;
 }
 
 /** Значение политики Content-Security-Policy из заголовков vercel.json. */
@@ -40,11 +41,10 @@ function directiveTokens(policy: string, name: string): string[] {
 }
 
 // ARCHITECT: файл переехал в scripts/, а конфиг лежит в корне: путь к vercel.json — на уровень выше.
-const POLICY = cspPolicy(
-    JSON.parse(
-        readFileSync(path.resolve(import.meta.dirname, "../vercel.json"), "utf8")
-    ) as VercelConfig
-);
+const CONFIG = JSON.parse(
+    readFileSync(path.resolve(import.meta.dirname, "../vercel.json"), "utf8")
+) as VercelConfig;
+const POLICY = cspPolicy(CONFIG);
 
 describe("CSP в vercel.json", () => {
     it("разрешает браузерный PKCE-обмен с origin Supabase", () => {
@@ -66,5 +66,14 @@ describe("CSP в vercel.json", () => {
 
     it("держит default-src равным 'self'", () => {
         expect(directiveTokens(POLICY, "default-src")).toEqual(["'self'"]);
+    });
+});
+
+// ARCHITECT: SSE-поток чата живёт дольше дефолтного таймаута Vercel, поэтому единственной функции API задан
+// явный maxDuration: без него прокси оборвал бы ответ модели на середине.
+describe("maxDuration в vercel.json", () => {
+    it("задаёт maxDuration 60 единственной функции api/index.mjs", () => {
+        expect(Object.keys(CONFIG.functions ?? {})).toEqual(["api/index.mjs"]);
+        expect(CONFIG.functions?.["api/index.mjs"]?.maxDuration).toBe(60);
     });
 });

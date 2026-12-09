@@ -232,6 +232,25 @@ export type Database = {
                 };
                 Relationships: [];
             };
+            rate_limits: {
+                Row: {
+                    hits: number;
+                    key: string;
+                    window_start: string;
+                };
+                ComputedFields: never;
+                Insert: {
+                    hits?: number;
+                    key: string;
+                    window_start?: string;
+                };
+                Update: {
+                    hits?: number;
+                    key?: string;
+                    window_start?: string;
+                };
+                Relationships: [];
+            };
             sessions: {
                 Row: {
                     created_at: string;
@@ -433,6 +452,10 @@ export type Database = {
                     isOneToOne: true;
                     isSetofReturn: false;
                 };
+            };
+            rate_limit_hit: {
+                Args: { p_key: string; p_max: number; p_window_ms: number };
+                Returns: boolean;
             };
             record_ai_tokens: { Args: { p_tokens: number; p_user_id: string }; Returns: Json };
             release_lesson: { Args: { p_user_id: string }; Returns: Json };

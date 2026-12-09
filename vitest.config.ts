@@ -16,6 +16,7 @@ const DB_TEST_FILES = [
     "server/clients.test.ts",
     "server/profile-avatar.test.ts",
     "server/quota.test.ts",
+    "server/rate-limit.test.ts",
     "server/rls-support.test.ts",
     "server/rls.test.ts",
     "server/supabase.test.ts",

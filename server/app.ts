@@ -6,7 +6,12 @@ import type { Express, NextFunction, Request, Response } from "express";
 import helmet from "helmet";
 import { errorEnvelope } from "./http.ts";
 import type { ErrorCode } from "./http.ts";
-import { createMemoryRateLimitStore, createRateLimiter } from "./rate-limit.ts";
+import {
+    createMemoryRateLimitStore,
+    createPostgresRateLimitStore,
+    createRateLimiter,
+    ipKey,
+} from "./rate-limit.ts";
 import type { RateLimitStore } from "./rate-limit.ts";
 import { createAuthRouter } from "./routes/auth.ts";
 import type { AuthLimiters } from "./routes/auth.ts";
@@ -19,6 +24,7 @@ import { createSettingsRouter } from "./routes/settings.ts";
 import { createTtsRouter } from "./routes/tts.ts";
 import { createTutorsRouter } from "./routes/tutors.ts";
 import { createVocabularyRouter } from "./routes/vocabulary.ts";
+import { createServiceClient } from "./supabase.ts";
 import type { SupabaseEnv } from "./supabase.ts";
 
 const SERVICE_NAME = "blobus-api";
@@ -63,33 +69,45 @@ function attachRequestId(_req: Request, res: Response, next: NextFunction): void
 }
 
 // ARCHITECT: лимиты перебора для auth-маршрутов: логин 10 за 15 минут, регистрация 5 за час, refresh 60 за
-// 15 минут, выход 30 за 15 минут (§16.4). Счёт в памяти подходит только дев-режиму и тестам: инстансы Vercel
-// не делят память, а для прода тот же интерфейс RateLimitStore реализует общий счётчик.
+// 15 минут, выход 30 за 15 минут (§16.4). Общий store делят все эндпоинты, поэтому ключ каждого включает свой
+// эндпоинт, а не общий "auth:ip": иначе маленький лимит регистрации гасил бы логин и onboarding.
 const HOUR_MS = 60 * 60_000;
 const QUARTER_HOUR_MS = 15 * 60_000;
 
 function createAuthLimiters(store: RateLimitStore): AuthLimiters {
     return {
-        signup: createRateLimiter({ store, windowMs: HOUR_MS, max: 5, scope: "auth:signup" }),
+        signup: createRateLimiter({
+            store,
+            windowMs: HOUR_MS,
+            max: 5,
+            keyOf: ipKey("auth:signup"),
+        }),
         login: createRateLimiter({
             store,
             windowMs: QUARTER_HOUR_MS,
             max: 10,
-            scope: "auth:login",
+            keyOf: ipKey("auth:login"),
         }),
         refresh: createRateLimiter({
             store,
             windowMs: QUARTER_HOUR_MS,
             max: 60,
-            scope: "auth:refresh",
+            keyOf: ipKey("auth:refresh"),
         }),
         logout: createRateLimiter({
             store,
             windowMs: QUARTER_HOUR_MS,
             max: 30,
-            scope: "auth:logout",
+            keyOf: ipKey("auth:logout"),
         }),
     };
+}
+
+// ARCHITECT: явный прод-флаг: только production получает общий Postgres-стор, поэтому окна лимитов переживают
+// cold start и делятся между инстансами. Тесты и локальная разработка считают в памяти экземпляра — иначе
+// посторонние запросы одного прогона делили бы окна и краснели бы на 429.
+function isProductionEnv(env: SupabaseEnv): boolean {
+    return (env as { readonly NODE_ENV?: unknown }).NODE_ENV === "production";
 }
 
 // ARCHITECT: Supabase-окружение приходит параметром, а не читается здесь: единственная точка чтения
@@ -124,10 +142,13 @@ export function buildApp(registerRoutes?: (app: Express) => void, env?: Supabase
     // лимитер → validateCsrf → обработчик задан внутри роутера, поэтому CSRF-проверка стоит перед каждым
     // auth-обработчиком, а не только перед выбранными.
     if (env !== undefined) {
-        app.use(
-            "/api/auth",
-            createAuthRouter({ env, limiters: createAuthLimiters(createMemoryRateLimitStore()) })
-        );
+        // ARCHITECT: composition root лимитеров: прод строит общий Postgres-стор из сервисного клиента, а
+        // dev/тесты — memory-стор. Один store идёт во все роутеры, поэтому окна видны между маршрутами.
+        const store: RateLimitStore = isProductionEnv(env)
+            ? createPostgresRateLimitStore(createServiceClient(env))
+            : createMemoryRateLimitStore();
+
+        app.use("/api/auth", createAuthRouter({ env, limiters: createAuthLimiters(store), store }));
         // ARCHITECT: доменные роутеры чтения монтируются рядом с auth, до шва registerRoutes и 404-fallback.
         // ARCHITECT: тест уровня — первый доменный роутер с записью: уровень и балл считает сервер, поэтому
         // внутри роутера свои лимитеры чтения и отправки.
@@ -137,8 +158,8 @@ export function buildApp(registerRoutes?: (app: Express) => void, env?: Supabase
         app.use("/api/progress", createProgressRouter({ env }));
         // ARCHITECT: чат — единственный роутер с заказом модели: ключ OpenRouter приходит в env из
         // composition root, а без ключа роутер остаётся в fail-closed (500) и доступа не открывает.
-        app.use("/api/chat", createChatRouter({ env }));
-        app.use("/api/sessions", createSessionsRouter({ env }));
+        app.use("/api/chat", createChatRouter({ env, store }));
+        app.use("/api/sessions", createSessionsRouter({ env, store }));
         app.use("/api/settings", createSettingsRouter({ env }));
         // ARCHITECT: озвучка ответа — платный путь: ключ приходит тем же env, а без ключа роутер остаётся
         // в fail-closed (500) и доступа к синтезу не открывает.

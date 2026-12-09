@@ -515,6 +515,16 @@ describe("streamChatReply", () => {
 
         expect(messages[0]?.opening?.example).toBe("I usually walk to work.");
     });
+
+    it("2.16 opening с нестроковым example отвергается", async () => {
+        historyWithOpening({ ...OPENING, example: 42 });
+
+        const { fetchChatHistory } = await import("@/api/chat");
+        const { messages } = await fetchChatHistory(SESSION_ID);
+
+        // Нестроковый не-null тип — битая карточка: кадр отвергается целиком, а не приводится к пустой строке.
+        expect(messages[0]?.opening).toBeNull();
+    });
 });
 
 /** План урока из конверта старта и продления: ровно те поля, что сервер отдаёт карточке цели. */

@@ -10,7 +10,8 @@ import { createInMemoryTokenCache, verifyAccessToken } from "../auth.ts";
 import { COOKIE_NAMES, clearCookie, getCookie, setCookie } from "../cookies.ts";
 import { attachCsrfToken, createCsrfToken, validateCsrf } from "../csrf.ts";
 import { errorEnvelope } from "../http.ts";
-import { createMemoryRateLimitStore, createRateLimiter } from "../rate-limit.ts";
+import { createRateLimiter, ipKey } from "../rate-limit.ts";
+import type { RateLimitStore } from "../rate-limit.ts";
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
 
@@ -75,6 +76,8 @@ export interface AuthLimiters {
 export interface AuthRouterOptions {
     readonly env: SupabaseEnv;
     readonly limiters: AuthLimiters;
+    /** Общий стор лимитов из composition root: инстансы делят окна в проде, memory — в dev/тестах. */
+    readonly store: RateLimitStore;
 }
 
 // ARCHITECT: анонимный клиент — тот же user-клиент с publishable-ключом в роли Bearer: signUp,
@@ -155,30 +158,29 @@ async function fetchOnboardingCompleted(
 }
 
 // ARCHITECT: лимит обмена OAuth-парой живёт здесь, а не рядом с остальными лимитерами: app.ts вне задачи, а
-// ключ маршрута и его защита должны читаться вместе. Счёт в памяти — как у прочих лимитов (только дев-режим
-// и тесты: инстансы Vercel не делят память, прод получит общий RateLimitStore).
+// ключ маршрута и его защита должны читаться вместе. Общий стор приходит из options, поэтому прод считает
+// между инстансами, а тесты и dev — в памяти экземпляра.
 const OAUTH_EXCHANGE_WINDOW_MS = 15 * 60_000;
 const OAUTH_EXCHANGE_MAX = 20;
 
 // ARCHITECT: лимит отметки завершения онбординга живёт здесь же и inline по образцу exchangeLimiter.
-// Счёт в памяти — дев/тесты: инстансы Vercel не делят память, прод получит общий RateLimitStore.
 const ONBOARDING_COMPLETE_WINDOW_MS = 15 * 60_000;
 const ONBOARDING_COMPLETE_MAX = 10;
 
 export function createAuthRouter(options: AuthRouterOptions): Router {
-    const { env, limiters } = options;
+    const { env, limiters, store } = options;
     const router = Router();
     const exchangeLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: OAUTH_EXCHANGE_WINDOW_MS,
         max: OAUTH_EXCHANGE_MAX,
-        scope: "auth:oauth-exchange",
+        keyOf: ipKey("auth:oauth-exchange"),
     });
     const onboardingCompleteLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: ONBOARDING_COMPLETE_WINDOW_MS,
         max: ONBOARDING_COMPLETE_MAX,
-        scope: "auth:onboarding-complete",
+        keyOf: ipKey("auth:onboarding-complete"),
     });
     // ARCHITECT: кэш проверки токена — на экземпляр приложения: /me не ходит в Supabase на каждый запрос,
     // а срок записи ограничивает сам verifyAccessToken (min от ttl кэша и exp токена).

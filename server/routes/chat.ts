@@ -105,7 +105,8 @@ import type { QuizState } from "../chat/turnMachine.ts";
 import { COOKIE_NAMES, getCookie } from "../cookies.ts";
 import { validateCsrf } from "../csrf.ts";
 import { errorEnvelope } from "../http.ts";
-import { createMemoryRateLimitStore, createRateLimiter } from "../rate-limit.ts";
+import { createRateLimiter, readKey, userIpKey } from "../rate-limit.ts";
+import type { RateLimitStore } from "../rate-limit.ts";
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
 import { getTutorById } from "../tutorCatalog.ts";
@@ -1175,41 +1176,45 @@ function headerCounters(
     };
 }
 
-export function createChatRouter(options: { readonly env: ChatEnv }): Router {
-    const { env } = options;
+export function createChatRouter(options: {
+    readonly env: ChatEnv;
+    readonly store: RateLimitStore;
+}): Router {
+    const { env, store } = options;
     const router = Router();
-    const store = createMemoryRateLimitStore();
     // ARCHITECT: порядок middleware — лимитер, потом CSRF, потом обработчик: поток без CSRF-пары
     // отсекается до Supabase и до заказа модели (как в sessions.ts).
+    // ARCHITECT: ключ сообщения и ответа викторины — "chat:" + userId (иначе адрес): отправка считается на
+    // пользователя, поэтому за NAT лимит не делится на всех, а общий стор переживает cold start (§16.7).
     const burstLimiter = createRateLimiter({
         store,
         windowMs: CHAT_WINDOW_MS,
         max: CHAT_MAX,
-        scope: "chat:message",
+        keyOf: userIpKey("chat"),
     });
-    // ARCHITECT: чтение истории лимитируется отдельным scope: отправка сообщения платная, чтение — нет, и общий
+    // ARCHITECT: чтение истории лимитируется ключом чтения: отправка сообщения платная, чтение — нет, и общий
     // счётчик позволил бы вычитывать историю вместо ответов модели.
     const historyLimiter = createRateLimiter({
         store,
         windowMs: READ_WINDOW_MS,
         max: READ_MAX,
-        scope: "chat:history",
+        keyOf: readKey,
     });
-    // ARCHITECT: ответ на викторину не расходует сообщение, но лимитируется своим окном: иначе карточку можно
-    // было бы перебирать сколько угодно раз (§16.7).
+    // ARCHITECT: ответ на викторину не расходует сообщение, но считается тем же ключом "chat:" + userId, что и
+    // отправка: иначе карточку можно было бы перебирать сколько угодно раз (§16.7).
     const quizLimiter = createRateLimiter({
         store,
         windowMs: CHAT_WINDOW_MS,
         max: CHAT_MAX,
-        scope: "chat:quiz",
+        keyOf: userIpKey("chat"),
     });
-    // ARCHITECT: продление урока и старт нового урока не расходуют сообщение, но лимитируются своим окном:
+    // ARCHITECT: продление урока и старт нового урока не расходуют сообщение, но лимитируются своим ключом:
     // иначе офер закрепления можно было бы продлевать в цикле (§16.7).
     const lessonLimiter = createRateLimiter({
         store,
         windowMs: CHAT_WINDOW_MS,
         max: CHAT_MAX,
-        scope: "chat:lesson",
+        keyOf: userIpKey("chat:lesson"),
     });
     // ARCHITECT: кэш проверки токена — на экземпляр роутера: verifyAccessToken сам ограничивает срок записи
     // min от ttl кэша и exp токена.
@@ -1583,16 +1588,6 @@ export function createChatRouter(options: { readonly env: ChatEnv }): Router {
         } catch {
             // ARCHITECT: просроченный, поддельный и чужой токен отвечают одинаково, без деталей (§16.4).
             res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
-
-        // ARCHITECT: middleware считает по IP, а здесь — по пользователю: за общим адресом (офис, NAT)
-        // лимит по IP делил бы шесть сообщений на всех, поэтому ключ строится из проверенного userId.
-        const burst = await store.hit(`chat:user:${payload.userId}`, CHAT_WINDOW_MS);
-
-        if (burst.count > CHAT_MAX) {
-            res.setHeader("Retry-After", String(Math.max(1, Math.ceil(burst.resetMs / 1000))));
-            res.status(429).json(errorEnvelope("RATE_LIMITED", res));
             return;
         }
 

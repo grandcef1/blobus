@@ -690,13 +690,15 @@ function readOpening(value: unknown): ChatOpening | null {
     const rule = readString(record.rule, 400);
     const scene = readString(record.scene, 400);
     const task = readString(record.task, 300);
-    const example = readString(record.example, 300);
+    const example = readOptionalString(record.example, 300) ?? "";
     const rawTranslation = record.translation;
     const translation = rawTranslation === null ? null : readString(rawTranslation, 300);
     const traits = readStringList(record.traits, 64, 3);
 
     if (tutorId === null || mode === null || goal === null || rule === null) return null;
-    if (scene === null || task === null || example === null) return null;
+    // ARCHITECT: example не отвергает кадр: сервер пишет example: "" по контракту ТЗ-9, поэтому пустое значение
+    // читается как «примера нет», а не как битая карточка (§16.8).
+    if (scene === null || task === null) return null;
     if (translation === null && rawTranslation !== null) return null;
     if (traits === null || traits.length < 2) return null;
 

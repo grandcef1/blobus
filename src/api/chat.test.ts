@@ -456,6 +456,65 @@ describe("streamChatReply", () => {
         expect(legacy.reply.followUp).toBeNull();
         expect(legacy.reply.plan).toBeNull();
     });
+
+    // ARCHITECT: карточка знакомства — строгая форма ровно из девяти полей; пустой example (сервер пишет "" по
+    // контракту ТЗ-9) кадр не отвергает, а карточки без ключа example нет (§16.8).
+    const OPENING = {
+        tutorId: "miya",
+        mode: "Разговор",
+        goal: "speak about your day",
+        rule: "Present Simple",
+        scene: "аэропорт",
+        task: "I usually ___.",
+        example: "",
+        translation: "Обычно я хожу на работу пешком.",
+        traits: ["отзывчивая", "мягкая", "замечает мелочи"],
+    };
+
+    function historyWithOpening(opening: unknown): void {
+        apiFetchMock.mockResolvedValue({
+            messages: [
+                {
+                    id: "5c1f8d42-1a3e-4b7c-9f2a-6d0e3b8c4a02",
+                    role: "assistant",
+                    content: "Hello",
+                    payload: { opening },
+                },
+            ],
+        });
+    }
+
+    it("2.13 opening с пустым example читается", async () => {
+        historyWithOpening(OPENING);
+
+        const { fetchChatHistory } = await import("@/api/chat");
+        const { messages } = await fetchChatHistory(SESSION_ID);
+
+        expect(messages[0]?.opening?.example).toBe("");
+        expect(messages[0]?.opening?.task).toBe("I usually ___.");
+    });
+
+    it("2.14 opening без ключа example отвергается: форма неполная", async () => {
+        const withoutExample: Record<string, unknown> = { ...OPENING };
+
+        delete withoutExample.example;
+        historyWithOpening(withoutExample);
+
+        const { fetchChatHistory } = await import("@/api/chat");
+        const { messages } = await fetchChatHistory(SESSION_ID);
+
+        // Ровно девять ключей контракта: без example карточки нет, пузырь остаётся текстом.
+        expect(messages[0]?.opening).toBeNull();
+    });
+
+    it("2.15 opening с непустым example читается", async () => {
+        historyWithOpening({ ...OPENING, example: "I usually walk to work." });
+
+        const { fetchChatHistory } = await import("@/api/chat");
+        const { messages } = await fetchChatHistory(SESSION_ID);
+
+        expect(messages[0]?.opening?.example).toBe("I usually walk to work.");
+    });
 });
 
 /** План урока из конверта старта и продления: ровно те поля, что сервер отдаёт карточке цели. */

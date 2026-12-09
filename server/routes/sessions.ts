@@ -470,9 +470,23 @@ export function createSessionsRouter(options: { readonly env: SupabaseEnv }): Ro
             return;
         }
 
+        // ARCHITECT: сброс создаёт новый урок с приветствием, поэтому квота урока резервируется ДО очистки: при
+        // исчерпанном дне или месяце отказ 429 не трогает старую историю, а новых строк в БД не появляется.
+        const quota = await reserveLesson(service, payload.userId);
+
+        if (quota !== null) {
+            res.status(429).json(errorEnvelope(quota, res));
+            return;
+        }
+
         const cleared = await service.from("lessons").delete().eq("session_id", current.data.id);
 
-        if (cleared.error !== null) throw cleared.error;
+        // ARCHITECT: сбой очистки после резерва — урок, ради которого резерв брался, не появится: возвращаем
+        // квоту, чтобы неудача не съедала дневной или месячный лимит.
+        if (cleared.error !== null) {
+            await releaseLesson(service, payload.userId).catch(() => undefined);
+            throw cleared.error;
+        }
 
         const tutor = getTutorById(current.data.tutor_id);
 
@@ -482,9 +496,10 @@ export function createSessionsRouter(options: { readonly env: SupabaseEnv }): Ro
                 sessionId: current.data.id,
                 tutor,
                 mode: current.data.mode,
-            }).catch(() =>
-                console.log(JSON.stringify({ level: "warn", msg: "chat.greeting_failed" }))
-            );
+            }).catch(async () => {
+                await releaseLesson(service, payload.userId).catch(() => undefined);
+                console.log(JSON.stringify({ level: "warn", msg: "chat.greeting_failed" }));
+            });
         }
 
         res.status(200).json({ status: "ok" });

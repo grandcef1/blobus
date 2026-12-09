@@ -1293,4 +1293,64 @@ describe("POST /api/sessions/:id/reset", () => {
             expect(await historyCounts(sessionId)).toEqual({ lessons: 1, messages: 1 });
         });
     }, 30_000);
+
+    // ARCHITECT: негатив квоты на сброс: резерв берётся ДО очистки, поэтому исчерпанный дневной лимит отвечает
+    // 429 кодом урока и оставляет прежнюю историю — строк в lessons не прибавилось и старые не удалены.
+    it("3.4 reset при исчерпанном дневном лимите — 429 LESSON_QUOTA, история не изменилась", async () => {
+        await withApp(async (app) => {
+            const me = await freshUser(app.baseUrl);
+
+            // Дневной кап 0: первый же резерв урока упирается в дневную грань.
+            await grantLessonQuota(me.id, 0, 60);
+
+            const sessionId = await insertSession(me.id, "2026-11-18T10:00:00.000Z");
+            const lessonId = await insertLesson(sessionId);
+
+            await insertMessage(lessonId);
+
+            const response = await mutateJson(
+                app.baseUrl,
+                `/api/sessions/${sessionId}/reset`,
+                "POST",
+                {},
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+
+            expect(response.status).toBe(429);
+            expect(errorBody(await response.json()).error.code).toBe("LESSON_QUOTA");
+            // Отказ не удалил и не создал строк: история та же.
+            expect(await historyCounts(sessionId)).toEqual({ lessons: 1, messages: 1 });
+            expect(await findSession(sessionId)).not.toBeNull();
+        });
+    }, 30_000);
+
+    // ARCHITECT: позитив квоты на сброс: при свободном лимите резерв берётся, старая история уходит, а вместо неё
+    // появляется один новый урок с приветствием режима.
+    it("3.5 reset при свободной квоте создаёт новый урок с приветствием", async () => {
+        await withApp(async (app) => {
+            const me = await freshUser(app.baseUrl);
+
+            await grantLessonQuota(me.id, 5, 60);
+
+            const sessionId = await insertSession(me.id, "2026-11-18T10:00:00.000Z");
+            const lessonId = await insertLesson(sessionId);
+
+            await insertMessage(lessonId, "старая реплика");
+
+            const response = await mutateJson(
+                app.baseUrl,
+                `/api/sessions/${sessionId}/reset`,
+                "POST",
+                {},
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+            const stored = await findSession(sessionId);
+
+            expect(response.status).toBe(200);
+            expect(stored).not.toBeNull();
+            // Старая история заменена одним уроком с одной репликой приветствия.
+            expect(await historyCounts(sessionId)).toEqual({ lessons: 1, messages: 1 });
+            expect(await sessionCount(me.id)).toBe(1);
+        });
+    }, 30_000);
 });

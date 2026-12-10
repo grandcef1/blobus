@@ -6,10 +6,10 @@
 
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { CorrectBloom } from "@/components/lesson-stage/CorrectBloom";
 import { CorrectAnswerCelebration } from "@/components/shared/CorrectAnswerCelebration";
 import { useCelebration } from "@/hooks/useCelebration";
 import { playSound } from "@/lib/sounds";
-import { cn } from "@/lib/utils";
 import { QuizFeedback } from "./QuizFeedback";
 import { normalizeAnswer } from "./quizCheck";
 
@@ -55,20 +55,24 @@ export function QuizGapFill({ answer, onOutcome, onAnswer }: QuizGapFillProps) {
                 <label htmlFor={fieldId} className="sr-only">
                     {t("card.answerLabel")}
                 </label>
-                <input
-                    id={fieldId}
-                    value={value}
-                    onChange={(event) => setValue(event.target.value)}
-                    onKeyDown={(event) => {
-                        if (event.key !== "Enter") return;
+                <div className="relative flex-1">
+                    <input
+                        id={fieldId}
+                        value={value}
+                        onChange={(event) => setValue(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (event.key !== "Enter") return;
 
-                        event.preventDefault();
-                        check();
-                    }}
-                    placeholder={t("card.answerPlaceholder")}
-                    disabled={result === "correct"}
-                    className={cn(FIELD, "flex-1")}
-                />
+                            event.preventDefault();
+                            check();
+                        }}
+                        placeholder={t("card.answerPlaceholder")}
+                        disabled={result === "correct"}
+                        className={FIELD}
+                    />
+                    {/* ARCHITECT: bloom играет по верному вводу: обёртка поля relative. */}
+                    <CorrectBloom active={result === "correct"} />
+                </div>
                 <button
                     type="button"
                     onClick={check}

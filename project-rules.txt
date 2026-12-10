@@ -207,6 +207,7 @@ src/
 - Prefer CSS transforms over position changes.
 - Use the layout prop for layout animations.
 - Character state animation and the tutor presence field on the lesson stage are functional, not decorative. Gamification chrome, confetti, particles and neon accents remain forbidden.
+- Exception: on the lesson stage a correct answer may emit a one-shot success bloom (two hairline emerald rings scaling to 1.06 and fading over 650 ms plus a brief surface tint), transform and opacity only, static under reduced motion. Confetti, particles and gamification chrome remain forbidden.
 
 7.3 Transform conflicts
 - Never apply several transforms to one element.

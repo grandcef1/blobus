@@ -2,6 +2,7 @@
 // mobile, по два кадра с интервалом 500 ms. Гейт падает, если состояние не отрисовалось, на 360 есть
 // горизонтальный скролл, волна не видна в thinking и listening, кадры идентичны там, где движение
 // обязательно, или в консоли браузера есть ошибки. Отдельный кадр держит одну ось центра персонажа и реплики.
+// Фикстура ?mockStage=8 (задание выбора) обслуживает проверки единого хрома и bloom верного ответа (§ ТЗ-19).
 // Скриншоты складываются в .visual/ (каталог в .gitignore).
 
 import { mkdirSync } from "node:fs";
@@ -591,3 +592,142 @@ test("аватары истории", async ({ page }, testInfo) => {
 
     expect(consoleErrors).toEqual([]);
 });
+
+// ARCHITECT: единый хром (§ ТЗ-19): полоса сцены, остров сайдбара и мобильная шапка — одна матовая
+// поверхность, поэтому computed backgroundColor у всех одинакова (rgb(11, 11, 13)) и палитра не дрейфует
+// от подложки. Кадр хрома сохраняется отдельно.
+test("единый хром: полоса, сайдбар и мобильная шапка одной палитры", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=3`);
+
+    const strip = page.getByTestId("stage-strip");
+
+    await expect(strip).toBeVisible();
+
+    // ARCHITECT: правило гейта (aside.fixed) скрывает dev-панель наблюдаемости, но под него попадает и
+    // остров сайдбара. Для кадра хрома остров возвращаем: селектор не менее специфичен, объявление позже.
+    await page.addStyleTag({
+        content: 'aside[data-testid="app-sidebar-island"]{display:flex !important}',
+    });
+
+    const island = page.getByTestId("app-sidebar-island");
+    const topbar = page.getByTestId("app-mobile-topbar");
+    const chrome =
+        (await island.count()) > 0
+            ? { name: "сайдбар", locator: island }
+            : { name: "мобильная шапка", locator: topbar };
+
+    await expect(chrome.locator, `${chrome.name} не виден`).toBeVisible();
+
+    const stripColor = await backgroundColorPixel(strip);
+    const chromeColor = await backgroundColorPixel(chrome.locator);
+
+    expect(stripColor).not.toBeNull();
+    expect(chromeColor).not.toBeNull();
+    // Архитектурный инвариант: хром матовый, near-black вне палитры подложки.
+    expect({ ...stripColor, raw: null }).toEqual({ r: 11, g: 11, b: 13, a: 255, raw: null });
+    expect(stripColor).toEqual(chromeColor);
+
+    await page.screenshot({ path: `.visual/${testInfo.project.name}-chrome.png`, fullPage: true });
+
+    expect(consoleErrors).toEqual([]);
+});
+
+// ARCHITECT: верный ответ даёт одноразовый bloom, промах — нет (§ ТЗ-19). Фикстура ?mockStage=8 несёт
+// задание выбора; ответ берётся кликом, потому что закрытое задание очередь карточек не показывает
+// (это зафиксировано в LessonStage.test), а bloom привязан к свежему выбору ученика.
+test("bloom верного ответа: один показ, промах его не даёт", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+    const card = () =>
+        page.getByTestId("stage-card").filter({ hasText: "Which sentence is correct?" });
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=8`);
+
+    await expect(card()).toHaveCount(1);
+
+    // Неверный вариант bloom не даёт.
+    await card()
+        .getByRole("button", { name: /She go to school$/ })
+        .click();
+    await expect(page.getByTestId("correct-bloom")).toHaveCount(0);
+
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=8`);
+    await card()
+        .getByRole("button", { name: /She goes to school/ })
+        .click();
+
+    const bloom = page.getByTestId("correct-bloom");
+
+    // Bloom присутствует в первые 300 ms после верного выбора.
+    await expect(bloom).toHaveCount(1);
+
+    const first = await page.screenshot({
+        path: `.visual/${testInfo.project.name}-bloom.png`,
+        fullPage: true,
+    });
+
+    await page.waitForTimeout(300);
+
+    const second = await page.screenshot({ fullPage: true });
+
+    expect(first.equals(second), "кадры bloom идентичны, хотя показ обязан меняться").toBe(false);
+
+    // Показ одноразовый: через 700 ms элемент размонтирован.
+    await page.waitForTimeout(600);
+    await expect(bloom).toHaveCount(0);
+
+    expect(consoleErrors).toEqual([]);
+});
+
+// ARCHITECT: при reduced-motion bloom статичен: остаётся один тинт без масштаба, кадр от кадра не меняется.
+test("bloom верного ответа: reduced-motion статичен", async ({ page }) => {
+    const consoleErrors = collectErrors(page);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=8`);
+
+    await page
+        .getByTestId("stage-card")
+        .filter({ hasText: "Which sentence is correct?" })
+        .getByRole("button", { name: /She goes to school/ })
+        .click();
+
+    const bloom = page.getByTestId("correct-bloom");
+
+    await expect(bloom).toHaveCount(1);
+
+    const tint = bloom.locator(":scope > *").first();
+    const opacity = () => tint.evaluate((node) => window.getComputedStyle(node).opacity);
+
+    expect(await opacity()).toBe("0.08");
+
+    await page.waitForTimeout(300);
+
+    expect(await opacity()).toBe("0.08");
+    // Масштаба нет: тинт не анимируется.
+    expect(await tint.evaluate((node) => window.getComputedStyle(node).transform)).toBe("none");
+
+    expect(consoleErrors).toEqual([]);
+});
+
+// ARCHITECT: computed color в Chromium сериализуется как oklab из-за color-mix Tailwind v4; canvas-пиксель
+// даёт компоненты независимо от формата сериализации — сравнение хрома форматонезависимо.
+async function backgroundColorPixel(locator) {
+    return locator.evaluate((node) => {
+        const value = getComputedStyle(node).backgroundColor;
+        const canvas = document.createElement("canvas");
+        canvas.width = 1;
+        canvas.height = 1;
+        const ctx = canvas.getContext("2d");
+        if (ctx === null) return null;
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = value;
+        ctx.fillRect(0, 0, 1, 1);
+        const data = ctx.getImageData(0, 0, 1, 1).data;
+        return { r: data[0], g: data[1], b: data[2], a: data[3], raw: value };
+    });
+}

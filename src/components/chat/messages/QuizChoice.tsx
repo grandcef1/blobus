@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatQuizOption } from "@/api/chat";
+import { CorrectBloom } from "@/components/lesson-stage/CorrectBloom";
 import { CorrectAnswerCelebration } from "@/components/shared/CorrectAnswerCelebration";
 import { useCelebration } from "@/hooks/useCelebration";
 import { playSound } from "@/lib/sounds";
@@ -23,7 +24,7 @@ interface QuizChoiceProps {
 }
 
 const OPTION_ROW =
-    "flex min-h-11 w-full items-center gap-3 rounded-xl border border-white/5 bg-transparent px-4 text-left text-sm text-[#f0f0f5]/80 transition-colors hover:border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]";
+    "relative flex min-h-11 w-full items-center gap-3 rounded-xl border border-white/5 bg-transparent px-4 text-left text-sm text-[#f0f0f5]/80 transition-colors hover:border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]";
 const OPTION_SELECTED = "border-white/25 text-[#f0f0f5]";
 
 export function QuizChoice({ options, answerId, onOutcome, onAnswer }: QuizChoiceProps) {
@@ -61,6 +62,9 @@ export function QuizChoice({ options, answerId, onOutcome, onAnswer }: QuizChoic
                         disabled={isAnswered}
                         className={cn(OPTION_ROW, option.id === selectedId && OPTION_SELECTED)}
                     >
+                        {/* ARCHITECT: bloom играет на выбранном верном варианте: строка варианта relative. */}
+                        <CorrectBloom active={option.id === selectedId && isCorrect} />
+
                         <span className="w-4 shrink-0 text-xs text-[#f0f0f5]/40" aria-hidden="true">
                             {letterKey ? t(letterKey) : ""}
                         </span>

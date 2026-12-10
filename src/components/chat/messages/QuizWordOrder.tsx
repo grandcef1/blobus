@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { CorrectBloom } from "@/components/lesson-stage/CorrectBloom";
 import { CorrectAnswerCelebration } from "@/components/shared/CorrectAnswerCelebration";
 import { useCelebration } from "@/hooks/useCelebration";
 import { playSound } from "@/lib/sounds";
@@ -107,9 +108,16 @@ export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOr
     return (
         <div className="relative flex flex-col gap-3">
             <div
-                className={cn("flex min-h-11 flex-wrap items-center gap-2", HAIRLINE, "mt-3 pt-3")}
+                className={cn(
+                    "relative flex min-h-11 flex-wrap items-center gap-2",
+                    HAIRLINE,
+                    "mt-3 pt-3"
+                )}
                 aria-label={t("card.orderLabel")}
             >
+                {/* ARCHITECT: bloom играет по собранному верному предложению: строка ответа relative. */}
+                <CorrectBloom active={isSolved} />
+
                 {picked.length === 0 ? (
                     <span className="text-xs text-[#f0f0f5]/25">{t("card.orderHint")}</span>
                 ) : (

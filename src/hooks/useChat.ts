@@ -482,9 +482,57 @@ export const MOCK_STAGE_TURNS: readonly MockStageTurn[] = [
         userText: "I went to the store yesterday.",
         streaming: true,
     },
+    {
+        // ARCHITECT: фикстура верного ответа (§ ТЗ-19): задание выбора без подсказки — клик по верному
+        // варианту даёт одноразовый bloom, промах его не даёт. Карточка в stage.cards не активна: взгляд
+        // репетитора остаётся на зрителе, а bloom проверяется независимо от позы.
+        stage: {
+            tutorEvent: "praise",
+            expects: "choice",
+            progress: {
+                ...MOCK_PROGRESS,
+                completion: 0.55,
+                wordsLearned: 2,
+                messagesLeft: 15,
+            },
+            cards: [
+                {
+                    kind: "quiz",
+                    id: "quiz",
+                    active: false,
+                    quizType: "choice",
+                    prompt: "Which sentence is correct?",
+                    translation: null,
+                    options: [
+                        { id: "a", text: "She go to school" },
+                        { id: "b", text: "She goes to school" },
+                    ],
+                },
+            ],
+            annotation: null,
+        },
+        tutorLine: "Exactly right. That is Present Simple.",
+        cards: {
+            corrections: [],
+            quiz: {
+                type: "choice",
+                prompt: "Which sentence is correct?",
+                options: [
+                    { id: "a", text: "She go to school" },
+                    { id: "b", text: "She goes to school" },
+                ],
+                answerId: "b",
+                translation: null,
+            },
+            vocabWord: null,
+        },
+        words: [],
+        terminal: false,
+        userText: null,
+    },
 ];
 
-/** Состояние мок-сцены из адреса: ?mockStage=0..7 (по умолчанию старт). */
+/** Состояние мок-сцены из адреса: ?mockStage=0..8 (по умолчанию старт). */
 function mockStageIndex(): number {
     if (typeof window === "undefined") return 0;
 

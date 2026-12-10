@@ -8,6 +8,7 @@
 
 import { useTranslation } from "react-i18next";
 import type { ChatQuiz, ChatQuizState } from "@/api/chat";
+import { CorrectBloom } from "@/components/lesson-stage/CorrectBloom";
 import { TranslateToggle } from "@/components/lesson-stage/TranslateToggle";
 import { cn } from "@/lib/utils";
 import { QuizChoice } from "./QuizChoice";
@@ -23,7 +24,7 @@ interface QuizRowProps {
     readonly onAnswer?: (answer: string) => void;
 }
 
-const CARD_SHELL = "w-full rounded-2xl border border-white/5 bg-white/[0.02] p-5";
+const CARD_SHELL = "relative w-full rounded-2xl border border-white/5 bg-white/[0.02] p-5";
 const CARD_LABEL = "text-xs text-[#f0f0f5]/40";
 const CARD_TITLE = "text-lg font-medium leading-snug text-[#f0f0f5]";
 
@@ -36,6 +37,9 @@ export function QuizRow({ quiz, state = null, onAnswer }: QuizRowProps) {
 
     return (
         <div className={CARD_SHELL}>
+            {/* ARCHITECT: bloom верного ответа ложится поверх оболочки карточки; оболочка relative. */}
+            <CorrectBloom active={state?.correct === true} />
+
             <p className={CARD_LABEL}>{t("quiz.title")}</p>
             <p className={cn(CARD_TITLE, "mt-3")}>{quiz.prompt}</p>
 

@@ -1044,6 +1044,31 @@ describe("POST /api/chat", () => {
         });
     }, 30_000);
 
+    it("14: серверный fallback правок — битый блок карточек не теряет разбор ошибки", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            // ARCHITECT: модель вернула блок карточек в битой форме (corrections не массив): строгий разбор
+            // отбрасывает блок целиком, но correctedMessage сервер достаёт из сырого JSON и режет правку
+            // диффом — разбор ошибки не теряется даже без рабочих карточек (§ ТЗ-22).
+            openRouterReply = () =>
+                sseResponse([
+                    rawReply(ANSWER_TEXT, {
+                        correctedMessage: "Yesterday I went to the cinema with my friend.",
+                        corrections: "oops",
+                    }),
+                ]);
+
+            const events = parseSse(await (await sendMessage(app, me.jar, me.sessionId)).text());
+            const payload = events.find((entry) => entry.event === "done")?.data as {
+                readonly corrections: readonly { readonly fragment: string }[];
+            };
+
+            // Карточек у модели не было, но правка не пустая: сервер нашёл ошибку сам.
+            expect(payload.corrections.length).toBeGreaterThan(0);
+            expect(payload.corrections[0]?.fragment).toBe("I go to");
+        });
+    }, 30_000);
+
     describe("POST /api/chat: терминальное состояние", () => {
         /** Помечает урок сессии закрытым: так выглядит строка после итогового хода S6. */
         async function closeLesson(sessionId: string): Promise<void> {

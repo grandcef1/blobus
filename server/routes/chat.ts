@@ -1181,6 +1181,28 @@ function headerCounters(
     };
 }
 
+/**
+ * Спасает correctedMessage из сырого JSON карточек: строгий разбор может отбросить блок целиком (лишнее или
+ * неверное поле), но исправленное предложение сервер из него достаёт — иначе разбор ошибки терялся бы (§ ТЗ-22).
+ */
+function salvageCorrectedMessage(cardsJson: string | null): string | null {
+    if (cardsJson === null) return null;
+
+    let parsed: unknown;
+
+    try {
+        parsed = JSON.parse(cardsJson);
+    } catch {
+        return null;
+    }
+
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+
+    const value: unknown = (parsed as Record<string, unknown>).correctedMessage;
+
+    return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
 export function createChatRouter(options: {
     readonly env: ChatEnv;
     readonly store: RateLimitStore;
@@ -2194,15 +2216,18 @@ export function createChatRouter(options: {
             // ARCHITECT: правки модели — недоверенный вывод: сервер режет их на значимые фрагменты со
             // смещениями и отбрасывает незначимое (регистр, пунктуация, строчная i) и выдуманное. Делается это
             // до сохранения и до отдачи клиенту, поэтому в ленте и в карточке один и тот же фрагмент (§ ТЗ-9).
-            const built =
-                cyrillic || cards === null
-                    ? null
-                    : buildCorrections(
-                          message,
-                          cards.correctedMessage,
-                          cards.corrections,
-                          explanationLocale
-                      );
+            // ARCHITECT: серверный fallback правок: блок карточек модель могла не вернуть или прислать битым —
+            // тогда correctedMessage вытаскивается из сырого JSON, и разбор ошибки всё равно строится диффом (§ ТЗ-22).
+            const salvaged = cards === null ? salvageCorrectedMessage(extracted.cardsJson) : null;
+            const correctedSource = cards?.correctedMessage ?? salvaged;
+            const built = cyrillic
+                ? null
+                : buildCorrections(
+                      message,
+                      correctedSource,
+                      cards?.corrections ?? [],
+                      explanationLocale
+                  );
             const fragments = built?.fragments ?? [];
             const corrections = fragments.map((fragment) => ({
                 fragment: fragment.before,
@@ -2227,9 +2252,7 @@ export function createChatRouter(options: {
             // ARCHITECT: карточку после ошибки строит сервер по банку паттернов (patternOf → patternQuiz), а не по
             // предложению модели: так тренируется именно ошибка ученика, а не переписанное предложение (§ ТЗ-10).
             const pattern =
-                errorCorrection === null
-                    ? null
-                    : patternOf(errorCorrection, cards?.correctedMessage ?? null);
+                errorCorrection === null ? null : patternOf(errorCorrection, correctedSource);
             const patternCard =
                 pattern === null ? null : patternQuiz(state, pattern, requiredQuizType);
             // ARCHITECT: запасная цепочка — модельный квиз, иначе серверный по уже показанным словам. Скрытое
@@ -2507,7 +2530,8 @@ export function createChatRouter(options: {
             const corrInfo = correctionTrace({
                 count: corrections.length,
                 cyrillic,
-                hasCards: cards !== null,
+                // ARCHITECT: спасённое из сырого JSON предложение — тот же источник правок, что и карточки модели.
+                hasCards: cards !== null || correctedSource !== null,
                 reason: built?.reason ?? null,
             });
             // ARCHITECT: остаток бюджета и ходов — те же числа, что уходят шапке: диагностика не расходится с UI.

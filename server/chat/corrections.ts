@@ -65,9 +65,26 @@ const SERVICE_WORDS = new Set([
     "was",
     "were",
     "be",
+    "being",
+    "been",
     "do",
     "does",
     "did",
+    "done",
+    "have",
+    "has",
+    "had",
+    "will",
+    "would",
+    "can",
+    "could",
+    "should",
+    "must",
+    "may",
+    "might",
+    "get",
+    "got",
+    "gotten",
     "to",
     "a",
     "an",
@@ -203,10 +220,15 @@ function isAllowedAddition(
     if (sourceWords.has(lower)) return true;
     if (SERVICE_WORDS.has(lower)) return true;
 
+    // ARCHITECT: словоформа слова кластера тоже допустима: added начинается со стема кластерного слова
+    // (окончание отсечено), поэтому правка времени или числа не считается выдумкой (§ ТЗ-22).
     return clusterBefore.some((item) => {
-        const stem = item.toLowerCase().slice(0, Math.max(3, item.length - 2));
+        const base = item.toLowerCase();
+        const stem = base.slice(0, Math.max(3, base.length - 2));
 
-        return stem.length >= 3 && lower.startsWith(stem);
+        if (stem.length >= 3 && lower.startsWith(stem)) return true;
+
+        return base.length >= 4 && lower.startsWith(base.slice(0, 4));
     });
 }
 
@@ -428,9 +450,10 @@ function hintFor(
     return null;
 }
 
-// ARCHITECT: guard минимальной правки: если модель переписала больше половины токенов или нарезала больше четырёх
-// кластеров, correctedMessage недоверен — правим по подсказкам, а не по её переписанному предложению (§ ТЗ-10).
-const MIN_EDIT_CHANGED_LIMIT = 0.5;
+// ARCHITECT: guard минимальной правки: если модель переписала больше трёх четвертей токенов или нарезала больше
+// четырёх кластеров, correctedMessage недоверен — правим по подсказкам, а не по её переписанному предложению.
+// Лимит 0.75 оставляет длинным предложениям больше законных замен, иначе разбор ошибки терялся бы (§ ТЗ-10, ТЗ-22).
+const MIN_EDIT_CHANGED_LIMIT = 0.75;
 const MIN_EDIT_CLUSTER_LIMIT = 4;
 
 /** Мультимножество токенов: по нему видно, что слова заменены, а не переставлены. */

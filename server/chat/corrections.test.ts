@@ -281,6 +281,28 @@ describe("buildCorrections", () => {
     it("перестановка слов не считается крупной правкой: guard не срабатывает", () => {
         expect(buildCorrections("I like tea", "I tea like", [], "en").reason).toBe("diff");
     });
+
+    it("длинное предложение с крупной правкой проходит: лимит 0.75, а не половина", () => {
+        // Шестнадцать слов, девять заменены подряд: доля замен выше половины, но ниже 0.75 — правка минимальна.
+        const source =
+            "Yesterday my brother walked slowly to the old shop near the river bank in the morning";
+        const corrected =
+            "Yesterday my sister drove quickly past a new store beside our river bank in the morning";
+        const result = buildCorrections(source, corrected, [], "ru");
+
+        expect(result.reason).toBe("diff");
+        expect(result.fragments).toHaveLength(1);
+    });
+
+    it("добавленное служебное слово не делает правку выдумкой", () => {
+        const future = buildCorrections("I go to school", "I will go to school", [], "en");
+        const conditional = buildCorrections("I go there", "I would go there", [], "en");
+
+        expect(future.reason).toBe("diff");
+        expect(future.fragments).toHaveLength(1);
+        expect(future.fragments[0]?.after).toContain("will");
+        expect(conditional.fragments).toHaveLength(1);
+    });
 });
 
 describe("patternOf", () => {

@@ -453,8 +453,9 @@ export function stripSentenceEcho(text: string, sentence: string): string {
 export const ChatCardsSchema = z.strictObject({
     corrections: z.array(CorrectionBoundsSchema).max(4).default([]),
     // ARCHITECT: полное исправленное предложение ученика — недоверенный текст модели, но именно по нему
-    // сервер диффом режет фрагменты правок. null — ошибок нет или реплика кириллицей (server/chat/corrections.ts).
-    correctedMessage: z.string().trim().max(2000).nullable().default(null),
+    // сервер диффом режет фрагменты правок. Поле обязательное строкой: при значимой ошибке модель возвращает
+    // исправленное предложение, пустая строка — только когда ошибок нет или реплика кириллицей (§ ТЗ-22).
+    correctedMessage: z.string().trim().max(2000).default(""),
     quiz: QuizSchema.nullable().default(null),
     vocabWord: VocabWordSchema.nullable().default(null),
     // ARCHITECT: вторая часть хода — следующая активность или вопрос: модель отдаёт её тем же JSON, а сервер

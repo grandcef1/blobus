@@ -69,11 +69,12 @@ afterAll(async () => {
 });
 
 describe("карточки чата", () => {
-    it("correctedMessage: строка проходит, null допустим, oversize и лишние поля отбрасываются", () => {
+    it("correctedMessage: строка проходит, null и oversize отбрасываются, лишние поля отклоняются", () => {
         expect(
             parseCards(JSON.stringify({ correctedMessage: "I went home." }))?.correctedMessage
         ).toBe("I went home.");
-        expect(parseCards(JSON.stringify({ correctedMessage: null }))?.correctedMessage).toBeNull();
+        // ARCHITECT: поле обязательное строкой (§ ТЗ-22): null больше не допускается, блок карточек отбрасывается.
+        expect(parseCards(JSON.stringify({ correctedMessage: null }))).toBeNull();
         // ARCHITECT: граница схемы 2000 символов: длиннее — карточки нет вовсе, ответ не ломается.
         expect(parseCards(JSON.stringify({ correctedMessage: "a".repeat(2001) }))).toBeNull();
         expect(

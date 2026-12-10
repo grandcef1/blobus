@@ -1370,21 +1370,26 @@ export function producedWordViews(state: LessonState): LessonWordView[] {
         .map(({ word, meaning, status }) => ({ word, meaning, status }));
 }
 
-/** Сводка урока: топ-3 частых ошибок, употреблённые слова и счётчики — итоговая карточка без статусов (§ ТЗ-18). */
+/**
+ * Сводка урока: слова, счётчики и топ-3 частых ошибок — итоговая карточка без статусов (§ ТЗ-18).
+ * ARCHITECT: в producedWords уходят ВСЕ введённые слова (ТЗ-23): итог отвечает на вопрос «что я прошёл», а
+ * число употреблённых несёт счётчик produced. Поля topErrors и turns остались в контракте StageDto, но UI их
+ * больше не рисует — контракт не меняем.
+ */
 export function wrapSummary(state: LessonState): StageWrapSummary {
     const topErrors = Object.entries(state.pattern_counts)
         .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
         .slice(0, 3)
         .map(([rule, count]) => ({ rule, count }));
-    const producedWords = state.words
-        .filter((word) => word.status === "produced")
+    const introducedWords = state.words
+        .filter((word) => word.status !== "hidden")
         .map(({ word, meaning }) => ({ word, meaning }));
 
     return {
         topErrors,
-        producedWords,
-        introduced: state.words.filter((word) => word.status !== "hidden").length,
-        produced: producedWords.length,
+        producedWords: introducedWords,
+        introduced: introducedWords.length,
+        produced: state.words.filter((word) => word.status === "produced").length,
         turns: state.turn_index,
     };
 }

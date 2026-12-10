@@ -1,7 +1,7 @@
-// ARCHITECT: итоговая карточка — сводка урока: частые ошибки, употреблённые слова и счётчики. Статусов слов и
-// полного списка слов здесь нет: раскрытие слов заменено сводкой (§ ТЗ-18). Это информационное содержимое
-// итогового сообщения: терминальное состояние (композер и кнопка «Новый урок») живёт в панели RealChatView,
-// а не здесь. Стиль — матовая карточка чата (§3.1, §12), без цветных заливок и новых эффектов.
+// ARCHITECT: итоговая карточка — сводка урока: все введённые слова и честные счётчики. Частых ошибок и числа
+// ходов здесь нет: сводка отвечает на вопрос «что я прошёл», а не «сколько я ошибался». Это информационное
+// содержимое итогового сообщения: терминальное состояние (кнопки конца урока) живёт в панели LessonStage, а не
+// здесь. Стиль — матовая карточка чата (§3.1, §12), без цветных заливок и новых эффектов.
 
 import { useTranslation } from "react-i18next";
 import type { ChatLessonPlan } from "@/api/chat";
@@ -9,7 +9,7 @@ import type { StageWrapSummary } from "@/lib/lesson-stage/contract";
 import { cn } from "@/lib/utils";
 
 interface LessonWrapBlockProps {
-    /** Сводка урока: топ ошибок, употреблённые слова и счётчики — считает сервер (§ ТЗ-18). */
+    /** Сводка урока: введённые слова и счётчики — считает сервер (§ ТЗ-18, ТЗ-23). */
     readonly summary: StageWrapSummary;
     /** План урока: строка цели и правила; null — плана нет (старая сессия). */
     readonly plan?: ChatLessonPlan | null;
@@ -24,6 +24,9 @@ const ROW =
 
 export function LessonWrapBlock({ summary, plan = null }: LessonWrapBlockProps) {
     const { t } = useTranslation("chat");
+    // ARCHITECT: сервер кладёт в producedWords все введённые слова (контракт StageDto заморожен), а produced
+    // остаётся счётчиком употреблённых: список и счётчик отвечают на разные вопросы (ТЗ-23).
+    const words = summary.producedWords;
 
     return (
         <section aria-label={t("wrap.doneTitle")} className={CARD_SHELL}>
@@ -33,30 +36,13 @@ export function LessonWrapBlock({ summary, plan = null }: LessonWrapBlockProps) 
                 <p className={cn(CARD_BODY, "mt-2")}>{t("wrap.lead", { rule: plan.rule })}</p>
             )}
 
-            {/* ARCHITECT: частые ошибки — строками «правило + счётчик»; пусто — одна тихая строка. */}
-            <p className={cn(CARD_LABEL, "mt-4")}>{t("wrap.errorsTitle")}</p>
-            {summary.topErrors.length === 0 ? (
-                <p className={cn(CARD_MUTED, "mt-2")}>{t("wrap.noErrors")}</p>
-            ) : (
-                <ul className="mt-2 flex flex-col gap-2">
-                    {summary.topErrors.map((error) => (
-                        <li key={error.rule} className={ROW}>
-                            <span className="text-sm text-[#f0f0f5]">{error.rule}</span>
-                            <span className={cn(CARD_MUTED, "shrink-0 tabular-nums")}>
-                                {error.count}
-                            </span>
-                        </li>
-                    ))}
-                </ul>
-            )}
-
-            {/* ARCHITECT: новые слова — только употреблённые учеником; пусто — одна тихая строка. */}
+            {/* ARCHITECT: слова урока — все введённые, а не только употреблённые; пусто — одна тихая строка. */}
             <p className={cn(CARD_LABEL, "mt-4")}>{t("wrap.wordsTitle")}</p>
-            {summary.producedWords.length === 0 ? (
-                <p className={cn(CARD_MUTED, "mt-2")}>{t("wrap.noProduced")}</p>
+            {words.length === 0 ? (
+                <p className={cn(CARD_MUTED, "mt-2")}>{t("wrap.noWords")}</p>
             ) : (
                 <ul className="mt-2 flex flex-col gap-2">
-                    {summary.producedWords.map((word) => (
+                    {words.map((word) => (
                         <li key={word.word} className={ROW}>
                             <span className="text-sm text-[#f0f0f5]">{word.word}</span>
                             <span className="ml-auto text-xs text-[#f0f0f5]/50">
@@ -71,7 +57,6 @@ export function LessonWrapBlock({ summary, plan = null }: LessonWrapBlockProps) 
                 {t("wrap.counters", {
                     introduced: summary.introduced,
                     produced: summary.produced,
-                    turns: summary.turns,
                 })}
             </p>
 

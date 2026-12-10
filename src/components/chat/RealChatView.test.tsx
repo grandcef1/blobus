@@ -112,7 +112,6 @@ function chat(extra: Partial<RealChatResult> = {}): RealChatResult {
         // ARCHITECT: фикстура повторяет PLAN: закрытый урок — панель финала, а не композер.
         isLessonClosed: true,
         startLesson: () => undefined,
-        extendLesson: () => undefined,
         send: () => undefined,
         answerQuiz: () => undefined,
         retry: () => undefined,
@@ -139,14 +138,20 @@ describe("RealChatView", () => {
         vi.useRealTimers();
     });
 
-    it("9.1 закрытый урок: терминальная строка и действия финала без композера", async () => {
+    it("9.1 закрытый урок: строка мягкого финала и действия конца урока без композера", async () => {
         renderWithProviders(<RealChatView />);
 
-        expect(await screen.findByText("Урок завершён. Новых сообщений нет.")).toBeInTheDocument();
-        // ARCHITECT: финал показывает ровно два действия — новый урок и тихую смену репетитора.
+        expect(await screen.findByText("Урок завершён. Продолжим завтра")).toBeInTheDocument();
+        // ARCHITECT: финал показывает ровно два действия-кнопки — новый урок и тихую смену репетитора;
+        // «Закрепить» убрано, а переход к словам — ссылка, а не кнопка (ТЗ-23).
         expect(screen.getAllByRole("button")).toHaveLength(2);
         expect(screen.getByRole("button", { name: "Новый урок" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Сменить репетитора" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Закрепить" })).not.toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "К словам" })).toHaveAttribute(
+            "href",
+            "/app/vocabulary"
+        );
         // Композера при закрытом уроке нет: ход в закрытый урок сервер не принимает.
         expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     });
@@ -183,19 +188,19 @@ describe("RealChatView", () => {
         );
     });
 
-    it("9.2.1 офер: подсказка, «Закрепить» и «Новый урок» без композера", async () => {
-        const extendLesson = vi.fn();
+    it("9.2.1 достигнутая цель: мягкий финал без продления и «Новый урок» без композера", async () => {
+        const startLesson = vi.fn();
         const initial = chat({
             plan: { ...PLAN, closed: false, step: 5 },
             wrapOffer: true,
             isLessonClosed: false,
-            extendLesson,
+            startLesson,
         });
         const relieved = chat({
             plan: { ...PLAN, closed: false, step: 4 },
             wrapOffer: true,
             isLessonClosed: false,
-            extendLesson,
+            startLesson,
         });
         let relieve: () => void = () => undefined;
 
@@ -209,25 +214,39 @@ describe("RealChatView", () => {
 
         renderWithProviders(<Harness />);
 
-        expect(
-            await screen.findByText("Цель выполнена. Закрепи материал или начни новый урок.")
-        ).toBeInTheDocument();
+        // ARCHITECT: цель достигнута — тот же мягкий финал, что у закрытого урока: продления больше нет (ТЗ-23).
+        expect(await screen.findByText("Урок завершён. Продолжим завтра")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Закрепить" })).not.toBeInTheDocument();
         expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "К словам" })).toBeInTheDocument();
 
-        const consolidate = screen.getByRole("button", { name: "Закрепить" });
+        const newLesson = screen.getByRole("button", { name: "Новый урок" });
 
-        await userEvent.click(consolidate);
+        await userEvent.click(newLesson);
 
-        expect(extendLesson).toHaveBeenCalledTimes(1);
-        expect(consolidate).toBeDisabled();
-        expect(screen.getByRole("button", { name: "Новый урок" })).toBeDisabled();
+        expect(startLesson).toHaveBeenCalledTimes(1);
+        expect(newLesson).toBeDisabled();
+        // ARCHITECT: кнопки финала блокируются до смены плана — второго урока поверх запроса быть не должно.
+        expect(screen.getByRole("button", { name: "Сменить репетитора" })).toBeEnabled();
 
         // ARCHITECT: новый объект плана снимает блокировку: ответ урока и история обновляют состояние.
         await act(async () => relieve());
 
         await waitFor(() =>
-            expect(screen.getByRole("button", { name: "Закрепить" })).toBeEnabled()
+            expect(screen.getByRole("button", { name: "Новый урок" })).toBeEnabled()
         );
+    });
+
+    it("9.2.2 квота урока видна и в терминальном состоянии", async () => {
+        chatMock.mockReturnValue(chat({ lessonQuota: "daily" }));
+        renderWithProviders(<RealChatView />);
+
+        // ARCHITECT: квота объясняет, почему «Новый урок» может не сработать, поэтому строка не прячется за
+        // терминальным состоянием (ТЗ-23).
+        expect(
+            await screen.findByText("На сегодня урок один. Новый — завтра.")
+        ).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Новый урок" })).toBeInTheDocument();
     });
 
     it("9.3 пауза: композер скрыт, отсчёт идёт и разблокирует ввод без перезагрузки", async () => {

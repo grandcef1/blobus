@@ -547,8 +547,8 @@ test("перевод по кнопке", async ({ page }, testInfo) => {
     expect(consoleErrors).toEqual([]);
 });
 
-// ARCHITECT: итоговая карточка — сводка урока: разделы частых ошибок и новых слов вместо статусов «показано/
-// не показано» (§ ТЗ-18).
+// ARCHITECT: итоговая карточка — сводка урока: все введённые слова и честные счётчики; блока частых ошибок и
+// счётчика ходов в ней больше нет, а продления урока нет вовсе (ТЗ-18, ТЗ-23).
 test("сводка урока", async ({ page }, testInfo) => {
     const consoleErrors = collectErrors(page);
 
@@ -557,9 +557,21 @@ test("сводка урока", async ({ page }, testInfo) => {
 
     // Статусов слов больше нет вовсе.
     await expect(page.getByText("не показано")).toHaveCount(0);
-    await expect(page.getByText("Частые ошибки")).toBeVisible();
+    await expect(page.getByText("Частые ошибки")).toHaveCount(0);
     await expect(page.getByText("Новые слова")).toBeVisible();
-    await expect(page.getByText("Введено 3 · употреблено 1 · ходов 6")).toBeVisible();
+    // В списке все введённые слова, а счётчик ходов убран.
+    await expect(page.getByText("store", { exact: true })).toBeVisible();
+    await expect(page.getByText("morning", { exact: true })).toBeVisible();
+    await expect(page.getByText("yesterday", { exact: true })).toBeVisible();
+    await expect(page.getByText("Введено 3 · употреблено 1")).toBeVisible();
+
+    // Мягкий финал: строки «Продолжим завтра», перехода к словам и отсутствия продления.
+    await expect(page.getByText("Урок завершён. Продолжим завтра")).toBeVisible();
+    await expect(page.getByRole("link", { name: "К словам" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Закрепить" })).toHaveCount(0);
+    // Флажок прогресса на полосе вместо линии.
+    await expect(page.getByRole("progressbar")).toBeVisible();
+    await expect(page.getByTestId("stage-progress-flag")).toBeVisible();
 
     await page.screenshot({
         path: `.visual/${testInfo.project.name}-final.png`,

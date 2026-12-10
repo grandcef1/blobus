@@ -972,16 +972,8 @@ export interface ChatLessonStarted {
     readonly plan: ChatLessonPlan;
 }
 
-/** Ответ продления: план и счётчики шапки — их обновляют ответом, а не пересчётом на клиенте. */
-export interface ChatLessonExtended {
-    readonly plan: ChatLessonPlan;
-    readonly wordsIntroduced: number;
-    readonly wordsTotal: number;
-    readonly messagesLeft: number | null;
-}
-
 /**
- * Новый урок в том же чате: можно ли его начать, решает сервер (закрытый урок или принятый офер), он же пишет
+ * Новый урок в том же чате: можно ли его начать, решает сервер (закрытый урок или достигнутая цель), он же пишет
  * приветствие и первое задание. Клиент присылает только id своей сессии (§16.2).
  */
 export async function startLesson(sessionId: string): Promise<ChatLessonStarted> {
@@ -1001,40 +993,6 @@ export async function startLesson(sessionId: string): Promise<ChatLessonStarted>
     if (lessonId === null || plan === null) throw streamFailure();
 
     return { lessonId, plan };
-}
-
-/**
- * Продление по оферу закрепления: офер снимает сервер, а план и счётчики возвращает ответом. Отказ 409 значит,
- * что офера уже нет: хук лечит это перечитыванием истории, а не повтором (§16.8).
- */
-export async function extendLesson(sessionId: string): Promise<ChatLessonExtended> {
-    // ARCHITECT: мок-ветка отдаёт текущий мок-план и счётчики: сеть не поднимается, офер снимается локально.
-    if (USE_MOCKS) {
-        await delayMock();
-
-        return {
-            plan: MOCK_LESSON_PLAN,
-            wordsIntroduced: 0,
-            wordsTotal: MOCK_LESSON_PLAN.wordsTotal,
-            messagesLeft: null,
-        };
-    }
-
-    const record = asRecord(
-        await apiFetch<unknown>("/chat/lesson/extend", { method: "POST", body: { sessionId } })
-    );
-    const plan = record === null ? null : readPlan(record.plan);
-    const wordsIntroduced = record === null ? null : readCount(record.wordsIntroduced);
-    const wordsTotal = record === null ? null : readCount(record.wordsTotal);
-
-    if (plan === null || wordsIntroduced === null || wordsTotal === null) throw streamFailure();
-
-    return {
-        plan,
-        wordsIntroduced,
-        wordsTotal,
-        messagesLeft: record === null ? null : readCount(record.messagesLeft),
-    };
 }
 
 /**

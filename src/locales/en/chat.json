@@ -139,16 +139,16 @@
     "doneTitle": "Lesson complete",
     "lead": "Lesson finished: {{rule}}.",
     "next": "Next lesson: {{topic}}.",
-    "errorsTitle": "Frequent errors",
-    "noErrors": "No recurring errors",
     "wordsTitle": "New words",
-    "noProduced": "No words used yet",
-    "counters": "Introduced {{introduced}} · used {{produced}} · turns {{turns}}",
+    "noWords": "No words introduced yet",
+    "counters": "Introduced {{introduced}} · used {{produced}}",
+    "softFinish": "Lesson complete. We will continue tomorrow",
+    "toVocabulary": "Go to words",
     "paused": "Chat is paused:",
-    "newLesson": "New lesson",
-    "consolidate": "Consolidate",
-    "offerHint": "Goal reached. Consolidate the material or start a new lesson.",
-    "terminal": "Lesson complete. No new messages."
+    "newLesson": "New lesson"
+  },
+  "progress": {
+    "flagLabel": "Lesson progress"
   },
   "header": {
     "wordsShown": "Shown {{shown}} of {{total}}",

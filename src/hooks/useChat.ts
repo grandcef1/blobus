@@ -9,7 +9,6 @@ import { useTranslation } from "react-i18next";
 
 import { ApiError } from "@/api/client";
 import {
-    extendLesson as requestLessonExtend,
     fetchChatHistory,
     sendMessage,
     sendQuizAnswer,
@@ -94,16 +93,14 @@ interface ChatCommon {
     readonly retry: () => void;
     /** Остановка генерации: прерванный ответ не сохраняется, тот же текст остаётся доступен для повтора. */
     readonly stop: () => void;
-    /** Уроки сессии по возрастанию времени: по ним лента ставит разделители, а офер — панель закрепления. */
+    /** Уроки сессии по возрастанию времени: по ним лента ставит разделители уроков. */
     readonly lessons: readonly ChatLessonBoundary[];
-    /** Офер закрепления висит: последний урок достиг цели и ждёт ответа ученика. */
+    /** Офер закрепления висит: последний урок достиг цели и ждёт нового урока, а не продления. */
     readonly wrapOffer: boolean;
     /** Последний урок закрыт: сервер новых ходов не принимает, композер не показывается. */
     readonly isLessonClosed: boolean;
-    /** Новый урок в том же чате: доступен после закрытия урока или принятого офера. */
+    /** Новый урок в том же чате: доступен после закрытия урока или достигнутой цели. */
     readonly startLesson: () => void;
-    /** Продление по оферу: урок получает новые ходы, офер снимается. */
-    readonly extendLesson: () => void;
 }
 
 export interface MockChatResult extends ChatCommon {
@@ -364,7 +361,12 @@ export const MOCK_STAGE_TURNS: readonly MockStageTurn[] = [
                             { rule: "go → went", count: 2 },
                             { rule: "Present Simple для привычек", count: 1 },
                         ],
-                        producedWords: [{ word: "store", meaning: "магазин" }],
+                        // ARCHITECT: список сводки — все введённые слова, а не только употреблённые (ТЗ-23).
+                        producedWords: [
+                            { word: "store", meaning: "магазин" },
+                            { word: "morning", meaning: "утро" },
+                            { word: "yesterday", meaning: "вчера" },
+                        ],
                         introduced: 3,
                         produced: 1,
                         turns: 6,
@@ -628,12 +630,11 @@ function useMockChat(sessionId: string): MockChatResult {
         answerQuiz: NOOP,
         retry: NOOP,
         stop: NOOP,
-        // ARCHITECT: у мок-ленты нет ни границ уроков, ни офера: оба действия — NOOP, серверных фактов нет.
+        // ARCHITECT: у мок-ленты нет ни границ уроков, ни офера: старт урока — NOOP, серверных фактов нет.
         lessons: [],
         wrapOffer: false,
         isLessonClosed: turn.terminal,
         startLesson: NOOP,
-        extendLesson: NOOP,
         applySession: setPatch,
         messages: turnMessages,
         plan: null,
@@ -1178,31 +1179,6 @@ function useRealChat(sessionId: string): RealChatResult {
         [reloadHistory, t]
     );
 
-    // ARCHITECT: продление по оферу: ответ обновляет план и счётчики шапки, затем история перечитывается —
-    // офер уже снят, а новые ходы урока видны из его состояния.
-    const extendCurrentLesson = useCallback(async (): Promise<void> => {
-        const controller = new AbortController();
-        abortRef.current = controller;
-
-        try {
-            const extended = await requestLessonExtend(sessionId);
-
-            setState((previous) => ({ ...previous, plan: extended.plan, wrapOffer: false }));
-            setHeader((previous) => ({
-                ...previous,
-                wordsIntroduced: extended.wordsIntroduced,
-                wordsTotal: extended.wordsTotal,
-                messagesLeft: extended.messagesLeft,
-            }));
-            trackMessagesLeft(extended.messagesLeft);
-            await reloadHistory();
-        } catch (failure) {
-            if (!controller.signal.aborted) await lessonFailure(failure);
-        } finally {
-            abortRef.current = null;
-        }
-    }, [lessonFailure, reloadHistory, sessionId, trackMessagesLeft]);
-
     // ARCHITECT: новый урок: план берётся из ответа, офер снимается, история перечитывается — приветствие и
     // первое задание нового урока встают в ленту без перезагрузки страницы.
     const startNextLesson = useCallback(async (): Promise<void> => {
@@ -1221,19 +1197,13 @@ function useRealChat(sessionId: string): RealChatResult {
         }
     }, [lessonFailure, reloadHistory, sessionId]);
 
-    // ARCHITECT: оба действия игнорируются при активном потоке: второй урок или повторное продление поверх
-    // идущего запроса создали бы дубль — сервер отказывает, а клиент лечит это историей.
+    // ARCHITECT: действие урока игнорируется при активном потоке: второй урок поверх идущего запроса создал бы
+    // дубль — сервер отказывает, а клиент лечит это историей.
     const startLesson = useCallback(() => {
         if (USE_MOCKS || abortRef.current !== null) return;
 
         void startNextLesson();
     }, [startNextLesson]);
-
-    const extendLesson = useCallback(() => {
-        if (USE_MOCKS || abortRef.current !== null) return;
-
-        void extendCurrentLesson();
-    }, [extendCurrentLesson]);
 
     // ARCHITECT: повтор возвращает диалог к жизни: есть неотправленное сообщение — отправляем его вместе с
     // выбором викторины, иначе перезагружаем историю: сбой загрузки ленты лечится тем же кнопочным повтором.
@@ -1312,7 +1282,6 @@ function useRealChat(sessionId: string): RealChatResult {
         messages: live.messages,
         send,
         startLesson,
-        extendLesson,
         answerQuiz,
         retry,
         stop,

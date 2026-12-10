@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChatLessonPlan, ChatOpening } from "@/api/chat";
@@ -116,9 +117,14 @@ const FINAL_CARDS: StageCardsModel = {
     ...NO_CARDS,
     terminal: true,
     summary: {
+        // ARCHITECT: список сводки — все введённые слова, а не только употреблённые (ТЗ-23).
         topErrors: [{ rule: "go → went", count: 2 }],
-        producedWords: [{ word: "store", meaning: "магазин" }],
-        introduced: 2,
+        producedWords: [
+            { word: "store", meaning: "магазин" },
+            { word: "morning", meaning: "утро" },
+            { word: "yesterday", meaning: "вчера" },
+        ],
+        introduced: 3,
         produced: 1,
         turns: 6,
     },
@@ -132,25 +138,26 @@ function stage(
     terminal = false
 ) {
     return (
-        <LessonStage
-            stage={stageDto}
-            tutor={TUTOR}
-            tutorLine={tutorLine}
-            task={null}
-            taskTranslation={null}
-            cards={cards}
-            isAwaiting={false}
-            isLoading={false}
-            reducedMotion={reducedMotion}
-            visible
-            terminal={terminal}
-            wrapOffer={false}
-            busy={false}
-            onOpenHistory={() => undefined}
-            onNewLesson={() => undefined}
-            onConsolidate={() => undefined}
-            onSwitchTutor={() => undefined}
-        />
+        // ARCHITECT: ссылка «К словам» живёт в Router: без него Link бросил бы ошибку контекста.
+        <MemoryRouter>
+            <LessonStage
+                stage={stageDto}
+                tutor={TUTOR}
+                tutorLine={tutorLine}
+                task={null}
+                taskTranslation={null}
+                cards={cards}
+                isAwaiting={false}
+                isLoading={false}
+                reducedMotion={reducedMotion}
+                visible
+                terminal={terminal}
+                busy={false}
+                onOpenHistory={() => undefined}
+                onNewLesson={() => undefined}
+                onSwitchTutor={() => undefined}
+            />
+        </MemoryRouter>
     );
 }
 
@@ -333,11 +340,9 @@ describe("LessonStage", () => {
                 reducedMotion={false}
                 visible
                 terminal={false}
-                wrapOffer={false}
                 busy={false}
                 onOpenHistory={() => undefined}
                 onNewLesson={() => undefined}
-                onConsolidate={() => undefined}
                 onSwitchTutor={() => undefined}
             />
         );
@@ -355,6 +360,43 @@ describe("LessonStage", () => {
         expect(column).toBeInTheDocument();
         expect(column).toContainElement(screen.getByTestId("stage-new-lesson-button"));
         expect(column).toContainElement(screen.getByTestId("stage-tutor-switch-button"));
+    });
+
+    it("финал мягкий: «Закрепить» нет, есть «К словам» и строка «Продолжим завтра»", () => {
+        render(stage(STAGE, FINAL_CARDS, "That is the lesson", false, true));
+
+        // ARCHITECT: продление урока убрано: в финале нет кнопки «Закрепить», а тихий переход к словам
+        // ведёт в словарь ученика (ТЗ-23).
+        expect(screen.queryByRole("button", { name: "Закрепить" })).toBeNull();
+        expect(screen.getByText("Урок завершён. Продолжим завтра")).toBeInTheDocument();
+
+        const vocabulary = screen.getByTestId("stage-vocabulary-link");
+
+        expect(vocabulary).toHaveTextContent("К словам");
+        expect(vocabulary).toHaveAttribute("href", "/app/vocabulary");
+        expect(screen.getByTestId("stage-cards-column")).toContainElement(vocabulary);
+    });
+
+    it("сводка финала показывает все введённые слова и не считает ходы", () => {
+        render(stage(STAGE, FINAL_CARDS, "That is the lesson", false, true));
+
+        expect(screen.getByText("store")).toBeInTheDocument();
+        expect(screen.getByText("morning")).toBeInTheDocument();
+        expect(screen.getByText("yesterday")).toBeInTheDocument();
+        // ARCHITECT: счётчик ходов и блок частых ошибок из сводки убраны (ТЗ-23).
+        expect(screen.getByText("Введено 3 · употреблено 1")).toBeInTheDocument();
+        expect(screen.queryByText("Частые ошибки")).toBeNull();
+    });
+
+    it("полоса прогресса: флажок на треке вместо линии", () => {
+        render(stage(STAGE, FINAL_CARDS, "That is the lesson", false, true));
+
+        // ARCHITECT: индикатор — progressbar с подписью, а флажок внутри него декоративен (ТЗ-23).
+        const progress = screen.getByRole("progressbar", { name: "Прогресс урока" });
+
+        expect(progress).toBeInTheDocument();
+        expect(progress).toHaveAttribute("aria-valuenow", expect.stringMatching(/^\d+$/));
+        expect(screen.getByTestId("stage-progress-flag")).toBeInTheDocument();
     });
 
     it("посреди урока кнопки смены репетитора нет", () => {

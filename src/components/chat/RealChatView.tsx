@@ -179,8 +179,8 @@ export function RealChatView() {
 
     if (tutor === undefined) return <ChatNotFound />;
 
-    // ARCHITECT: панель финала показывает серверные факты: закрытый урок или офер закрепления. Клиент их не
-    // выводит из ленты, поэтому у панели ровно две формы.
+    // ARCHITECT: панель финала показывает серверные факты: закрытый урок или достигнутую цель. Клиент их не
+    // выводит из ленты, поэтому финал у сцены ровно один.
     const isTerminal = chat.isLessonClosed || chat.wrapOffer;
     const cards = buildStageCards(
         chat.messages,
@@ -218,18 +218,35 @@ export function RealChatView() {
                 isLoading={chat.isLoading}
                 reducedMotion={shouldReduceMotion}
                 visible
-                terminal={chat.isLessonClosed}
-                wrapOffer={chat.wrapOffer}
+                terminal={isTerminal}
                 busy={busy}
                 onOpenHistory={() => setHistoryOpen(true)}
                 onNewLesson={() => runLessonAction(chat.startLesson)}
-                onConsolidate={() => runLessonAction(chat.extendLesson)}
                 onSwitchTutor={() => setPickerOpen(true)}
                 historyButtonRef={historyButtonRef}
                 switchButtonRef={switchButtonRef}
             />
             {/* ARCHITECT: панель действий финала переехала в сцену урока (LessonStage): здесь только выбор
-                между паузой и композером. Закрытый урок и офер ходов не принимают — композер скрыт. */}
+                между паузой и композером. Закрытый урок и достигнутая цель ходов не принимают — композер
+                скрыт. */}
+            {/* ARCHITECT: исчерпанная квота урока — тихая строка со ссылкой на подписку. Она стоит ВНЕ условия
+                терминала: именно в финале видно, почему «Новый урок» может не сработать (§ ТЗ-15, ТЗ-23). */}
+            {chat.lessonQuota !== null && (
+                <p
+                    aria-live="polite"
+                    className="shrink-0 px-3 pt-2 text-xs text-[#f0f0f5]/50 md:px-6"
+                >
+                    {tChat(
+                        chat.lessonQuota === "monthly" ? "quota.monthlyLesson" : "quota.dailyLesson"
+                    )}{" "}
+                    <Link
+                        to="/app/billing"
+                        className="text-[#f0f0f5]/70 underline underline-offset-2 hover:text-[#f0f0f5]"
+                    >
+                        {tBilling("page.title")}
+                    </Link>
+                </p>
+            )}
             {isTerminal ? null : isPaused ? (
                 // ARCHITECT: пауза важнее композера, но слабее закрытого урока: ввод заблокирован, вместо него
                 // тихая строка с обратным отсчётом. Объявление о паузе — одно (aria-live polite), а тикающие
@@ -254,26 +271,6 @@ export function RealChatView() {
                             className="shrink-0 px-3 pt-2 text-xs text-[#f0f0f5]/50 md:px-6"
                         >
                             {tChat("notice.quotaReset")}
-                        </p>
-                    )}
-                    {/* ARCHITECT: исчерпанная квота урока — тихая строка над композером со ссылкой на подписку:
-                        это предел плана, а не сбой, поэтому ни тоста, ни полосы ошибки (§ ТЗ-15). */}
-                    {chat.lessonQuota !== null && (
-                        <p
-                            aria-live="polite"
-                            className="shrink-0 px-3 pt-2 text-xs text-[#f0f0f5]/50 md:px-6"
-                        >
-                            {tChat(
-                                chat.lessonQuota === "monthly"
-                                    ? "quota.monthlyLesson"
-                                    : "quota.dailyLesson"
-                            )}{" "}
-                            <Link
-                                to="/app/billing"
-                                className="text-[#f0f0f5]/70 underline underline-offset-2 hover:text-[#f0f0f5]"
-                            >
-                                {tBilling("page.title")}
-                            </Link>
                         </p>
                     )}
                     {/* ARCHITECT: строка ввода прижата к низу; нижний отступ safe-area уже даёт сам композер

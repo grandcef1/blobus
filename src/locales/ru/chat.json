@@ -139,16 +139,16 @@
     "doneTitle": "Урок завершён",
     "lead": "Урок завершён: {{rule}}.",
     "next": "Следующий урок: {{topic}}.",
-    "errorsTitle": "Частые ошибки",
-    "noErrors": "Ошибок не накопилось",
     "wordsTitle": "Новые слова",
-    "noProduced": "Слова пока не употреблены",
-    "counters": "Введено {{introduced}} · употреблено {{produced}} · ходов {{turns}}",
+    "noWords": "Слова пока не введены",
+    "counters": "Введено {{introduced}} · употреблено {{produced}}",
+    "softFinish": "Урок завершён. Продолжим завтра",
+    "toVocabulary": "К словам",
     "paused": "Чат на паузе:",
-    "newLesson": "Новый урок",
-    "consolidate": "Закрепить",
-    "offerHint": "Цель выполнена. Закрепи материал или начни новый урок.",
-    "terminal": "Урок завершён. Новых сообщений нет."
+    "newLesson": "Новый урок"
+  },
+  "progress": {
+    "flagLabel": "Прогресс урока"
   },
   "header": {
     "wordsShown": "Показано {{shown}} из {{total}}",

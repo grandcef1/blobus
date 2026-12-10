@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 
 import { StudentAnnotation } from "@/components/lesson-stage/StudentAnnotation";
 import {
@@ -38,14 +39,12 @@ export interface LessonStageProps {
     readonly isLoading: boolean;
     readonly reducedMotion: boolean;
     readonly visible: boolean;
-    /** Признак финала: закрытый урок (plan.closed) или висящий офер закрепления. */
+    /** Признак финала: урок закрыт или офер закрепления висит — новых ходов не будет. */
     readonly terminal: boolean;
-    readonly wrapOffer: boolean;
     /** Действие урока в пути: кнопки финала заблокированы до смены плана. */
     readonly busy: boolean;
     readonly onOpenHistory: () => void;
     readonly onNewLesson: () => void;
-    readonly onConsolidate: () => void;
     readonly onSwitchTutor: () => void;
     readonly historyButtonRef?: RefObject<HTMLButtonElement | null>;
     readonly switchButtonRef?: RefObject<HTMLButtonElement | null>;
@@ -54,10 +53,7 @@ export interface LessonStageProps {
 /** Primary-действие финала: та же палитра, что у остальных главных кнопок приложения. */
 const FINAL_PRIMARY_BUTTON =
     "flex min-h-11 items-center justify-center rounded-xl bg-[#f0f0f5] px-5 text-sm font-medium text-black transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5] focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#f0f0f5]/30";
-/** Flat-действие финала: матовая поверхность системы карточек, без заливки. */
-const FINAL_ACTION_BUTTON =
-    "flex min-h-11 items-center justify-center rounded-xl border border-white/5 bg-white/[0.02] px-5 text-sm font-medium text-[#f0f0f5] transition-colors hover:border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5] disabled:cursor-not-allowed disabled:text-[#f0f0f5]/30";
-/** Тихая кнопка смены репетитора: живёт только в финале урока. */
+/** Тихая кнопка и тихая ссылка финала: смена репетитора и переход к словам. */
 const FINAL_QUIET_BUTTON =
     "flex min-h-11 items-center justify-center rounded-xl px-4 text-sm text-[#f0f0f5]/40 transition-colors hover:text-[#f0f0f5]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]/60";
 
@@ -183,11 +179,9 @@ export function LessonStage({
     reducedMotion,
     visible,
     terminal,
-    wrapOffer,
     busy,
     onOpenHistory,
     onNewLesson,
-    onConsolidate,
     onSwitchTutor,
     historyButtonRef,
     switchButtonRef,
@@ -328,48 +322,42 @@ export function LessonStage({
     // удержание верного ответа, колонка ещё нужна — карточка задания на экране.
     const hasCards = firstPendingSection(cards, dismissedKeys) !== null || quizHold;
     // ARCHITECT: в финале колонка нужна и без карточки: под карточкой итога живёт панель действий конца урока.
-    const columnVisible = hasCards || terminal || wrapOffer;
-    // ARCHITECT: панель действий конца урока — одна разметка на два места: под карточкой итога в колонке и под
-    // репликой, когда серверного stage нет и колонки тоже.
-    const finalActions =
-        terminal || wrapOffer ? (
-            <div className="flex flex-col gap-2">
-                <p className="text-center text-xs text-[#f0f0f5]/40">
-                    {t(wrapOffer ? "wrap.offerHint" : "wrap.terminal")}
-                </p>
-                {wrapOffer && (
-                    <button
-                        type="button"
-                        aria-label={t("wrap.consolidate")}
-                        disabled={busy}
-                        onClick={onConsolidate}
-                        className={FINAL_PRIMARY_BUTTON}
-                    >
-                        {t("wrap.consolidate")}
-                    </button>
-                )}
-                <button
-                    type="button"
-                    data-testid="stage-new-lesson-button"
-                    aria-label={t("wrap.newLesson")}
-                    disabled={busy}
-                    onClick={onNewLesson}
-                    className={FINAL_ACTION_BUTTON}
-                >
-                    {t("wrap.newLesson")}
-                </button>
-                <button
-                    ref={switchButtonRef}
-                    type="button"
-                    data-testid="stage-tutor-switch-button"
-                    aria-label={t("tutorSwitch.open")}
-                    onClick={onSwitchTutor}
-                    className={FINAL_QUIET_BUTTON}
-                >
-                    {t("tutorSwitch.open")}
-                </button>
-            </div>
-        ) : null;
+    const columnVisible = hasCards || terminal;
+    // ARCHITECT: финал мягкий: урока больше не продлевают, поэтому панель предлагает новый урок, слова и смену
+    // репетитора. Одна разметка на два места: под карточкой итога в колонке и под репликой, когда серверного
+    // stage нет и колонки тоже.
+    const finalActions = terminal ? (
+        <div className="flex flex-col gap-2">
+            <p className="text-center text-xs text-[#f0f0f5]/40">{t("wrap.softFinish")}</p>
+            <button
+                type="button"
+                data-testid="stage-new-lesson-button"
+                aria-label={t("wrap.newLesson")}
+                disabled={busy}
+                onClick={onNewLesson}
+                className={FINAL_PRIMARY_BUTTON}
+            >
+                {t("wrap.newLesson")}
+            </button>
+            <Link
+                to="/app/vocabulary"
+                data-testid="stage-vocabulary-link"
+                className={FINAL_QUIET_BUTTON}
+            >
+                {t("wrap.toVocabulary")}
+            </Link>
+            <button
+                ref={switchButtonRef}
+                type="button"
+                data-testid="stage-tutor-switch-button"
+                aria-label={t("tutorSwitch.open")}
+                onClick={onSwitchTutor}
+                className={FINAL_QUIET_BUTTON}
+            >
+                {t("tutorSwitch.open")}
+            </button>
+        </div>
+    ) : null;
 
     // ARCHITECT: пустой сцены нет, пока есть реплика или очередь карточек: без серверного stage персонаж
     // стоит по центру с репликой, без полосы и колонки (§ старт не пустой).
@@ -507,7 +495,7 @@ export function LessonStage({
                         />
 
                         {/* ARCHITECT: панель действий конца урока стоит под карточкой итога в колонке: «Новый
-                            урок» и тихая смена репетитора; при офере — ещё и «Закрепить». */}
+                            урок», тихий переход к словам и тихая смена репетитора. */}
                         {finalActions !== null && <div className="mt-4">{finalActions}</div>}
                     </div>
                 )}

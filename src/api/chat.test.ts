@@ -557,24 +557,9 @@ describe("транспорт уроков", () => {
         expect(started.plan.rule).toBe(LESSON_PLAN.rule);
     });
 
-    it("2.12 extendLesson берёт план и счётчики из ответа", async () => {
-        apiFetchMock.mockResolvedValue({
-            plan: LESSON_PLAN,
-            wordsIntroduced: 2,
-            wordsTotal: 5,
-            messagesLeft: 4,
-        });
+    it("2.12 клиент урока не продлевает: вызова extendLesson в API больше нет (ТЗ-23)", async () => {
+        const api = await import("@/api/chat");
 
-        const { extendLesson } = await import("@/api/chat");
-        const extended = await extendLesson(SESSION_ID);
-
-        expect(apiFetchMock).toHaveBeenCalledWith("/chat/lesson/extend", {
-            method: "POST",
-            body: { sessionId: SESSION_ID },
-        });
-        expect(extended.plan.goal).toBe(LESSON_PLAN.goal);
-        expect(extended).toEqual(
-            expect.objectContaining({ wordsIntroduced: 2, wordsTotal: 5, messagesLeft: 4 })
-        );
+        expect("extendLesson" in api).toBe(false);
     });
 });

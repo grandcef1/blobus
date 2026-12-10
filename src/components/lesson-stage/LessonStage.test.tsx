@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChatLessonPlan, ChatOpening } from "@/api/chat";
 import { MOCK_BLOBATARS } from "@/api/mocks/blobatars";
@@ -154,6 +154,19 @@ function stage(
     );
 }
 
+// ARCHITECT: jsdom не реализует Element.scrollTo, а сцена зовёт его опционально (node.scrollTo?.()): без мока
+// вызов молча пропускается. Мок возвращает вызов в область проверки — сверяем сам вызов и его behavior.
+const scrollToMock = vi.fn();
+
+beforeEach(() => {
+    scrollToMock.mockClear();
+    Object.defineProperty(Element.prototype, "scrollTo", {
+        configurable: true,
+        writable: true,
+        value: scrollToMock,
+    });
+});
+
 describe("LessonStage", () => {
     it("рендерит реплику в aria-live регионе", () => {
         render(stage(NO_CARDS_STAGE, NO_CARDS, "Hello there"));
@@ -278,6 +291,32 @@ describe("LessonStage", () => {
         render(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "Reduced", true));
 
         expect(screen.getByText("Reduced")).toBeInTheDocument();
+    });
+
+    it("новая реплика плавно скроллит сцену вниз", () => {
+        const { rerender } = render(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "First reply"));
+
+        // Вход в чат сцену не прокручивает: первый кадр только запоминается.
+        expect(scrollToMock).not.toHaveBeenCalled();
+
+        rerender(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "Another reply"));
+
+        expect(scrollToMock).toHaveBeenCalledWith({
+            top: expect.any(Number),
+            behavior: "smooth",
+        });
+    });
+
+    it("reduced-motion скроллит сцену мгновенно", () => {
+        const { rerender } = render(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "First reply", true));
+
+        scrollToMock.mockClear();
+        rerender(stage(TWO_CARDS_STAGE, WITH_TWO_CARDS, "Instant scroll", true));
+
+        expect(scrollToMock).toHaveBeenCalledWith({
+            top: expect.any(Number),
+            behavior: "auto",
+        });
     });
 
     it("isLoading показывает персонажа вместо скелетона", () => {

@@ -2,7 +2,7 @@
 // экран данных: персонаж и реплика стоят на одной вертикальной оси центра колонки сцены, а справа встаёт
 // колонка карточек (§ ТЗ-16).
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -19,7 +19,7 @@ import { TutorPresence } from "@/components/lesson-stage/TutorPresence";
 import type { StageDto, StageTutorEvent } from "@/lib/lesson-stage/contract";
 import { resolveStagePose } from "@/lib/lesson-stage/pose";
 import type { ActiveCard, StagePhase } from "@/lib/lesson-stage/pose";
-import { BREAKPOINT } from "@/lib/lesson-stage/tokens";
+import { BREAKPOINT, SCROLL } from "@/lib/lesson-stage/tokens";
 import { cn } from "@/lib/utils";
 import type { Blobatar as BlobatarData } from "@/types/blobatar";
 
@@ -209,6 +209,70 @@ export function LessonStage({
     // bloom не отыграет (§ ТЗ-20). Хук тот же, что у StageCards, поэтому видимость и очередь не разойдутся.
     const quizHold = useCorrectHold(cards);
 
+    // ARCHITECT: авто-скролл сцены: новая реплика или карточка мягко уводит взгляд вниз, но не спорит с
+    // учеником — пока он читает выше (ручной скролл вверх), сцена стоит на месте.
+    const scrollRef = useRef<HTMLDivElement | null>(null);
+    const userReadsAbove = useRef(false);
+    const readIdleTimer = useRef<number | null>(null);
+    const lastScrollTop = useRef(0);
+    // Последний показанный ход сцены: реплика + число карточек. Первый кадр лишь запоминается.
+    const lastSceneTurn = useRef<{ readonly line: string; readonly cards: number } | null>(null);
+    const stageCardCount = stage?.cards.length ?? 0;
+
+    const handleSceneScroll = (): void => {
+        const node = scrollRef.current;
+
+        if (node === null) return;
+
+        // Вниз (в том числе программный скролл к низу) чтением не считается: флаг ставит только движение вверх.
+        const delta = node.scrollTop - lastScrollTop.current;
+
+        lastScrollTop.current = node.scrollTop;
+
+        if (delta > -SCROLL.readUpDeltaPx) return;
+
+        userReadsAbove.current = true;
+
+        if (readIdleTimer.current !== null) window.clearTimeout(readIdleTimer.current);
+
+        readIdleTimer.current = window.setTimeout(() => {
+            userReadsAbove.current = false;
+        }, SCROLL.readIdleMs);
+    };
+
+    useEffect(
+        () => () => {
+            if (readIdleTimer.current !== null) window.clearTimeout(readIdleTimer.current);
+        },
+        []
+    );
+
+    // ARCHITECT: высоту браузер пересчитал к моменту эффекта, поэтому scrollHeight в зависимостях не нужен:
+    // содержимое сцены меняют новая реплика (tutorLine) и новая карточка (stage.cards). Первый кадр сцены
+    // только запоминается — вход в чат сцену не прокручивает, вниз уводит лишь новый ход (и повторный прогон
+    // эффекта с тем же кадром ничего не делает: StrictMode не даёт прыжка).
+    useEffect(() => {
+        const node = scrollRef.current;
+
+        if (node === null) return;
+
+        const turn = { line: tutorLine, cards: stageCardCount };
+
+        if (lastSceneTurn.current?.line === turn.line && lastSceneTurn.current.cards === turn.cards)
+            return;
+
+        const isFirstScene = lastSceneTurn.current === null;
+
+        lastSceneTurn.current = turn;
+
+        if (isFirstScene || userReadsAbove.current) return;
+
+        node.scrollTo?.({
+            top: node.scrollHeight,
+            behavior: reducedMotion ? "auto" : "smooth",
+        });
+    }, [tutorLine, stageCardCount, reducedMotion]);
+
     // ARCHITECT: у сцены нет скелетона: состояние загрузки — сам репетитор в покое (project-rules §3.8).
     if (isLoading)
         return (
@@ -366,6 +430,8 @@ export function LessonStage({
                 )}
             >
                 <div
+                    ref={scrollRef}
+                    onScroll={handleSceneScroll}
                     className={cn(
                         "thin-scroll flex min-h-0 flex-col items-center overflow-y-auto",
                         columnVisible && "lg:col-span-2"

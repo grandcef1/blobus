@@ -290,11 +290,11 @@ describe("дорожная карта", () => {
         expect(plan.nextTopic).toBe("вопросы и отрицания в Past Simple");
     });
 
-    it("без карты план прежний: правило режима, первые пять слов пула, тема следующая", () => {
+    it("без карты план прежний: первая тема трека, первые пять слов пула, тема следующая", () => {
         const plan = buildLessonPlan({ level: "B1", mode: "speaking", locale: "ru" });
         const repeat = buildLessonPlan({ level: "B1", mode: "speaking", locale: "ru" });
 
-        expect(plan.rule).toBe("Present Simple для привычек и рутины");
+        expect(plan.rule).toBe("Present Simple и Present Continuous в рассказе о привычках");
         expect(plan.targetWords).toEqual([
             "deadline",
             "improve",
@@ -308,7 +308,15 @@ describe("дорожная карта", () => {
         expect(repeat.nextTopic).toBe(plan.nextTopic);
     });
 
-    it("nextTopic не повторяет текущее правило: ротация по режимам детерминированна", () => {
+    it("план A1 и B1 для speaking имеют разные правила", () => {
+        const basic = buildLessonPlan({ level: "A1", mode: "speaking", locale: "ru" });
+        const middle = buildLessonPlan({ level: "B1", mode: "speaking", locale: "ru" });
+
+        expect(basic.rule).not.toBe(middle.rule);
+        expect(basic.nextTopic).not.toBe(middle.nextTopic);
+    });
+
+    it("nextTopic не повторяет текущее правило: следующий пункт трека детерминирован", () => {
         const roadmap = {
             rule: "Past Simple для рассказа о прошлом",
             targetWords: ["insight", "budget", "concern", "approach", "handle"],

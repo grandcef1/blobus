@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { idle } from "blobatar/expression";
+import { smug } from "blobatar/expression";
 
 import { GAZE, WAVE } from "./tokens";
 import { BLOBATAR_EXPRESSIONS, resolveTutorVisuals } from "./tutorVisuals";
@@ -37,9 +37,10 @@ describe("resolveTutorVisuals", () => {
         }
     });
 
-    it("correcting читается как нейтральный idle", () => {
+    // ARCHITECT: разбор правила читается знающим объяснением, а не нейтральным покоем (§ ТЗ-26).
+    it("correcting читается как знающий разбор", () => {
         const visuals = resolveTutorVisuals({ pose: pose("correcting"), reducedMotion: false });
-        expect(visuals.expression).toBe(idle);
+        expect(visuals.expression).toBe(smug);
     });
 
     it("разные направления взгляда дают разные классы", () => {

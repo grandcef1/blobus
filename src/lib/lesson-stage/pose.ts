@@ -9,7 +9,17 @@ export type StageState =
     | "praised"
     | "correcting"
     | "concerned"
-    | "paused";
+    | "paused"
+    | "wrong"
+    | "surprised"
+    | "greeting"
+    | "wrap"
+    | "mad";
+
+// ARCHITECT: одноразовая реакция сцены: состояние, которое живёт один ход и потому приходит транзиентом, а не
+// остаётся состоянием сервера. `mad` отдельным событием не приходит — им читается модерация (paused).
+export type TransientState =
+    "praised" | "correcting" | "concerned" | "wrong" | "surprised" | "greeting" | "wrap" | "mad";
 
 export type StagePhase = "idle" | "awaiting_user" | "request" | "playing";
 
@@ -29,7 +39,7 @@ export interface PoseInput {
     readonly isComposing: boolean;
     readonly audioPlaying: boolean;
     readonly audioLevel: number;
-    readonly transient: "praised" | "correcting" | "concerned" | null;
+    readonly transient: TransientState | null;
     readonly reducedMotion: boolean;
     readonly visible: boolean;
 }
@@ -71,6 +81,12 @@ function resolveOneShot(state: StageState, previous: StageState | null): OneShot
     if (state === "praised" && previous !== "praised") return "nod";
     if (state === "correcting" && previous !== "correcting") return "tiltRight";
     if (state === "concerned" && previous !== "concerned") return "tiltLeft";
+    // ARCHITECT: раскрытие ответа и приветствие согласием головы не спорят с позой, а промах спорит:
+    // он читается наклоном в сторону, а mad остаётся без одноразовой реакции (за неё отвечает поза).
+    if (state === "surprised" && previous !== "surprised") return "nod";
+    if (state === "greeting" && previous !== "greeting") return "nod";
+    if (state === "wrap" && previous !== "wrap") return "nod";
+    if (state === "wrong" && previous !== "wrong") return "tiltLeft";
     return null;
 }
 

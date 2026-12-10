@@ -38,6 +38,16 @@ const MOTION_STATES = new Set([
 
 mkdirSync(".visual", { recursive: true });
 
+// ARCHITECT: масштаб по Y из computed transform: у matrix(a, b, c, d, e, f) это d, у «none» — единица.
+function scaleYOf(transform) {
+    const values = transform
+        .match(/matrix\(([^)]+)\)/)?.[1]
+        .split(",")
+        .map(Number);
+
+    return values?.[3] ?? 1;
+}
+
 for (const state of STATES) {
     test(`сцена: ${state.name}`, async ({ page }, testInfo) => {
         const consoleErrors = [];
@@ -86,6 +96,37 @@ for (const state of STATES) {
             }
 
             expect(Math.max(...samples), "волна в thinking не видна").toBeGreaterThan(0.05);
+
+            // ARCHITECT: прищур — состояние, а не качели: глаза сжаты по Y (d < 0.9) и стоят на месте.
+            // Две пробы через 300 ms: сжатие обязано быть тем же самым, а не качаться.
+            const eyes = () => page.getByTestId("reaction-layer").locator(".mo-eyes").first();
+            const eyesTransform = () =>
+                eyes().evaluate((node) => window.getComputedStyle(node).transform);
+            const squint = await eyesTransform();
+
+            expect(scaleYOf(squint), "глаза в thinking не прищурены").toBeLessThan(0.9);
+
+            await page.waitForTimeout(300);
+
+            expect(await eyesTransform(), "прищур в thinking качается").toBe(squint);
+
+            // ARCHITECT: в reduced-motion блобатар рендерится статичной картинкой, поэтому тот же прищур
+            // проверяется по классу обёртки: сжатие остаётся состоянием, а перехода (transition) нет.
+            await page.emulateMedia({ reducedMotion: "reduce" });
+            await page.reload();
+            await expect(page.getByTestId("reaction-layer")).toBeVisible();
+
+            const squinted = page
+                .getByTestId("reaction-layer")
+                .locator('[class*="[&_.mo-eyes]"]')
+                .first();
+
+            await expect(squinted).toHaveClass(/transform:scaleY\(0\.55\)/);
+            expect(await squinted.getAttribute("class")).not.toContain("transition-transform");
+
+            await page.emulateMedia({ reducedMotion: null });
+            await page.reload();
+            await expect(page.getByTestId("reaction-layer")).toBeVisible();
         } else {
             // Волна видна всегда: покой и listening дышат тихо (ярче нуля).
             const opacity = await wave

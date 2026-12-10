@@ -42,19 +42,24 @@ export const BLOBATAR_EXPRESSIONS = [
     thinking,
 ] as const;
 
-// ARCHITECT: у пакета нет отдельных поз для «внимательного», «говорящего» и «сосредоточенного»,
-// поэтому эти состояния берут ближайшую доступную позу (нейтральную `idle`): радость -> `happy`,
-// задумчивость -> `thinking`, озабоченность -> `sad`. Смысл коррекции передают наклон и взгляд, а не
-// выражение: `sleepy` читался бы как уставший репетитор.
+// ARCHITECT: выражение — это чтение хода, а не украшение. Разбор правила читается как знающее объяснение
+// (`smug`), промах как сомнение (`unsure`), модерация как строгость (`mad`), раскрытие ответа как удивление
+// (`surprised`). Нейтральный `idle` остаётся у покоя, слушания и речи: у пакета нет отдельных поз для
+// «внимательного» и «говорящего», а `sleepy` читался бы как уставший репетитор.
 const EXPRESSION_BY_STATE: Record<StageState, Expression> = {
     idle,
     listening: idle,
     thinking,
     speaking: idle,
     praised: happy,
-    correcting: idle,
+    correcting: smug,
     concerned: sad,
-    paused: idle,
+    paused: mad,
+    wrong: unsure,
+    surprised,
+    greeting: happy,
+    wrap: smug,
+    mad,
 };
 
 // ARCHITECT: gaze-переменные блобатара (`--mo-track-x/y`) — безразмерные CSS-числа (viewBox,

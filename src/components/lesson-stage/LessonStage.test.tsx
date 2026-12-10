@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { happy, idle, poseVars, surprised, unsure } from "blobatar/expression";
 
 import type { ChatLessonPlan, ChatOpening } from "@/api/chat";
 import { MOCK_BLOBATARS } from "@/api/mocks/blobatars";
@@ -129,6 +130,23 @@ const FINAL_CARDS: StageCardsModel = {
         turns: 6,
     },
 };
+
+// ARCHITECT: поза выражения лежит в inline-переменных корневого svg блобатара каналами `--mo-*`; имена
+// каналов берём у самого пакета (`idle.p` — тождественная поза), поэтому числа позы тест не переписывает.
+const CHANNELS = Object.keys(idle.p).map((channel) => `--mo-${channel}`);
+
+function poseOf(container: HTMLElement): Record<string, string> {
+    const svg = container.querySelector<SVGSVGElement>('[data-testid="reaction-layer"] svg');
+    const pose: Record<string, string> = {};
+
+    for (const channel of CHANNELS) {
+        const value = svg?.style.getPropertyValue(channel) ?? "";
+
+        if (value !== "") pose[channel] = value;
+    }
+
+    return pose;
+}
 
 function stage(
     stageDto: StageDto,
@@ -404,6 +422,72 @@ describe("LessonStage", () => {
 
         expect(screen.queryByTestId("stage-tutor-switch-button")).toBeNull();
         expect(screen.getByTestId("stage-cards-column")).toBeInTheDocument();
+    });
+
+    it("промах без раскрытия даёт состояние wrong", () => {
+        const { container } = render(
+            stage(
+                { ...TWO_CARDS_STAGE, tutorEvent: "task" },
+                {
+                    ...WITH_TWO_CARDS,
+                    quizState: {
+                        answered: false,
+                        selected: null,
+                        correct: false,
+                        revealed: false,
+                    },
+                },
+                "Try once more"
+            )
+        );
+
+        expect(poseOf(container)).toEqual(poseVars(unsure.p));
+    });
+
+    it("раскрытый промах сомнением уже не читается", () => {
+        const { container } = render(
+            stage(
+                { ...TWO_CARDS_STAGE, tutorEvent: "task" },
+                {
+                    ...WITH_TWO_CARDS,
+                    quizState: {
+                        answered: true,
+                        selected: "goed",
+                        correct: false,
+                        revealed: true,
+                    },
+                },
+                "The right answer is went"
+            )
+        );
+
+        expect(poseOf(container)).toEqual(poseVars(idle.p));
+    });
+
+    it("раскрытие даёт surprised", () => {
+        const { container } = render(
+            stage(
+                { ...TWO_CARDS_STAGE, tutorEvent: "reveal" },
+                {
+                    ...WITH_TWO_CARDS,
+                    quizState: {
+                        answered: true,
+                        selected: "goed",
+                        correct: false,
+                        revealed: true,
+                    },
+                },
+                "The right answer is went"
+            )
+        );
+
+        expect(poseOf(container)).toEqual(poseVars(surprised.p));
+    });
+
+    it("приветствие даёт happy", () => {
+        const { container } = render(stage(STAGE, NO_CARDS, "Hi! Tell me about your morning."));
+
+        expect(poseOf(container)).toEqual(poseVars(happy.p));
     });
 });
 

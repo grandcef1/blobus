@@ -1,9 +1,22 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import {
+    happy,
+    idle,
+    mad,
+    poseVars,
+    sad,
+    smug,
+    surprised,
+    thinking,
+    unsure,
+} from "blobatar/expression";
+import type { Expression } from "blobatar/expression";
 
 import { MOCK_BLOBATARS } from "@/api/mocks/blobatars";
 import { TutorPresence } from "@/components/lesson-stage/TutorPresence";
 import type { PoseOutput, StageState } from "@/lib/lesson-stage/pose";
+import { SQUINT } from "@/lib/lesson-stage/tokens";
 
 const TUTOR = MOCK_BLOBATARS[0];
 
@@ -16,7 +29,52 @@ const STATES: StageState[] = [
     "correcting",
     "concerned",
     "paused",
+    "wrong",
+    "surprised",
+    "greeting",
+    "wrap",
+    "mad",
 ];
+
+/** Карта чтения хода: состояние сцены -> выражение репетитора (см. tutorVisuals). */
+const EXPRESSION_BY_STATE: ReadonlyArray<readonly [StageState, Expression]> = [
+    ["idle", idle],
+    ["listening", idle],
+    ["thinking", thinking],
+    ["speaking", idle],
+    ["praised", happy],
+    ["correcting", smug],
+    ["concerned", sad],
+    ["paused", mad],
+    ["wrong", unsure],
+    ["surprised", surprised],
+    ["greeting", happy],
+    ["wrap", smug],
+    ["mad", mad],
+];
+
+// ARCHITECT: поза выражения приходит из пакета каналами `--mo-*` в inline-переменных корневого svg
+// блобатара. Читаем каналы у самого пакета (`idle.p` — тождественная поза со всеми каналами), поэтому
+// числа позы тест не переписывает: расходится — падает.
+const CHANNELS = Object.keys(idle.p).map((channel) => `--mo-${channel}`);
+
+/** Обёртка взгляда: единственная, кто несёт --mo-track-* и прищур состояния. */
+function gazeWrapper(container: HTMLElement): Element | null {
+    return container.querySelector('[class*="--mo-track-x"]');
+}
+
+function poseOf(container: HTMLElement): Record<string, string> {
+    const svg = container.querySelector<SVGSVGElement>('[data-testid="reaction-layer"] svg');
+    const pose: Record<string, string> = {};
+
+    for (const channel of CHANNELS) {
+        const value = svg?.style.getPropertyValue(channel) ?? "";
+
+        if (value !== "") pose[channel] = value;
+    }
+
+    return pose;
+}
 
 function pose(state: StageState, overrides: Partial<PoseOutput> = {}): PoseOutput {
     return {
@@ -32,7 +90,7 @@ function pose(state: StageState, overrides: Partial<PoseOutput> = {}): PoseOutpu
 }
 
 describe("TutorPresence", () => {
-    it("рендерится в каждом из восьми состояний", () => {
+    it("рендерится в каждом состоянии сцены", () => {
         for (const state of STATES) {
             const { container, unmount } = render(
                 <TutorPresence tutor={TUTOR} pose={pose(state)} reducedMotion={false} visible />
@@ -126,8 +184,49 @@ describe("TutorPresence", () => {
             />
         );
 
-        const wrapper = container.querySelector('[class*="--mo-track-x"]');
+        const wrapper = gazeWrapper(container);
         expect(wrapper).not.toBeNull();
         expect(wrapper?.className).toContain("[--mo-track-x:-2]");
+    });
+
+    it("thinking прищуривает глаза, а другой ход их не трогает", () => {
+        const squinting = render(
+            <TutorPresence tutor={TUTOR} pose={pose("thinking")} reducedMotion={false} visible />
+        );
+        const wrapper = gazeWrapper(squinting.container);
+
+        expect(wrapper?.className).toContain(`[transform:scaleY(${SQUINT.scaleY})]`);
+        expect(wrapper?.className).toContain("[transform-box:fill-box]");
+        expect(wrapper?.className).toContain("[transform-origin:center]");
+        expect(wrapper?.className).toContain(`duration-${SQUINT.durationMs}`);
+
+        const praised = render(
+            <TutorPresence tutor={TUTOR} pose={pose("praised")} reducedMotion={false} visible />
+        );
+
+        expect(gazeWrapper(praised.container)?.className).not.toContain("scaleY(");
+    });
+
+    it("reducedMotion оставляет прищур без перехода", () => {
+        const { container } = render(
+            <TutorPresence tutor={TUTOR} pose={pose("thinking")} reducedMotion visible />
+        );
+        const wrapper = gazeWrapper(container);
+
+        expect(wrapper?.className).toContain(`[transform:scaleY(${SQUINT.scaleY})]`);
+        expect(wrapper?.className).not.toContain("transition-transform");
+    });
+
+    it("каждое состояние несёт свою позу выражения", () => {
+        for (const [state, expression] of EXPRESSION_BY_STATE) {
+            const { container, unmount } = render(
+                <TutorPresence tutor={TUTOR} pose={pose(state)} reducedMotion={false} visible />
+            );
+
+            expect(poseOf(container), `${state} читается не своей позой`).toEqual(
+                poseVars(expression.p)
+            );
+            unmount();
+        }
     });
 });

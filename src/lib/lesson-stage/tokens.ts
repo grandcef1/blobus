@@ -24,11 +24,24 @@ export const BASE_SCALE = {
     correcting: 0.99,
     concerned: 0.97,
     paused: 0.94,
+    wrong: 1,
+    surprised: 1.04,
+    greeting: 1.02,
+    wrap: 1,
+    mad: 1,
 } as const;
 
 export const BREATHING = {
     amplitude: 0.015,
     periodMs: 4000,
+} as const;
+
+// ARCHITECT: прищур — состояние, а не декоративная анимация: сжатие группы глаз по Y и морф этого сжатия.
+// Числа обязаны совпадать с классами TutorPresence (класс Tailwind не собирается из переменной),
+// связь держит тест TutorPresence.test.tsx.
+export const SQUINT = {
+    scaleY: 0.55,
+    durationMs: 200,
 } as const;
 
 export const SQUASH = {

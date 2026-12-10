@@ -95,6 +95,31 @@ describe("resolveStagePose", () => {
         expect(pose.oneShot).toBe("tiltLeft");
     });
 
+    it("transient wrong overrides idle and tilts left", () => {
+        const pose = resolveStagePose({ ...base, transient: "wrong" });
+        expect(pose.state).toBe("wrong");
+        expect(pose.oneShot).toBe("tiltLeft");
+        expect(pose.scale).toBe(1);
+    });
+
+    it("transient surprised nods", () => {
+        const pose = resolveStagePose({ ...base, transient: "surprised" });
+        expect(pose.state).toBe("surprised");
+        expect(pose.oneShot).toBe("nod");
+        expect(pose.scale).toBe(1.04);
+    });
+
+    it("transient greeting and wrap nod", () => {
+        expect(resolveStagePose({ ...base, transient: "greeting" }).oneShot).toBe("nod");
+        expect(resolveStagePose({ ...base, transient: "wrap" }).oneShot).toBe("nod");
+    });
+
+    it("transient mad stays a pose without a one-shot", () => {
+        const pose = resolveStagePose({ ...base, transient: "mad" });
+        expect(pose.state).toBe("mad");
+        expect(pose.oneShot).toBeNull();
+    });
+
     it("gaze on active card desktop", () => {
         const pose = resolveStagePose({
             ...base,

@@ -28,6 +28,17 @@ const GAZE_TRAVEL = 3;
 // ARCHITECT: px на единицу pose.gaze: из центра персонажа строим точку-направление цели (клиентские координаты).
 const GAZE_SCALE = 18;
 
+// ARCHITECT: прищур — состояние, а не декоративная анимация: сжатие группы глаз по Y с transform-box fill-box,
+// чтобы origin считался от самой группы. Библиотека ведёт взгляд переменными --mo-track-*, а в thinking цель
+// взгляда {0,0}, поэтому перекрытие transform в этом состоянии не теряет слежение. Числа класса равны токену
+// SQUINT: Tailwind видит только литерал, связь держит тест.
+const SQUINT_CLASS =
+    "[&_.mo-eyes]:[transform:scaleY(0.55)] [&_.mo-eyes]:[transform-box:fill-box] [&_.mo-eyes]:[transform-origin:center]";
+// ARCHITECT: морф сжатия нужен только тому, кто движение переносит; в reduced-motion прищур встаёт мгновенно.
+// shortcut: нелейерный .mo-eyes { transition: fill } из index.css перебивает слой utilities, поэтому морф
+// 200 ms не виден; вернуться (слой, `!` или своё правило), когда сглаживание прищура станет обязательным.
+const SQUINT_TRANSITION_CLASS = "[&_.mo-eyes]:transition-transform [&_.mo-eyes]:duration-200";
+
 export function TutorPresence({
     tutor,
     pose,
@@ -53,6 +64,8 @@ export function TutorPresence({
     const ringsStatic = visuals.rings === "static" || !running;
     const gazeOn = running && !reducedMotion;
     const oneShot = visuals.oneShot;
+    // ARCHITECT: прищур несёт состояние thinking: в покое, речи и реакции глаза остаются открытыми.
+    const squint = pose.state === "thinking";
     // ARCHITECT: одноразовая реакция — кивок или наклон: отдельный слой, чтобы не смешивать трансформы (§7.3).
     const oneShotAnimate =
         oneShot === "nod"
@@ -122,7 +135,12 @@ export function TutorPresence({
                 transition={reducedMotion ? { duration: 0 } : oneShotTransition}
             >
                 <motion.div
-                    className={cn("relative size-full", visuals.gazeClass)}
+                    className={cn(
+                        "relative size-full",
+                        visuals.gazeClass,
+                        squint && SQUINT_CLASS,
+                        squint && !reducedMotion && SQUINT_TRANSITION_CLASS
+                    )}
                     animate={breathing ? { scale: [1, 1 + BREATHING.amplitude, 1] } : { scale: 1 }}
                     transition={
                         breathing

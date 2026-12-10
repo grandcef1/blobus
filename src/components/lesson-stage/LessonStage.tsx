@@ -19,7 +19,7 @@ import { TranslateToggle } from "@/components/lesson-stage/TranslateToggle";
 import { TutorPresence } from "@/components/lesson-stage/TutorPresence";
 import type { StageDto, StageTutorEvent } from "@/lib/lesson-stage/contract";
 import { resolveStagePose } from "@/lib/lesson-stage/pose";
-import type { ActiveCard, StagePhase } from "@/lib/lesson-stage/pose";
+import type { ActiveCard, StagePhase, TransientState } from "@/lib/lesson-stage/pose";
 import { BREAKPOINT, SCROLL } from "@/lib/lesson-stage/tokens";
 import { cn } from "@/lib/utils";
 import type { Blobatar as BlobatarData } from "@/types/blobatar";
@@ -57,13 +57,14 @@ const FINAL_PRIMARY_BUTTON =
 const FINAL_QUIET_BUTTON =
     "flex min-h-11 items-center justify-center rounded-xl px-4 text-sm text-[#f0f0f5]/40 transition-colors hover:text-[#f0f0f5]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]/60";
 
-// ARCHITECT: событие сервера -> одноразовая реакция сцены: похвала даёт кивок, разбор — наклон, подсказка
-// — «озабоченность». Остальные события реакции не дают, поэтому живут в состоянии idle.
-const TRANSIENT_BY_EVENT: Record<StageTutorEvent, "praised" | "correcting" | "concerned" | null> = {
+// ARCHITECT: событие сервера -> одноразовая реакция сцены: похвала даёт кивок и радость, разбор — наклон и
+// знающую позу, подсказка «озабоченность», раскрытие ответа удивление, приветствие и финал — согласие
+// головой. Модерация и учебные события реакции не дают: их читает состояние сцены (условия, пауза).
+const TRANSIENT_BY_EVENT: Record<StageTutorEvent, TransientState | null> = {
     moderation: null,
-    wrap: null,
-    greeting: null,
-    reveal: null,
+    wrap: "wrap",
+    greeting: "greeting",
+    reveal: "surprised",
     correction: "correcting",
     praise: "praised",
     task: null,
@@ -282,7 +283,14 @@ export function LessonStage({
                 </div>
             </div>
         );
-    const transient = stage === null ? null : TRANSIENT_BY_EVENT[stage.tutorEvent];
+    // ARCHITECT: промах викторины — состояние сцены, а не серверное событие: ответ неверен и ещё не раскрыт,
+    // значит репетитор сомневается (unsure), а не читает разбор. Раскрытый ответ удивления не перебивает.
+    const missTransient: TransientState | null =
+        cards.quizState !== null && !cards.quizState.correct && !cards.quizState.revealed
+            ? "wrong"
+            : null;
+    const transient: TransientState | null =
+        stage === null ? null : (TRANSIENT_BY_EVENT[stage.tutorEvent] ?? missTransient);
     // ARCHITECT: фаза ожидания ответа — listening: волна и дыхание работают, пока сервер ждёт ученика.
     // Одноразовая реакция (похвала/разбор) приоритетнее ожидания, иначе кивок и наклон были бы не видны.
     const phase: StagePhase =

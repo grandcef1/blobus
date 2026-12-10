@@ -219,6 +219,15 @@ function chatHistoryPath(sessionId: string): string {
     return `/api/chat/history?sessionId=${sessionId}`;
 }
 
+/** Незаверенный JWT с валидным sub и битой подписью: verify отклоняет его до лимитера (§16.4). */
+function forgedToken(sub: string): string {
+    const part = (value: unknown): string =>
+        Buffer.from(JSON.stringify(value)).toString("base64url");
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+
+    return `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub, exp })}.sig`;
+}
+
 /** Событие done последнего хода: текст, карточка, задача и id ответа — то, чем живёт клиент. */
 interface DonePayload {
     readonly reply: string;
@@ -670,6 +679,44 @@ describe("POST /api/chat", () => {
             expect(limited.status).toBe(429);
             expect(errorBody(await limited.json()).error.code).toBe("RATE_LIMITED");
             // ARCHITECT: седьмой запрос не дошёл до модели: лимитер стоит до обработчика.
+            expect(sentBodies).toHaveLength(6);
+        });
+    }, 60_000);
+
+    // ARCHITECT: личность проверяется до лимитера (§16.7): поддельная кука с валидным sub чужого пользователя
+    // отклоняется 401 и не расходует его счётчик — иначе подделкой можно было бы исчерпать чужую квоту.
+    it("6.1 поддельная кука с валидным sub — 401 до счётчика, ключ пользователя не тронут", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+
+            // Пять ходов: счётчик чата 5 из 6.
+            for (let attempt = 0; attempt < 5; attempt += 1) {
+                const response = await sendMessage(app, me.jar, me.sessionId);
+
+                expect(response.status).toBe(200);
+                await response.text();
+            }
+
+            const forgedResponse = await postJson(
+                app.baseUrl,
+                "/api/chat",
+                { sessionId: me.sessionId, message: MESSAGE },
+                mutationHeaders(
+                    { ...me.jar, [COOKIE_NAMES.accessToken]: forgedToken(me.id) },
+                    app.baseUrl
+                )
+            );
+
+            expect(forgedResponse.status).toBe(401);
+            expect(errorBody(await forgedResponse.json()).error.code).toBe("UNAUTHORIZED");
+            // Отклонённый запрос не дошёл ни до лимитера, ни до модели.
+            expect(sentBodies).toHaveLength(5);
+
+            // Ключ пользователя не тронут: шестой ход ещё проходит.
+            const sixth = await sendMessage(app, me.jar, me.sessionId);
+
+            expect(sixth.status).toBe(200);
+            await sixth.text();
             expect(sentBodies).toHaveLength(6);
         });
     }, 60_000);

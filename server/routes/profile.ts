@@ -13,7 +13,8 @@ import { COOKIE_NAMES, getCookie } from "../cookies.ts";
 import { validateCsrf } from "../csrf.ts";
 import { errorEnvelope } from "../http.ts";
 import { ImageError, decodeAvatarDataUrl } from "../image.ts";
-import { createMemoryRateLimitStore, createRateLimiter } from "../rate-limit.ts";
+import { createRateLimiter } from "../rate-limit.ts";
+import type { RateLimitStore } from "../rate-limit.ts";
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
 
@@ -84,23 +85,26 @@ const AVATAR_MAX = 10;
 // ARCHITECT: signed URL живёт 10 минут: этого хватает на загрузку страницы, а угнанная ссылка быстро протухает.
 const AVATAR_SIGNED_URL_TTL_SECONDS = 600;
 
-export function createProfileRouter(options: { readonly env: SupabaseEnv }): Router {
-    const { env } = options;
+export function createProfileRouter(options: {
+    readonly env: SupabaseEnv;
+    readonly store: RateLimitStore;
+}): Router {
+    const { env, store } = options;
     const router = Router();
     const readLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: READ_WINDOW_MS,
         max: READ_MAX,
         scope: "profile:read",
     });
     const writeLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: UPDATE_WINDOW_MS,
         max: UPDATE_MAX,
         scope: "profile:update",
     });
     const avatarLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: AVATAR_WINDOW_MS,
         max: AVATAR_MAX,
         scope: "profile:avatar",

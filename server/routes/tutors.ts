@@ -8,7 +8,8 @@ import type { Request, Response } from "express";
 import { createInMemoryTokenCache, verifyAccessToken } from "../auth.ts";
 import { COOKIE_NAMES, getCookie } from "../cookies.ts";
 import { errorEnvelope } from "../http.ts";
-import { createMemoryRateLimitStore, createRateLimiter } from "../rate-limit.ts";
+import { createRateLimiter } from "../rate-limit.ts";
+import type { RateLimitStore } from "../rate-limit.ts";
 import type { SupabaseEnv } from "../supabase.ts";
 import { TUTORS } from "../tutorCatalog.ts";
 import type {
@@ -55,11 +56,14 @@ function toTutorDto(tutor: Tutor): TutorDto {
 const READ_WINDOW_MS = 15 * 60_000;
 const READ_MAX = 60;
 
-export function createTutorsRouter(options: { readonly env: SupabaseEnv }): Router {
-    const { env } = options;
+export function createTutorsRouter(options: {
+    readonly env: SupabaseEnv;
+    readonly store: RateLimitStore;
+}): Router {
+    const { env, store } = options;
     const router = Router();
     const readLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: READ_WINDOW_MS,
         max: READ_MAX,
         scope: "tutors:read",

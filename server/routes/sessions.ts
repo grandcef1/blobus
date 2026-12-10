@@ -6,14 +6,18 @@ import { Router } from "express";
 import type { Request, Response } from "express";
 import { z } from "zod";
 
-import { createInMemoryTokenCache, verifyAccessToken } from "../auth.ts";
+import {
+    createInMemoryTokenCache,
+    requireVerifiedUser,
+    verifiedAccessToken,
+    verifiedUserId,
+} from "../auth.ts";
 import { writeSessionGreeting } from "../chat/greeting.ts";
 import { readLessonDocument } from "../chat/lessonState.ts";
 import { releaseLesson, reserveLesson, startNextLesson } from "./chat.ts";
-import { COOKIE_NAMES, getCookie } from "../cookies.ts";
 import { validateCsrf } from "../csrf.ts";
 import { errorEnvelope } from "../http.ts";
-import { createRateLimiter, readKey, userIpKey } from "../rate-limit.ts";
+import { createRateLimiter, readKey, userKey } from "../rate-limit.ts";
 import type { RateLimitStore } from "../rate-limit.ts";
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
@@ -109,17 +113,19 @@ export function createSessionsRouter(options: {
         store,
         windowMs: WRITE_WINDOW_MS,
         max: WRITE_MAX,
-        keyOf: userIpKey("sessions:create"),
+        keyOf: userKey("sessions:create"),
     });
     const manageLimiter = createRateLimiter({
         store,
         windowMs: MANAGE_WINDOW_MS,
         max: MANAGE_MAX,
-        keyOf: userIpKey("sessions:manage"),
+        keyOf: userKey("sessions:manage"),
     });
     // ARCHITECT: кэш проверки токена — на экземпляр роутера: verifyAccessToken сам ограничивает срок записи
     // min от ttl кэша и exp токена.
     const tokenCache = createInMemoryTokenCache();
+    // ARCHITECT: личность проверяется ДО лимитера: счётчик считает по проверенному userId, а не по куке (§16.7).
+    const verify = requireVerifiedUser(env, tokenCache);
 
     /**
      * Внутри найденной сессии: если её последний урок закрыт или висит офер закрепления — начинаем новый урок
@@ -161,30 +167,16 @@ export function createSessionsRouter(options: {
     };
 
     // ARCHITECT: GET — безопасный метод: смысла запроса чтение не меняет, поэтому CSRF не применяется (как /api/profile).
-    router.get("/", readLimiter, async (req: Request, res: Response) => {
-        const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
-
-        if (accessToken === undefined) {
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
-
-        let payload;
-
-        try {
-            payload = await verifyAccessToken(env, accessToken, tokenCache);
-        } catch {
-            // ARCHITECT: просроченный, поддельный и чужой токен отвечают одинаково, без деталей (§16.4).
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
-
+    router.get("/", verify, readLimiter, async (_req: Request, res: Response) => {
+        // ARCHITECT: личность уже проверена requireVerifiedUser; токен нужен чтению под RLS (§16.5).
+        const userId = verifiedUserId(res);
+        const accessToken = verifiedAccessToken(res);
         // ARCHITECT: чтение под RLS select-own; userId только из токена, eq user_id — defense in depth поверх
         // RLS, а query-параметры клиента (?userId/?id) не читаются вовсе.
         const { data, error } = await createUserClient(env, accessToken)
             .from("sessions")
             .select("id, user_id, title, tutor_id, mode, created_at, updated_at")
-            .eq("user_id", payload.userId)
+            .eq("user_id", userId)
             .order("created_at", { ascending: false })
             .order("id", { ascending: false })
             .limit(READ_LIMIT);
@@ -200,24 +192,8 @@ export function createSessionsRouter(options: {
 
     // ARCHITECT: POST — мутация: порядок writeLimiter -> validateCsrf -> обработчик, как в auth.ts. Лимит идёт
     // первым, чтобы поток без CSRF-пары отсекался до валидации тела и до service-role.
-    router.post("/", writeLimiter, validateCsrf, async (req: Request, res: Response) => {
-        const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
-
-        if (accessToken === undefined) {
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
-
-        let payload;
-
-        try {
-            payload = await verifyAccessToken(env, accessToken, tokenCache);
-        } catch {
-            // ARCHITECT: просроченный, поддельный и чужой токен отвечают одинаково, без деталей (§16.4).
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
-
+    router.post("/", verify, writeLimiter, validateCsrf, async (req: Request, res: Response) => {
+        const userId = verifiedUserId(res);
         const parsed = CreateSessionSchema.safeParse(req.body);
 
         if (!parsed.success) {
@@ -241,7 +217,7 @@ export function createSessionsRouter(options: {
         const existing = await service
             .from("sessions")
             .select("id, user_id, title, tutor_id, mode, created_at, updated_at")
-            .eq("user_id", payload.userId)
+            .eq("user_id", userId)
             .eq("tutor_id", parsed.data.tutorId)
             .eq("mode", parsed.data.mode)
             .order("created_at", { ascending: false })
@@ -262,7 +238,7 @@ export function createSessionsRouter(options: {
         // ARCHITECT: приветствие сразу пишет первый урок сессии, поэтому квота урока проверяется до создания
         // сессии: исчерпанный дневной или месячный кап отклоняет запрос кодом LESSON_QUOTA, а строк в БД не
         // появляется. Резерв берётся один раз на создание сессии и возвращается, если сессия или урок не записались.
-        const quota = await reserveLesson(service, payload.userId);
+        const quota = await reserveLesson(service, userId);
 
         if (quota !== null) {
             res.status(429).json(errorEnvelope(quota, res));
@@ -272,7 +248,7 @@ export function createSessionsRouter(options: {
         const { data, error } = await service
             .from("sessions")
             .insert({
-                user_id: payload.userId,
+                user_id: userId,
                 tutor_id: parsed.data.tutorId,
                 mode: parsed.data.mode,
             })
@@ -280,14 +256,14 @@ export function createSessionsRouter(options: {
             .single();
 
         if (error !== null) {
-            await releaseLesson(service, payload.userId).catch(() => undefined);
+            await releaseLesson(service, userId).catch(() => undefined);
             throw error;
         }
 
         const row = SessionRowSchema.safeParse(data);
 
         if (!row.success) {
-            await releaseLesson(service, payload.userId).catch(() => undefined);
+            await releaseLesson(service, userId).catch(() => undefined);
             throw row.error;
         }
 
@@ -299,14 +275,18 @@ export function createSessionsRouter(options: {
 
         if (tutor !== undefined) {
             await writeSessionGreeting(createServiceClient(env), {
-                userId: payload.userId,
+                userId: userId,
                 sessionId: row.data.id,
                 tutor,
                 mode: row.data.mode,
             }).catch(async () => {
-                await releaseLesson(service, payload.userId).catch(() => undefined);
+                await releaseLesson(service, userId).catch(() => undefined);
                 console.log(JSON.stringify({ level: "warn", msg: "chat.greeting_failed" }));
             });
+        } else {
+            // ARCHITECT: репетитор вне allowlist (старая строка БД) — урок с приветствием не создаётся, поэтому
+            // резерв урока, взятый до вставки сессии, возвращаем: неудача не должна съедать квоту (§16.6).
+            await releaseLesson(service, userId).catch(() => undefined);
         }
 
         // ARCHITECT: ответ создания — тот же DTO, что в GET: user_id и служебные поля наружу не уходят, а
@@ -318,196 +298,175 @@ export function createSessionsRouter(options: {
     // Запись идёт пользовательским клиентом: апдейт-политика открывает только свою строку, а колоночный грант —
     // ровно title и tutor_id, поэтому переписать mode или user_id не сможет даже собственный код (§16.5).
     // Чужая и несуществующая сессия отвечают 404 одинаково (§16.4).
-    router.patch("/:id", manageLimiter, validateCsrf, async (req: Request, res: Response) => {
-        const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
+    router.patch(
+        "/:id",
+        verify,
+        manageLimiter,
+        validateCsrf,
+        async (req: Request, res: Response) => {
+            // ARCHITECT: личность уже проверена; токен нужен апдейту под RLS (§16.5).
+            const userId = verifiedUserId(res);
+            const accessToken = verifiedAccessToken(res);
+            const id = z.uuid().safeParse(req.params.id);
+            const parsed = UpdateSessionSchema.safeParse(req.body);
 
-        if (accessToken === undefined) {
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
+            if (!id.success || !parsed.success) {
+                res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+                return;
+            }
+
+            // ARCHITECT: allowlist репетитора выводится из каталога: неизвестный id — 400, а не строка, которую UI
+            // не отрендерит (как при создании сессии).
+            const tutorId = parsed.data.tutorId;
+
+            if (tutorId !== undefined && !TUTOR_ID_ALLOWLIST.has(tutorId)) {
+                res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+                return;
+            }
+
+            // ARCHITECT: пустая строка названия значит «снять название»: карточка и шапка вернутся к производному
+            // заголовку «репетитор · режим».
+            const title = parsed.data.title === "" ? null : parsed.data.title;
+            const patch: { title?: string | null; tutor_id?: string } = {};
+
+            if (title !== undefined) patch.title = title;
+            if (tutorId !== undefined) patch.tutor_id = tutorId;
+
+            const { data, error } = await createUserClient(env, accessToken)
+                .from("sessions")
+                .update(patch)
+                .eq("id", id.data)
+                .eq("user_id", userId)
+                .select("id, user_id, title, tutor_id, mode, created_at, updated_at")
+                .maybeSingle();
+
+            if (error !== null) throw error;
+
+            const row = SessionRowSchema.safeParse(data);
+
+            if (!row.success) {
+                res.status(404).json(errorEnvelope("NOT_FOUND", res));
+                return;
+            }
+
+            res.status(200).json({ session: toSessionDto(row.data) });
         }
-
-        let payload;
-
-        try {
-            payload = await verifyAccessToken(env, accessToken, tokenCache);
-        } catch {
-            // ARCHITECT: просроченный, поддельный и чужой токен отвечают одинаково, без деталей (§16.4).
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
-
-        const id = z.uuid().safeParse(req.params.id);
-        const parsed = UpdateSessionSchema.safeParse(req.body);
-
-        if (!id.success || !parsed.success) {
-            res.status(400).json(errorEnvelope("BAD_REQUEST", res));
-            return;
-        }
-
-        // ARCHITECT: allowlist репетитора выводится из каталога: неизвестный id — 400, а не строка, которую UI
-        // не отрендерит (как при создании сессии).
-        const tutorId = parsed.data.tutorId;
-
-        if (tutorId !== undefined && !TUTOR_ID_ALLOWLIST.has(tutorId)) {
-            res.status(400).json(errorEnvelope("BAD_REQUEST", res));
-            return;
-        }
-
-        // ARCHITECT: пустая строка названия значит «снять название»: карточка и шапка вернутся к производному
-        // заголовку «репетитор · режим».
-        const title = parsed.data.title === "" ? null : parsed.data.title;
-        const patch: { title?: string | null; tutor_id?: string } = {};
-
-        if (title !== undefined) patch.title = title;
-        if (tutorId !== undefined) patch.tutor_id = tutorId;
-
-        const { data, error } = await createUserClient(env, accessToken)
-            .from("sessions")
-            .update(patch)
-            .eq("id", id.data)
-            .eq("user_id", payload.userId)
-            .select("id, user_id, title, tutor_id, mode, created_at, updated_at")
-            .maybeSingle();
-
-        if (error !== null) throw error;
-
-        const row = SessionRowSchema.safeParse(data);
-
-        if (!row.success) {
-            res.status(404).json(errorEnvelope("NOT_FOUND", res));
-            return;
-        }
-
-        res.status(200).json({ session: toSessionDto(row.data) });
-    });
+    );
 
     // ARCHITECT: DELETE — сессия уходит вместе с уроками и сообщениями: каскад снимает внешний ключ on delete
     // cascade (core_learning). Пишет service-role, потому что delete-грантов у authenticated нет, но владение
     // задано условием в самом запросе — чужую строку удалить нельзя даже случайно (§16.5). Ноль удалённых строк
     // отвечает 404 без деталей.
-    router.delete("/:id", manageLimiter, validateCsrf, async (req: Request, res: Response) => {
-        const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
+    router.delete(
+        "/:id",
+        verify,
+        manageLimiter,
+        validateCsrf,
+        async (req: Request, res: Response) => {
+            const userId = verifiedUserId(res);
+            const id = z.uuid().safeParse(req.params.id);
 
-        if (accessToken === undefined) {
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
+            if (!id.success) {
+                res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+                return;
+            }
+
+            const { data, error } = await createServiceClient(env)
+                .from("sessions")
+                .delete()
+                .eq("id", id.data)
+                .eq("user_id", userId)
+                .select("id");
+
+            if (error !== null) throw error;
+
+            if ((data ?? []).length === 0) {
+                res.status(404).json(errorEnvelope("NOT_FOUND", res));
+                return;
+            }
+
+            res.status(200).json({ status: "ok" });
         }
-
-        let payload;
-
-        try {
-            payload = await verifyAccessToken(env, accessToken, tokenCache);
-        } catch {
-            // ARCHITECT: просроченный, поддельный и чужой токен отвечают одинаково, без деталей (§16.4).
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
-
-        const id = z.uuid().safeParse(req.params.id);
-
-        if (!id.success) {
-            res.status(400).json(errorEnvelope("BAD_REQUEST", res));
-            return;
-        }
-
-        const { data, error } = await createServiceClient(env)
-            .from("sessions")
-            .delete()
-            .eq("id", id.data)
-            .eq("user_id", payload.userId)
-            .select("id");
-
-        if (error !== null) throw error;
-
-        if ((data ?? []).length === 0) {
-            res.status(404).json(errorEnvelope("NOT_FOUND", res));
-            return;
-        }
-
-        res.status(200).json({ status: "ok" });
-    });
+    );
 
     // ARCHITECT: POST /:id/reset — очистка уроков и сообщений, сессия остаётся: уроки удаляются, сообщения уходят
     // каскадом. Владение проверяется выборкой своей строки, дальше пишет service-role (§16.5).
     // ARCHITECT: после очистки возвращается приветствие режима — так обещает интерфейс («останется приветствие
     // выбранного режима»), и чат не открывается пустым экраном. Сбой приветствия сессию не ломает: он гасится
     // строкой лога, как и при создании.
-    router.post("/:id/reset", manageLimiter, validateCsrf, async (req: Request, res: Response) => {
-        const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
+    router.post(
+        "/:id/reset",
+        verify,
+        manageLimiter,
+        validateCsrf,
+        async (req: Request, res: Response) => {
+            const userId = verifiedUserId(res);
+            const id = z.uuid().safeParse(req.params.id);
 
-        if (accessToken === undefined) {
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
+            if (!id.success) {
+                res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+                return;
+            }
+
+            const service = createServiceClient(env);
+            // ARCHITECT: чужая и несуществующая сессия отвечают одинаково: 404 не подтверждает существование чужих
+            // строк (§16.4).
+            const current = await service
+                .from("sessions")
+                .select("id, user_id, tutor_id, mode")
+                .eq("id", id.data)
+                .eq("user_id", userId)
+                .maybeSingle();
+
+            if (current.error !== null) throw current.error;
+
+            if (current.data === null) {
+                res.status(404).json(errorEnvelope("NOT_FOUND", res));
+                return;
+            }
+
+            // ARCHITECT: сброс создаёт новый урок с приветствием, поэтому квота урока резервируется ДО очистки: при
+            // исчерпанном дне или месяце отказ 429 не трогает старую историю, а новых строк в БД не появляется.
+            const quota = await reserveLesson(service, userId);
+
+            if (quota !== null) {
+                res.status(429).json(errorEnvelope(quota, res));
+                return;
+            }
+
+            const cleared = await service
+                .from("lessons")
+                .delete()
+                .eq("session_id", current.data.id);
+
+            // ARCHITECT: сбой очистки после резерва — урок, ради которого резерв брался, не появится: возвращаем
+            // квоту, чтобы неудача не съедала дневной или месячный лимит.
+            if (cleared.error !== null) {
+                await releaseLesson(service, userId).catch(() => undefined);
+                throw cleared.error;
+            }
+
+            const tutor = getTutorById(current.data.tutor_id);
+
+            if (tutor !== undefined) {
+                await writeSessionGreeting(service, {
+                    userId: userId,
+                    sessionId: current.data.id,
+                    tutor,
+                    mode: current.data.mode,
+                }).catch(async () => {
+                    await releaseLesson(service, userId).catch(() => undefined);
+                    console.log(JSON.stringify({ level: "warn", msg: "chat.greeting_failed" }));
+                });
+            } else {
+                // ARCHITECT: репетитор вне allowlist (старая строка БД) — новый урок не создаётся, поэтому резерв
+                // урока, взятый до очистки, возвращаем: сброс без урока не должен съедать квоту (§16.6).
+                await releaseLesson(service, userId).catch(() => undefined);
+            }
+
+            res.status(200).json({ status: "ok" });
         }
-
-        let payload;
-
-        try {
-            payload = await verifyAccessToken(env, accessToken, tokenCache);
-        } catch {
-            // ARCHITECT: просроченный, поддельный и чужой токен отвечают одинаково, без деталей (§16.4).
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
-
-        const id = z.uuid().safeParse(req.params.id);
-
-        if (!id.success) {
-            res.status(400).json(errorEnvelope("BAD_REQUEST", res));
-            return;
-        }
-
-        const service = createServiceClient(env);
-        // ARCHITECT: чужая и несуществующая сессия отвечают одинаково: 404 не подтверждает существование чужих
-        // строк (§16.4).
-        const current = await service
-            .from("sessions")
-            .select("id, user_id, tutor_id, mode")
-            .eq("id", id.data)
-            .eq("user_id", payload.userId)
-            .maybeSingle();
-
-        if (current.error !== null) throw current.error;
-
-        if (current.data === null) {
-            res.status(404).json(errorEnvelope("NOT_FOUND", res));
-            return;
-        }
-
-        // ARCHITECT: сброс создаёт новый урок с приветствием, поэтому квота урока резервируется ДО очистки: при
-        // исчерпанном дне или месяце отказ 429 не трогает старую историю, а новых строк в БД не появляется.
-        const quota = await reserveLesson(service, payload.userId);
-
-        if (quota !== null) {
-            res.status(429).json(errorEnvelope(quota, res));
-            return;
-        }
-
-        const cleared = await service.from("lessons").delete().eq("session_id", current.data.id);
-
-        // ARCHITECT: сбой очистки после резерва — урок, ради которого резерв брался, не появится: возвращаем
-        // квоту, чтобы неудача не съедала дневной или месячный лимит.
-        if (cleared.error !== null) {
-            await releaseLesson(service, payload.userId).catch(() => undefined);
-            throw cleared.error;
-        }
-
-        const tutor = getTutorById(current.data.tutor_id);
-
-        if (tutor !== undefined) {
-            await writeSessionGreeting(service, {
-                userId: payload.userId,
-                sessionId: current.data.id,
-                tutor,
-                mode: current.data.mode,
-            }).catch(async () => {
-                await releaseLesson(service, payload.userId).catch(() => undefined);
-                console.log(JSON.stringify({ level: "warn", msg: "chat.greeting_failed" }));
-            });
-        }
-
-        res.status(200).json({ status: "ok" });
-    });
+    );
 
     return router;
 }

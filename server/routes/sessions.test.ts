@@ -411,6 +411,21 @@ async function grantLessonQuota(
     if (updated.error !== null) throw updated.error;
 }
 
+/** Расход уроков за сегодня: по нему видно, вернулся ли резерв после сброса без урока (§16.6). */
+async function lessonsUsedToday(userId: string): Promise<number> {
+    const { data, error } = await createAdminClient()
+        .from("usage_counters")
+        .select("lessons_used")
+        .eq("user_id", userId)
+        .order("date", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+    if (error !== null) throw error;
+
+    return data?.lessons_used ?? 0;
+}
+
 beforeAll(() => {
     const stack = readLocalStack();
 
@@ -1351,6 +1366,37 @@ describe("POST /api/sessions/:id/reset", () => {
             // Старая история заменена одним уроком с одной репликой приветствия.
             expect(await historyCounts(sessionId)).toEqual({ lessons: 1, messages: 1 });
             expect(await sessionCount(me.id)).toBe(1);
+        });
+    }, 30_000);
+
+    // ARCHITECT: репетитор вне allowlist (старая строка БД): урок с приветствием не создаётся, поэтому резерв
+    // урока, взятый до очистки, возвращается — сброс без урока не должен съедать квоту (§16.6).
+    it("3.6 репетитор вне allowlist: сброс не съедает резерв урока", async () => {
+        await withApp(async (app) => {
+            const me = await freshUser(app.baseUrl);
+
+            await grantLessonQuota(me.id, 5, 60);
+
+            const sessionId = await insertSession(me.id, "2026-11-18T10:00:00.000Z", {
+                tutorId: "legacy-tutor",
+            });
+            const lessonId = await insertLesson(sessionId);
+
+            await insertMessage(lessonId, "старая реплика");
+
+            const response = await mutateJson(
+                app.baseUrl,
+                `/api/sessions/${sessionId}/reset`,
+                "POST",
+                {},
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+
+            expect(response.status).toBe(200);
+            // История очищена, нового урока нет: репетитора вне allowlist каталог не знает.
+            expect(await historyCounts(sessionId)).toEqual({ lessons: 0, messages: 0 });
+            // Резерв урока возвращён: сброс не съел квоту.
+            expect(await lessonsUsedToday(me.id)).toBe(0);
         });
     }, 30_000);
 });

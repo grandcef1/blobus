@@ -13,7 +13,8 @@ import { createInMemoryTokenCache, verifyAccessToken } from "../auth.ts";
 import { COOKIE_NAMES, getCookie } from "../cookies.ts";
 import { validateCsrf } from "../csrf.ts";
 import { errorEnvelope } from "../http.ts";
-import { createMemoryRateLimitStore, createRateLimiter } from "../rate-limit.ts";
+import { createRateLimiter } from "../rate-limit.ts";
+import type { RateLimitStore } from "../rate-limit.ts";
 import { createServiceClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
 import { VOICE_IDS } from "../tutorCatalog.ts";
@@ -48,13 +49,16 @@ function toAudioEnvelope(
     return { audio: Buffer.from(bytes).toString("base64"), mimeType };
 }
 
-export function createTtsRouter(options: { readonly env: TtsEnv }): Router {
-    const { env } = options;
+export function createTtsRouter(options: {
+    readonly env: TtsEnv;
+    readonly store: RateLimitStore;
+}): Router {
+    const { env, store } = options;
     const router = Router();
     // ARCHITECT: порядок middleware — лимитер, потом CSRF, потом обработчик: заказ без CSRF-пары отсекается
     // до Supabase и до провайдера (как в chat.ts).
     const limiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: TTS_WINDOW_MS,
         max: TTS_MAX,
         scope: "tts:synthesis",

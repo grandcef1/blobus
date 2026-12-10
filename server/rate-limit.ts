@@ -3,7 +3,7 @@
 // окно переживает cold start и видно всем инстансам. Memory-хранилище ниже годится только для dev и юнит-тестов.
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 
-import { COOKIE_NAMES, getCookie } from "./cookies.ts";
+import { verifiedUserId } from "./auth.ts";
 import { errorEnvelope } from "./http.ts";
 import type { SupabaseServerClient } from "./supabase.ts";
 
@@ -12,8 +12,8 @@ export interface RateLimitStore {
     hit(key: string, windowMs: number, max: number): Promise<boolean>;
 }
 
-/** Ключ лимита по запросу: решает тот, кто знает, по кому делить счётчик (пользователь или адрес). */
-export type RateLimitKey = (req: Request) => string;
+/** Ключ лимита по запросу: решает тот, кто знает, по кому делить счётчик (проверенная личность или адрес). */
+export type RateLimitKey = (req: Request, res: Response) => string;
 
 interface MemoryEntry {
     count: number;
@@ -92,56 +92,37 @@ export function createPostgresRateLimitStore(client: SupabaseServerClient): Rate
     };
 }
 
-// ARCHITECT: ключ строится до проверки токена, поэтому subject берётся из непроверенной куки: подпись решает
-// verifyAccessToken в обработчике, а здесь важно лишь, чей это счётчик. Битый или чужой токен — как аноним.
-export function tokenSubject(req: Request): string | null {
-    const token = getCookie(req, COOKIE_NAMES.accessToken);
-
-    if (token === undefined) return null;
-
-    const claims = token.split(".")[1];
-
-    if (claims === undefined) return null;
-
-    try {
-        const parsed = JSON.parse(Buffer.from(claims, "base64url").toString("utf8")) as {
-            sub?: unknown;
-        };
-
-        return typeof parsed.sub === "string" && parsed.sub !== "" ? parsed.sub : null;
-    } catch {
-        return null;
-    }
-}
-
+// ARCHITECT: ключ строится ПОСЛЕ requireVerifiedUser, поэтому личность берётся из res.locals — проверенная.
+// Непроверенная кука на ключ не влияет: подделка subject чужого пользователя не расходует его счётчик (§16.4).
 /** Ключ только по адресу: auth-эндпоинты перебирают вход на конкретный адрес, а не пользователя. */
 export function ipKey(prefix: string): RateLimitKey {
     return (req) => `${prefix}:${req.ip ?? "unknown"}`;
 }
 
-/** Ключ по пользователю, иначе по адресу: за NAT лимит не делится на всех. */
-export function userIpKey(prefix: string): RateLimitKey {
-    return (req) => {
-        const userId = tokenSubject(req);
-
-        return userId === null ? `${prefix}:ip:${req.ip ?? "unknown"}` : `${prefix}:${userId}`;
-    };
+/** Ключ по проверенному пользователю: за NAT лимит не делится на всех, а непроверенная кука ключ не задаёт. */
+export function userKey(prefix: string): RateLimitKey {
+    return (_req, res) => `${prefix}:${verifiedUserId(res)}`;
 }
 
-/** Ключ чтения: пользователь предпочтительнее адреса, аноним считается по адресу. */
-export function readKey(req: Request): string {
-    return `read:${tokenSubject(req) ?? req.ip ?? "unknown"}`;
+/** Ключ чтения: проверенная личность; без неё поток делит один бакет — молчаливого обхода нет. */
+export function readKey(_req: Request, res: Response): string {
+    return `read:${verifiedUserId(res)}`;
 }
 
 // ARCHITECT: фиксированное окно достаточно для защиты от перебора, поэтому сглаживание не добавляется.
 export function createRateLimiter(options: RateLimiterOptions): RequestHandler {
     const { store, windowMs, max, keyOf, scope } = options;
+
+    // ARCHITECT: store инъектируется composition root (app.ts); без него лимитер не подставляет неявный
+    // memory-стор — прод обязан считать в общем хранилище, а отсутствие инъекции видно сразу (§16.7).
+    if (!store) throw new Error("createRateLimiter requires an explicit store");
+
     const keyOfRequest: RateLimitKey =
         keyOf ?? ((req) => `${scope ?? "unknown"}:${req.ip ?? "unknown"}`);
 
     return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {
-            const allowed = await store.hit(keyOfRequest(req), windowMs, max);
+            const allowed = await store.hit(keyOfRequest(req, res), windowMs, max);
 
             if (allowed) {
                 next();

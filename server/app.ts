@@ -152,20 +152,20 @@ export function buildApp(registerRoutes?: (app: Express) => void, env?: Supabase
         // ARCHITECT: доменные роутеры чтения монтируются рядом с auth, до шва registerRoutes и 404-fallback.
         // ARCHITECT: тест уровня — первый доменный роутер с записью: уровень и балл считает сервер, поэтому
         // внутри роутера свои лимитеры чтения и отправки.
-        app.use("/api/placement", createPlacementRouter({ env }));
-        app.use("/api/profile", createProfileRouter({ env }));
+        app.use("/api/placement", createPlacementRouter({ env, store }));
+        app.use("/api/profile", createProfileRouter({ env, store }));
         // ARCHITECT: сводка прогресса — чтение своих строк под RLS плюс агрегат счётчиков сервисным ключом.
-        app.use("/api/progress", createProgressRouter({ env }));
+        app.use("/api/progress", createProgressRouter({ env, store }));
         // ARCHITECT: чат — единственный роутер с заказом модели: ключ OpenRouter приходит в env из
         // composition root, а без ключа роутер остаётся в fail-closed (500) и доступа не открывает.
         app.use("/api/chat", createChatRouter({ env, store }));
         app.use("/api/sessions", createSessionsRouter({ env, store }));
-        app.use("/api/settings", createSettingsRouter({ env }));
+        app.use("/api/settings", createSettingsRouter({ env, store }));
         // ARCHITECT: озвучка ответа — платный путь: ключ приходит тем же env, а без ключа роутер остаётся
         // в fail-closed (500) и доступа к синтезу не открывает.
-        app.use("/api/tts", createTtsRouter({ env }));
-        app.use("/api/tutors", createTutorsRouter({ env }));
-        app.use("/api/vocabulary", createVocabularyRouter({ env }));
+        app.use("/api/tts", createTtsRouter({ env, store }));
+        app.use("/api/tutors", createTutorsRouter({ env, store }));
+        app.use("/api/vocabulary", createVocabularyRouter({ env, store }));
     }
 
     // ARCHITECT: шов registerRoutes: доменные маршруты следующих фаз подключаются здесь, то есть до

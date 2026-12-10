@@ -13,7 +13,8 @@ import { createInMemoryTokenCache, verifyAccessToken } from "../auth.ts";
 import { COOKIE_NAMES, getCookie } from "../cookies.ts";
 import { validateCsrf } from "../csrf.ts";
 import { errorEnvelope } from "../http.ts";
-import { createMemoryRateLimitStore, createRateLimiter } from "../rate-limit.ts";
+import { createRateLimiter } from "../rate-limit.ts";
+import type { RateLimitStore } from "../rate-limit.ts";
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
 import { buildReviewQueue } from "../vocabularyReview.ts";
@@ -124,17 +125,20 @@ const REVIEW_QUEUE_LIMIT = 10;
 const REVIEW_WINDOW_MS = 15 * 60_000;
 const REVIEW_MAX_REQUESTS = 60;
 
-export function createVocabularyRouter(options: { readonly env: SupabaseEnv }): Router {
-    const { env } = options;
+export function createVocabularyRouter(options: {
+    readonly env: SupabaseEnv;
+    readonly store: RateLimitStore;
+}): Router {
+    const { env, store } = options;
     const router = Router();
     const readLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: READ_WINDOW_MS,
         max: READ_MAX,
         scope: "vocabulary:read",
     });
     const reviewLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: REVIEW_WINDOW_MS,
         max: REVIEW_MAX_REQUESTS,
         scope: "vocabulary:review",

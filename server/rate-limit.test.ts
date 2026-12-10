@@ -14,11 +14,19 @@ import {
     createRateLimiter,
     ipKey,
     readKey,
-    userIpKey,
+    userKey,
 } from "./rate-limit.ts";
 import type { RateLimitKey, RateLimitStore } from "./rate-limit.ts";
-import { createAdminClient, createAnonClient, createUserClient } from "./test-stack.ts";
+import { createInMemoryTokenCache, requireVerifiedUser } from "./auth.ts";
+import type { SupabaseEnv } from "./supabase.ts";
+import {
+    createAdminClient,
+    createAnonClient,
+    createUserClient,
+    readLocalStack,
+} from "./test-stack.ts";
 import type { StackClient } from "./test-stack.ts";
+import { COOKIE_NAMES } from "./cookies.ts";
 
 interface RunningApp {
     readonly server: Server;
@@ -122,20 +130,54 @@ async function errorBody(response: FetchResponse): Promise<ErrorEnvelopeBody> {
     return (await response.json()) as ErrorEnvelopeBody;
 }
 
-/** Незаверенный JWT: tokenSubject читает только claims, подпись в лимитере не проверяется. */
+/** Незаверенный JWT: подпись битая, поэтому requireVerifiedUser отклоняет его до лимитера. */
 function fakeJwt(sub: string): string {
     const part = (value: unknown): string =>
         Buffer.from(JSON.stringify(value)).toString("base64url");
+    const exp = Math.floor(Date.now() / 1000) + 3600;
 
-    return `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub })}.sig`;
+    return `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub, exp })}.sig`;
 }
 
-/** Запрос-заглушка для чистых функций ключа: только ip и заголовок cookie. */
-function requestWith(options: { readonly ip?: string; readonly cookie?: string }): Request {
-    return {
-        ip: options.ip,
-        headers: options.cookie === undefined ? {} : { cookie: options.cookie },
-    } as unknown as Request;
+/** Запрос-заглушка для чистых функций ключа: только ip (identity ключам не нужна). */
+function requestWith(options: { readonly ip?: string }): Request {
+    return { ip: options.ip, headers: {} } as unknown as Request;
+}
+
+/** Ответ-заглушка для ключа: проверенную личность кладёт requireVerifiedUser в res.locals (§16.7). */
+function responseWith(userId: string | undefined): Response {
+    return { locals: userId === undefined ? {} : { userId } } as unknown as Response;
+}
+
+/** Приложение с проверкой личности ДО лимитера: так порядок middleware и счётчик проверяются вместе. */
+function createIdentityApp(store: RateLimitStore, env: SupabaseEnv, max: number): Express {
+    const app = express();
+    const cache = createInMemoryTokenCache();
+
+    app.set("trust proxy", true);
+    app.use((_req: Request, res: Response, next: NextFunction) => {
+        res.setHeader("x-request-id", randomUUID());
+        next();
+    });
+    app.get(
+        "/guarded",
+        requireVerifiedUser(env, cache),
+        createRateLimiter({ store, windowMs: 60_000, max, keyOf: userKey("guard") }),
+        (_req: Request, res: Response) => {
+            res.json({ ok: true });
+        }
+    );
+    app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+        if (res.headersSent) {
+            next(err);
+
+            return;
+        }
+
+        res.status(500).json({ error: { code: "INTERNAL" } });
+    });
+
+    return app;
 }
 
 describe("createRateLimiter", () => {
@@ -242,21 +284,34 @@ describe("createRateLimiter", () => {
             expect(response.headers.get("content-type")).toContain("application/json");
         });
     });
+
+    it("без инъекции store не подставляет неявный memory-стор: конструктор падает", () => {
+        // ARCHITECT: стор приходит из composition root (app.ts); роутер и лимитер не создают свой memory-стор.
+        expect(() =>
+            createRateLimiter({
+                windowMs: 1000,
+                max: 1,
+                scope: "x",
+            } as unknown as Parameters<typeof createRateLimiter>[0])
+        ).toThrow();
+    });
 });
 
 describe("ключи лимита", () => {
-    it("считает по пользователю токена, иначе по адресу", () => {
-        const authed = requestWith({
-            ip: "1.2.3.4",
-            cookie: `blobus_access_token=${fakeJwt("user-1")}`,
-        });
-        const anon = requestWith({ ip: "5.6.7.8" });
+    it("считает по проверенной личности из res.locals, а адрес — только у auth", () => {
+        const request = requestWith({ ip: "1.2.3.4" });
+        const first = responseWith("user-1");
+        const second = responseWith("user-2");
+        const anonymous = responseWith(undefined);
 
-        expect(userIpKey("chat")(authed)).toBe("chat:user-1");
-        expect(userIpKey("chat")(anon)).toBe("chat:ip:5.6.7.8");
-        expect(readKey(authed)).toBe("read:user-1");
-        expect(readKey(anon)).toBe("read:5.6.7.8");
-        expect(ipKey("auth:ip")(authed)).toBe("auth:ip:1.2.3.4");
+        expect(userKey("chat")(request, first)).toBe("chat:user-1");
+        // Два валидных пользователя не делят счётчик.
+        expect(userKey("chat")(request, first)).not.toBe(userKey("chat")(request, second));
+        // Без проверенной личности ключ не равен чужому: подделка subject не влияет на чужой счётчик.
+        expect(userKey("chat")(request, anonymous)).not.toBe("chat:user-1");
+        expect(readKey(request, first)).toBe("read:user-1");
+        expect(readKey(request, anonymous)).not.toBe("read:user-1");
+        expect(ipKey("auth:ip")(request, first)).toBe("auth:ip:1.2.3.4");
     });
 });
 
@@ -310,6 +365,9 @@ interface DbFixture {
     readonly admin: StackClient;
     readonly anon: StackClient;
     readonly actor: StackClient;
+    readonly env: SupabaseEnv;
+    readonly userId: string;
+    readonly accessToken: string;
 }
 
 let fixture: DbFixture | undefined;
@@ -325,6 +383,7 @@ function ctx(): DbFixture {
 const PASSWORD = `rate-limit-${randomUUID()}-pass`;
 
 beforeAll(async () => {
+    const stack = readLocalStack();
     const admin = createAdminClient();
     const email = `rate-limit-${randomUUID()}@example.test`;
     const created = await admin.auth.admin.createUser({
@@ -348,6 +407,13 @@ beforeAll(async () => {
         admin,
         anon: createAnonClient(),
         actor: createUserClient(signedIn.data.session.access_token),
+        env: {
+            SUPABASE_URL: stack.url,
+            SUPABASE_PUBLISHABLE_KEY: stack.publishableKey,
+            SUPABASE_SECRET_KEY: stack.secretKey,
+        },
+        userId: created.data.user.id,
+        accessToken: signedIn.data.session.access_token,
     };
 }, 30_000);
 
@@ -388,4 +454,40 @@ describe("права RPC rate_limit_hit", () => {
 
         expect(await store.hit(windowKey, 200, 1)).toBe(true);
     });
+});
+
+describe("проверка личности до лимитера", () => {
+    it("битая кука и подделка subject — 401 до счётчика, чужой ключ не тронут", async () => {
+        const { env: stackEnv, accessToken, userId } = ctx();
+        const app = createIdentityApp(createMemoryRateLimitStore(), stackEnv, 2);
+        const cookie = (token: string): Record<string, string> => ({
+            cookie: `${COOKIE_NAMES.accessToken}=${token}`,
+        });
+
+        await withApp(app, async (baseUrl) => {
+            // Первое попадание валидной сессии: счётчик 1 из 2.
+            expect(
+                (await fetch(`${baseUrl}/guarded`, { headers: cookie(accessToken) })).status
+            ).toBe(200);
+
+            // Поддельная кука с валидным sub и битой подписью: verify отклоняет до лимитера.
+            const forged = await fetch(`${baseUrl}/guarded`, { headers: cookie(fakeJwt(userId)) });
+
+            expect(forged.status).toBe(401);
+
+            // Битая кука вовсе: тот же 401 до счётчика.
+            const broken = await fetch(`${baseUrl}/guarded`, { headers: cookie("not-a-jwt") });
+
+            expect(broken.status).toBe(401);
+
+            // Счётчик не тронут ни одним отклонённым запросом: второе валидное попадание ещё проходит.
+            expect(
+                (await fetch(`${baseUrl}/guarded`, { headers: cookie(accessToken) })).status
+            ).toBe(200);
+            // Третье отсечено: счётчик считает ровно валидные попадания, а не отклонённые.
+            expect(
+                (await fetch(`${baseUrl}/guarded`, { headers: cookie(accessToken) })).status
+            ).toBe(429);
+        });
+    }, 30_000);
 });

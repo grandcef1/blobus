@@ -10,7 +10,12 @@ import { z } from "zod";
 
 import { createOpenRouterClient } from "../ai/openrouter.ts";
 import type { AiClient } from "../ai/openrouter.ts";
-import { createInMemoryTokenCache, verifyAccessToken } from "../auth.ts";
+import {
+    createInMemoryTokenCache,
+    requireVerifiedUser,
+    verifiedAccessToken,
+    verifiedUserId,
+} from "../auth.ts";
 import {
     ChatCardsSchema,
     ChatRequestSchema,
@@ -103,10 +108,9 @@ import {
     withAttempt,
 } from "../chat/turnMachine.ts";
 import type { QuizState } from "../chat/turnMachine.ts";
-import { COOKIE_NAMES, getCookie } from "../cookies.ts";
 import { validateCsrf } from "../csrf.ts";
 import { errorEnvelope } from "../http.ts";
-import { createRateLimiter, readKey, userIpKey } from "../rate-limit.ts";
+import { createRateLimiter, readKey, userKey } from "../rate-limit.ts";
 import type { RateLimitStore } from "../rate-limit.ts";
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
@@ -1191,7 +1195,7 @@ export function createChatRouter(options: {
         store,
         windowMs: CHAT_WINDOW_MS,
         max: CHAT_MAX,
-        keyOf: userIpKey("chat"),
+        keyOf: userKey("chat"),
     });
     // ARCHITECT: чтение истории лимитируется ключом чтения: отправка сообщения платная, чтение — нет, и общий
     // счётчик позволил бы вычитывать историю вместо ответов модели.
@@ -1207,7 +1211,7 @@ export function createChatRouter(options: {
         store,
         windowMs: CHAT_WINDOW_MS,
         max: CHAT_MAX,
-        keyOf: userIpKey("chat"),
+        keyOf: userKey("chat"),
     });
     // ARCHITECT: продление урока и старт нового урока не расходуют сообщение, но лимитируются своим ключом:
     // иначе офер закрепления можно было бы продлевать в цикле (§16.7).
@@ -1215,11 +1219,13 @@ export function createChatRouter(options: {
         store,
         windowMs: CHAT_WINDOW_MS,
         max: CHAT_MAX,
-        keyOf: userIpKey("chat:lesson"),
+        keyOf: userKey("chat:lesson"),
     });
     // ARCHITECT: кэш проверки токена — на экземпляр роутера: verifyAccessToken сам ограничивает срок записи
     // min от ttl кэша и exp токена.
     const tokenCache = createInMemoryTokenCache();
+    // ARCHITECT: личность проверяется ДО лимитера: счётчик считает по проверенному userId, а не по куке (§16.7).
+    const verify = requireVerifiedUser(env, tokenCache);
     // ARCHITECT: без ключа роутер отвечает 500 и в модель не ходит: анонимный заказ недопустим (§16.3).
     const apiKey = env.OPENROUTER_API_KEY;
     // ARCHITECT: конфигурация моделей приходит из env: слаги сверяются с allowlist в фабрике клиента, поэтому
@@ -1235,24 +1241,10 @@ export function createChatRouter(options: {
 
     // ARCHITECT: чтение истории — сохранённая пара сообщений своей сессии: роль, текст и payload с карточками.
     // Порядок middleware как у остальных чтений: сначала лимитер, потом токен. CSRF не нужен — GET смысла не меняет.
-    router.get("/history", historyLimiter, async (req: Request, res: Response) => {
-        const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
-
-        if (accessToken === undefined) {
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
-
-        let payload;
-
-        try {
-            payload = await verifyAccessToken(env, accessToken, tokenCache);
-        } catch {
-            // ARCHITECT: просроченный, поддельный и чужой токен отвечают одинаково, без деталей (§16.4).
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
-
+    router.get("/history", verify, historyLimiter, async (req: Request, res: Response) => {
+        // ARCHITECT: личность уже проверена requireVerifiedUser; токен нужен чтению под RLS (§16.5).
+        const userId = verifiedUserId(res);
+        const accessToken = verifiedAccessToken(res);
         const query = HistoryQuerySchema.safeParse(req.query);
 
         if (!query.success) {
@@ -1271,7 +1263,7 @@ export function createChatRouter(options: {
 
         if (session.error !== null) throw session.error;
 
-        if (session.data === null || session.data.user_id !== payload.userId) {
+        if (session.data === null || session.data.user_id !== userId) {
             res.status(404).json(errorEnvelope("NOT_FOUND", res));
             return;
         }
@@ -1335,14 +1327,14 @@ export function createChatRouter(options: {
 
         // ARCHITECT: срок паузы отдаётся вместе с историей: пауза переживает перезагрузку ленты, а клиент
         // показывает отсчёт, не догадываясь о нём сам (§ канон ТЗ-7).
-        const moderation = await readModeration(service, payload.userId);
+        const moderation = await readModeration(service, userId);
         // ARCHITECT: счётчики шапки считает сервер: слова — из состояния урока, остаток — из квоты, ходы — по
         // цели урока и бюджету плана, поэтому подпись не расходится с закрытием.
-        const limits = await readEntitlementLimits(service, payload.userId);
+        const limits = await readEntitlementLimits(service, userId);
         const counters = headerCounters(
             document?.state ?? null,
             limits.messagesLeft,
-            limits.monthlyBudget - (await readMonthTokens(service, payload.userId))
+            limits.monthlyBudget - (await readMonthTokens(service, userId))
         );
 
         res.status(200).json({
@@ -1418,25 +1410,11 @@ export function createChatRouter(options: {
     // получает новые ходы. Порядок как у остальных мутаций: лимитер → CSRF → владение → запись (§16.5).
     router.post(
         "/lesson/extend",
+        verify,
         lessonLimiter,
         validateCsrf,
         async (req: Request, res: Response) => {
-            const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
-
-            if (accessToken === undefined) {
-                res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-                return;
-            }
-
-            let payload;
-
-            try {
-                payload = await verifyAccessToken(env, accessToken, tokenCache);
-            } catch {
-                res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-                return;
-            }
-
+            const userId = verifiedUserId(res);
             const parsed = LessonSessionSchema.safeParse(req.body);
 
             if (!parsed.success) {
@@ -1445,7 +1423,7 @@ export function createChatRouter(options: {
             }
 
             const service = createServiceClient(env);
-            const session = await ownedSession(service, payload.userId, parsed.data.sessionId);
+            const session = await ownedSession(service, userId, parsed.data.sessionId);
 
             if (session === null) {
                 res.status(404).json(errorEnvelope("NOT_FOUND", res));
@@ -1467,7 +1445,7 @@ export function createChatRouter(options: {
 
             // ARCHITECT: продление не длиннее остатка дня и не больше шести ходов; квоту сообщения вызов не
             // расходует — ход уже оплачен, а офер лишь открывает новые ходы урока.
-            const limits = await readEntitlementLimits(service, payload.userId);
+            const limits = await readEntitlementLimits(service, userId);
             const messagesLeft = limits.messagesLeft;
             const budget = messagesLeft === null ? MAX_EXTEND_TURNS : messagesLeft;
             const next = await persistLesson(
@@ -1479,7 +1457,7 @@ export function createChatRouter(options: {
             const counters = headerCounters(
                 next,
                 messagesLeft,
-                limits.monthlyBudget - (await readMonthTokens(service, payload.userId))
+                limits.monthlyBudget - (await readMonthTokens(service, userId))
             );
 
             res.status(200).json({
@@ -1494,104 +1472,81 @@ export function createChatRouter(options: {
     // ARCHITECT: новый урок внутри той же сессии: он начинается только когда предыдущий закрыт или висит офер
     // закрепления — иначе перебил бы идущий урок. План ведёт дорожная карта, а в сообщения нового урока
     // пишутся приветствие и первое задание теми же билдерами, что при создании сессии.
-    router.post("/lesson", lessonLimiter, validateCsrf, async (req: Request, res: Response) => {
-        const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
+    router.post(
+        "/lesson",
+        verify,
+        lessonLimiter,
+        validateCsrf,
+        async (req: Request, res: Response) => {
+            const userId = verifiedUserId(res);
+            const parsed = LessonSessionSchema.safeParse(req.body);
 
-        if (accessToken === undefined) {
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
+            if (!parsed.success) {
+                res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+                return;
+            }
+
+            const service = createServiceClient(env);
+            const session = await ownedSession(service, userId, parsed.data.sessionId);
+
+            if (session === null) {
+                res.status(404).json(errorEnvelope("NOT_FOUND", res));
+                return;
+            }
+
+            const latest = await latestLesson(service, session.id);
+            const state = latest?.document?.state ?? null;
+
+            // ARCHITECT: идущий урок не перебиваем: новый начинается только после закрытия или принятого офера.
+            if (state === null || (state.closed !== true && state.wrap_offer !== true)) {
+                res.status(409).json(errorEnvelope("LESSON_OPEN", res));
+                return;
+            }
+
+            const tutor = getTutorById(session.tutor_id);
+
+            if (tutor === undefined) {
+                res.status(403).json(errorEnvelope("FORBIDDEN", res));
+                return;
+            }
+
+            // ARCHITECT: резерв урока до вставки строки lessons: исчерпанный дневной или месячный кап отклоняет
+            // старт кодом LESSON_QUOTA (или LESSON_QUOTA_MONTHLY), а новый урок не создаётся (§16.6). Все дешёвые
+            // проверки стоят выше, поэтому квота не расходуется на заведомо отклонённый запрос.
+            const quota = await reserveLesson(service, userId);
+
+            if (quota !== null) {
+                res.status(429).json(errorEnvelope(quota, res));
+                return;
+            }
+
+            const started = await startNextLesson(service, {
+                userId: userId,
+                sessionId: session.id,
+                tutor,
+                mode: session.mode,
+            });
+
+            if (started === null) {
+                // ARCHITECT: урок не начался (нет профиля или результата теста) — резерв возвращаем, чтобы
+                // неудачный старт не съедал квоту урока.
+                await releaseLesson(service, userId).catch(() => undefined);
+                res.status(403).json(errorEnvelope("FORBIDDEN", res));
+                return;
+            }
+
+            res.status(201).json({
+                sessionId: session.id,
+                lessonId: started.lessonId,
+                plan: toLessonPlanDto(started.plan, null),
+            });
         }
+    );
 
-        let payload;
-
-        try {
-            payload = await verifyAccessToken(env, accessToken, tokenCache);
-        } catch {
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
-
-        const parsed = LessonSessionSchema.safeParse(req.body);
-
-        if (!parsed.success) {
-            res.status(400).json(errorEnvelope("BAD_REQUEST", res));
-            return;
-        }
-
-        const service = createServiceClient(env);
-        const session = await ownedSession(service, payload.userId, parsed.data.sessionId);
-
-        if (session === null) {
-            res.status(404).json(errorEnvelope("NOT_FOUND", res));
-            return;
-        }
-
-        const latest = await latestLesson(service, session.id);
-        const state = latest?.document?.state ?? null;
-
-        // ARCHITECT: идущий урок не перебиваем: новый начинается только после закрытия или принятого офера.
-        if (state === null || (state.closed !== true && state.wrap_offer !== true)) {
-            res.status(409).json(errorEnvelope("LESSON_OPEN", res));
-            return;
-        }
-
-        const tutor = getTutorById(session.tutor_id);
-
-        if (tutor === undefined) {
-            res.status(403).json(errorEnvelope("FORBIDDEN", res));
-            return;
-        }
-
-        // ARCHITECT: резерв урока до вставки строки lessons: исчерпанный дневной или месячный кап отклоняет
-        // старт кодом LESSON_QUOTA (или LESSON_QUOTA_MONTHLY), а новый урок не создаётся (§16.6). Все дешёвые
-        // проверки стоят выше, поэтому квота не расходуется на заведомо отклонённый запрос.
-        const quota = await reserveLesson(service, payload.userId);
-
-        if (quota !== null) {
-            res.status(429).json(errorEnvelope(quota, res));
-            return;
-        }
-
-        const started = await startNextLesson(service, {
-            userId: payload.userId,
-            sessionId: session.id,
-            tutor,
-            mode: session.mode,
-        });
-
-        if (started === null) {
-            // ARCHITECT: урок не начался (нет профиля или результата теста) — резерв возвращаем, чтобы
-            // неудачный старт не съедал квоту урока.
-            await releaseLesson(service, payload.userId).catch(() => undefined);
-            res.status(403).json(errorEnvelope("FORBIDDEN", res));
-            return;
-        }
-
-        res.status(201).json({
-            sessionId: session.id,
-            lessonId: started.lessonId,
-            plan: toLessonPlanDto(started.plan, null),
-        });
-    });
-
-    router.post("/", burstLimiter, validateCsrf, async (req: Request, res: Response) => {
-        const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
-
-        if (accessToken === undefined) {
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
-
-        let payload;
-
-        try {
-            payload = await verifyAccessToken(env, accessToken, tokenCache);
-        } catch {
-            // ARCHITECT: просроченный, поддельный и чужой токен отвечают одинаково, без деталей (§16.4).
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
-
+    router.post("/", verify, burstLimiter, validateCsrf, async (req: Request, res: Response) => {
+        // ARCHITECT: личность уже проверена requireVerifiedUser; токен нужен чтениям под RLS (§16.5).
+        const userId = verifiedUserId(res);
+        const accessToken = verifiedAccessToken(res);
         const parsed = ChatRequestSchema.safeParse(req.body);
 
         if (!parsed.success) {
@@ -1617,7 +1572,7 @@ export function createChatRouter(options: {
 
         const sessionRow = SessionRowSchema.safeParse(session.data);
 
-        if (!sessionRow.success || sessionRow.data.user_id !== payload.userId) {
+        if (!sessionRow.success || sessionRow.data.user_id !== userId) {
             res.status(403).json(errorEnvelope("FORBIDDEN", res));
             return;
         }
@@ -1627,7 +1582,7 @@ export function createChatRouter(options: {
         const placement = await service
             .from("placement_results")
             .select("level")
-            .eq("user_id", payload.userId)
+            .eq("user_id", userId)
             .order("created_at", { ascending: false })
             .order("id", { ascending: false })
             .limit(1)
@@ -1653,7 +1608,7 @@ export function createChatRouter(options: {
         const profile = await service
             .from("profiles")
             .select("locale, daily_minutes, preferences")
-            .eq("id", payload.userId)
+            .eq("id", userId)
             .maybeSingle();
 
         if (profile.error !== null) throw profile.error;
@@ -1692,7 +1647,7 @@ export function createChatRouter(options: {
         // ARCHITECT: пауза за грубость глобальна для пользователя: смена сессии и перезагрузка её не обходят.
         // Проверка стоит до резерва квоты и до заказа модели, поэтому ход в паузе не тратит ни сообщение, ни
         // токены, а срок паузы сообщениями не продлевается — он просто не переписывается (§ канон ТЗ-7).
-        const moderationRow = await readModeration(service, payload.userId);
+        const moderationRow = await readModeration(service, userId);
         const pauseLeft = cooldownSecondsLeft(moderationRow.cooldown_until);
 
         if (pauseLeft > 0) {
@@ -1715,7 +1670,7 @@ export function createChatRouter(options: {
         // ARCHITECT: резерв до заказа модели: иначе параллельные сообщения обошли бы дневной лимит, а отказ
         // провайдера съедал бы квоту — её возвращает release_message. Остаток сообщений дня задаёт темпы урока,
         // поэтому резерв идёт до сборки промпта.
-        const reserved = await service.rpc("reserve_message", { p_user_id: payload.userId });
+        const reserved = await service.rpc("reserve_message", { p_user_id: userId });
 
         if (reserved.error !== null) {
             // ARCHITECT: исчерпанный дневной лимит — 429: код RATE_LIMITED понимает фронтенд-адаптер,
@@ -1735,17 +1690,17 @@ export function createChatRouter(options: {
         // задаёт сервер, а не модель, поэтому урок идёт по одному плану от первого хода до итога.
         const lesson = await resolveLesson(service, {
             sessionId: sessionRow.data.id,
-            userId: payload.userId,
+            userId: userId,
             dailyMinutes: profileRow.data.daily_minutes,
             level: placementRow.data.level,
             mode: sessionRow.data.mode,
             locale: explanationLocale,
         });
-        const seeds = await recentSeeds(env, accessToken, payload.userId);
-        const tokensMonth = await readMonthTokens(service, payload.userId);
+        const seeds = await recentSeeds(env, accessToken, userId);
+        const tokensMonth = await readMonthTokens(service, userId);
         // ARCHITECT: бюджет плана читается вместе с квотой сообщений: терминал закрывает урок только когда
         // исчерпаны оба ресурса, а офер остаётся при живом бюджете (§16.2 — план с сервера).
-        const limits = await readEntitlementLimits(service, payload.userId);
+        const limits = await readEntitlementLimits(service, userId);
         // ARCHITECT: незавершённый урок продолжается с сохранённого этапа: состояние берётся из jsonb, поэтому
         // повторного приветствия и второго первого хода не бывает (§спец. 3).
         let state =
@@ -1796,7 +1751,7 @@ export function createChatRouter(options: {
                 ? new Date(Date.now() + COOLDOWN_SECONDS * 1000).toISOString()
                 : moderationRow.cooldown_until;
 
-            await writeModeration(service, payload.userId, {
+            await writeModeration(service, userId, {
                 insultStreak: 0,
                 cooldownUntil,
             });
@@ -1999,7 +1954,7 @@ export function createChatRouter(options: {
                 : moderationRow.cooldown_until;
 
             if (pauseTurn || streakNow !== moderationRow.insult_streak)
-                await writeModeration(service, payload.userId, {
+                await writeModeration(service, userId, {
                     insultStreak: pauseTurn ? 0 : streakNow,
                     cooldownUntil,
                 });
@@ -2205,7 +2160,7 @@ export function createChatRouter(options: {
                 : moderationRow.cooldown_until;
 
             if (paused || streakAfter !== moderationRow.insult_streak)
-                await writeModeration(service, payload.userId, {
+                await writeModeration(service, userId, {
                     insultStreak: paused ? 0 : streakAfter,
                     cooldownUntil,
                 });
@@ -2221,7 +2176,7 @@ export function createChatRouter(options: {
             // история не должна получить пару, за которую сервис не учёл расход.
             if (tokens > 0) {
                 const recorded = await service.rpc("record_ai_tokens", {
-                    p_user_id: payload.userId,
+                    p_user_id: userId,
                     p_tokens: tokens,
                 });
 
@@ -2327,7 +2282,7 @@ export function createChatRouter(options: {
             // ARCHITECT: слово попадает в словарь в тот же момент, что и карточка: иначе карточка обещала бы
             // сохранение, которого не было. Частота карточек — расписание движка, а не шаг плана.
             const addedVocabWord =
-                shownWord !== null ? await addVocabWord(service, payload.userId, shownWord) : false;
+                shownWord !== null ? await addVocabWord(service, userId, shownWord) : false;
 
             // ARCHITECT: одна задача за раз: пока выданная задача не закрыта, новое задание не создаётся, а
             // вторая часть хода держится отложенной (§спец. 1, 2).
@@ -2635,7 +2590,7 @@ export function createChatRouter(options: {
             // ARCHITECT: отказ, обрыв и битый ответ возвращают резерв, а прерванная пара сообщений не
             // сохраняется: клиент повторит отправку и получит новый ответ (§16.9). Причина сбоя наружу не
             // уходит — только код: в потоке он идёт событием, а до начала потока — конвертом ошибки.
-            await releaseMessage(service, payload.userId).catch(() => undefined);
+            await releaseMessage(service, userId).catch(() => undefined);
 
             if (!abort.signal.aborted) {
                 if (res.headersSent) writeSse(res, "error", { code: "INTERNAL" });
@@ -2649,145 +2604,135 @@ export function createChatRouter(options: {
 
     // ARCHITECT: ответ на викторину — отдельный вызов: сообщение он не расходует (ход уже оплачен), но порядок
     // тот же, что у отправки: лимитер, CSRF, проверка владения, сверка с сохранённым ответом (§16.2, §16.7).
-    router.post("/quiz-answer", quizLimiter, validateCsrf, async (req: Request, res: Response) => {
-        const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
+    router.post(
+        "/quiz-answer",
+        verify,
+        quizLimiter,
+        validateCsrf,
+        async (req: Request, res: Response) => {
+            const userId = verifiedUserId(res);
+            const parsed = QuizAnswerRequestSchema.safeParse(req.body);
 
-        if (accessToken === undefined) {
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
+            if (!parsed.success) {
+                res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+                return;
+            }
 
-        let payload;
+            const service = createServiceClient(env);
+            // ARCHITECT: сообщение читается вместе с владельцем сессии: чужая и несуществующая строка отвечают
+            // одинаково, поэтому существование чужих викторин не подтверждается (§16.4).
+            const row = await service
+                .from("messages")
+                .select(
+                    "lesson_id, payload, lessons!inner(session_id, sessions!inner(user_id, tutor_id))"
+                )
+                .eq("id", parsed.data.messageId)
+                .maybeSingle();
 
-        try {
-            payload = await verifyAccessToken(env, accessToken, tokenCache);
-        } catch {
-            // ARCHITECT: просроченный, поддельный и чужой токен отвечают одинаково, без деталей (§16.4).
-            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
-            return;
-        }
+            if (row.error !== null) throw row.error;
 
-        const parsed = QuizAnswerRequestSchema.safeParse(req.body);
+            const record = row.data as TaskMessageRow | null;
 
-        if (!parsed.success) {
-            res.status(400).json(errorEnvelope("BAD_REQUEST", res));
-            return;
-        }
+            if (record === null || record.lessons.sessions.user_id !== userId) {
+                res.status(404).json(errorEnvelope("NOT_FOUND", res));
+                return;
+            }
 
-        const service = createServiceClient(env);
-        // ARCHITECT: сообщение читается вместе с владельцем сессии: чужая и несуществующая строка отвечают
-        // одинаково, поэтому существование чужих викторин не подтверждается (§16.4).
-        const row = await service
-            .from("messages")
-            .select(
-                "lesson_id, payload, lessons!inner(session_id, sessions!inner(user_id, tutor_id))"
-            )
-            .eq("id", parsed.data.messageId)
-            .maybeSingle();
-
-        if (row.error !== null) throw row.error;
-
-        const record = row.data as TaskMessageRow | null;
-
-        if (record === null || record.lessons.sessions.user_id !== payload.userId) {
-            res.status(404).json(errorEnvelope("NOT_FOUND", res));
-            return;
-        }
-
-        const raw = record.payload;
-        const cards = ChatCardsSchema.safeParse(
-            typeof raw === "object" && raw !== null
-                ? (raw as { readonly cards?: unknown }).cards
-                : undefined
-        );
-        const quiz = cards.success ? cards.data.quiz : null;
-        const quizState = readQuizState(raw);
-
-        // ARCHITECT: повторное прохождение невозможно: ответ уже дан или карточки в сообщении нет (§спец. 9).
-        if (quiz === null || (quizState !== null && quizState.answered)) {
-            res.status(400).json(errorEnvelope("BAD_REQUEST", res));
-            return;
-        }
-
-        const lessonRow = await service
-            .from("lessons")
-            .select("plan")
-            .eq("id", record.lesson_id)
-            .maybeSingle();
-
-        if (lessonRow.error !== null) throw lessonRow.error;
-
-        const document = readLessonDocument(lessonRow.data?.plan);
-
-        if (document === null || document.state === null) {
-            res.status(400).json(errorEnvelope("BAD_REQUEST", res));
-            return;
-        }
-
-        const result = judgeQuiz(
-            quiz,
-            parsed.data.answer,
-            quizState?.attempts ?? 0,
-            document.state.words
-        );
-        const taskPayload = await readTaskMessage(service, parsed.data.messageId);
-        // ARCHITECT: вторая часть хода серверная, поэтому отпускать нечего: released всегда null, а вызов
-        // saveFollowUp остаётся no-op (§ ТЗ-9).
-        const released: string | null = null;
-        // ARCHITECT: состояние пишется до ответа клиенту: иначе повтор запроса выглядел бы новой попыткой, а
-        // удержанная часть могла бы уйти дважды (§спец. 3, 9).
-        await writeQuizPayload(
-            service,
-            parsed.data.messageId,
-            released === null
-                ? (taskPayload?.payload ?? {})
-                : withoutHeld(taskPayload?.payload ?? {}),
-            {
-                answered: result.done,
-                selected: parsed.data.answer,
-                correct: result.correct,
-                attempts: result.attempts,
-                revealed: result.reveal !== null,
-            },
-            result.simplified
-        );
-
-        if (result.done) {
-            // ARCHITECT: задача закрыта: следующее задание выдаст очередной ход, а отложенная часть уходит
-            // клиенту и сохраняется сообщением — иначе лента потеряла бы её после перезагрузки (§спец. 3).
-            await persistLesson(
-                service,
-                record.lesson_id,
-                document.plan,
-                closeTask(document.state)
+            const raw = record.payload;
+            const cards = ChatCardsSchema.safeParse(
+                typeof raw === "object" && raw !== null
+                    ? (raw as { readonly cards?: unknown }).cards
+                    : undefined
             );
-            await saveFollowUp(
-                service,
-                record.lesson_id,
-                released,
-                getTutorById(record.lessons.sessions.tutor_id)?.voiceId ?? null
+            const quiz = cards.success ? cards.data.quiz : null;
+            const quizState = readQuizState(raw);
+
+            // ARCHITECT: повторное прохождение невозможно: ответ уже дан или карточки в сообщении нет (§спец. 9).
+            if (quiz === null || (quizState !== null && quizState.answered)) {
+                res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+                return;
+            }
+
+            const lessonRow = await service
+                .from("lessons")
+                .select("plan")
+                .eq("id", record.lesson_id)
+                .maybeSingle();
+
+            if (lessonRow.error !== null) throw lessonRow.error;
+
+            const document = readLessonDocument(lessonRow.data?.plan);
+
+            if (document === null || document.state === null) {
+                res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+                return;
+            }
+
+            const result = judgeQuiz(
+                quiz,
+                parsed.data.answer,
+                quizState?.attempts ?? 0,
+                document.state.words
             );
-        } else if (document.state.pendingTask !== null)
-            // ARCHITECT: попытка не последняя: задача остаётся открытой, а счётчик попыток растёт в состоянии.
-            await persistLesson(
+            const taskPayload = await readTaskMessage(service, parsed.data.messageId);
+            // ARCHITECT: вторая часть хода серверная, поэтому отпускать нечего: released всегда null, а вызов
+            // saveFollowUp остаётся no-op (§ ТЗ-9).
+            const released: string | null = null;
+            // ARCHITECT: состояние пишется до ответа клиенту: иначе повтор запроса выглядел бы новой попыткой, а
+            // удержанная часть могла бы уйти дважды (§спец. 3, 9).
+            await writeQuizPayload(
                 service,
-                record.lesson_id,
-                document.plan,
-                withPendingTask(document.state, {
-                    ...document.state.pendingTask,
+                parsed.data.messageId,
+                released === null
+                    ? (taskPayload?.payload ?? {})
+                    : withoutHeld(taskPayload?.payload ?? {}),
+                {
+                    answered: result.done,
+                    selected: parsed.data.answer,
+                    correct: result.correct,
                     attempts: result.attempts,
-                })
+                    revealed: result.reveal !== null,
+                },
+                result.simplified
             );
 
-        const answer: QuizAnswerPayload = {
-            correct: result.correct,
-            quiz: result.simplified,
-            released,
-            reveal: result.reveal,
-        };
+            if (result.done) {
+                // ARCHITECT: задача закрыта: следующее задание выдаст очередной ход, а отложенная часть уходит
+                // клиенту и сохраняется сообщением — иначе лента потеряла бы её после перезагрузки (§спец. 3).
+                await persistLesson(
+                    service,
+                    record.lesson_id,
+                    document.plan,
+                    closeTask(document.state)
+                );
+                await saveFollowUp(
+                    service,
+                    record.lesson_id,
+                    released,
+                    getTutorById(record.lessons.sessions.tutor_id)?.voiceId ?? null
+                );
+            } else if (document.state.pendingTask !== null)
+                // ARCHITECT: попытка не последняя: задача остаётся открытой, а счётчик попыток растёт в состоянии.
+                await persistLesson(
+                    service,
+                    record.lesson_id,
+                    document.plan,
+                    withPendingTask(document.state, {
+                        ...document.state.pendingTask,
+                        attempts: result.attempts,
+                    })
+                );
 
-        res.status(200).json(answer);
-    });
+            const answer: QuizAnswerPayload = {
+                correct: result.correct,
+                quiz: result.simplified,
+                released,
+                reveal: result.reveal,
+            };
+
+            res.status(200).json(answer);
+        }
+    );
 
     return router;
 }

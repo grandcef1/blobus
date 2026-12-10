@@ -12,7 +12,8 @@ import { createInMemoryTokenCache, verifyAccessToken } from "../auth.ts";
 import { COOKIE_NAMES, getCookie } from "../cookies.ts";
 import { validateCsrf } from "../csrf.ts";
 import { errorEnvelope } from "../http.ts";
-import { createMemoryRateLimitStore, createRateLimiter } from "../rate-limit.ts";
+import { createRateLimiter } from "../rate-limit.ts";
+import type { RateLimitStore } from "../rate-limit.ts";
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
 
@@ -119,17 +120,20 @@ function toSettingsResponse(row: SettingsRow, plan: Plan): SettingsResponse {
     return { settings: toSettingsDto(row), plan };
 }
 
-export function createSettingsRouter(options: { readonly env: SupabaseEnv }): Router {
-    const { env } = options;
+export function createSettingsRouter(options: {
+    readonly env: SupabaseEnv;
+    readonly store: RateLimitStore;
+}): Router {
+    const { env, store } = options;
     const router = Router();
     const readLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: READ_WINDOW_MS,
         max: READ_MAX,
         scope: "settings:read",
     });
     const writeLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: WRITE_WINDOW_MS,
         max: WRITE_MAX,
         scope: "settings:update",

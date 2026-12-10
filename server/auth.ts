@@ -4,6 +4,10 @@
 // ARCHITECT: кэш на 60 секунд для снижения нагрузки, но это только ускорение — база всё равно проверяет
 // RLS на каждый запрос.
 
+import type { NextFunction, Request, RequestHandler, Response } from "express";
+
+import { COOKIE_NAMES, getCookie } from "./cookies.ts";
+import { errorEnvelope } from "./http.ts";
 import { createUserClient } from "./supabase.ts";
 import type { SupabaseEnv } from "./supabase.ts";
 
@@ -134,4 +138,45 @@ export async function verifyAccessToken(
     cache?.set(token, { payload, expiresAt: exp * 1000 });
 
     return payload;
+}
+
+/** Проверенный userId из res.locals: его кладёт requireVerifiedUser, обработчики и лимитер читают отсюда. */
+export function verifiedUserId(res: Response): string {
+    const value: unknown = res.locals.userId;
+
+    return typeof value === "string" ? value : "";
+}
+
+/** Access-токен проверенной сессии: нужен обработчикам для пользовательского клиента под RLS (§16.5). */
+export function verifiedAccessToken(res: Response): string {
+    const value: unknown = res.locals.accessToken;
+
+    return typeof value === "string" ? value : "";
+}
+
+/**
+ * Middleware проверки личности: читает access-куку, проверяет токен и кладёт проверенный userId (и сам токен
+ * для пользовательского клиента) в res.locals. Ставится ДО лимитера, поэтому счётчик идёт по проверенной
+ * личности, а не по непроверенной куке; отказ — 401 безопасным конвертом до счётчика (§16.4, §16.7).
+ */
+export function requireVerifiedUser(env: SupabaseEnv, tokenCache: TokenCache): RequestHandler {
+    return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
+
+        if (accessToken === undefined) {
+            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
+            return;
+        }
+
+        try {
+            const payload = await verifyAccessToken(env, accessToken, tokenCache);
+
+            res.locals.userId = payload.userId;
+            res.locals.accessToken = accessToken;
+            next();
+        } catch {
+            // ARCHITECT: просроченный, поддельный и чужой токен отвечают одинаково, без деталей (§16.4).
+            res.status(401).json(errorEnvelope("UNAUTHORIZED", res));
+        }
+    };
 }

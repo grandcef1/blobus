@@ -10,7 +10,8 @@ import { z } from "zod";
 import { createInMemoryTokenCache, verifyAccessToken } from "../auth.ts";
 import { COOKIE_NAMES, getCookie } from "../cookies.ts";
 import { errorEnvelope } from "../http.ts";
-import { createMemoryRateLimitStore, createRateLimiter } from "../rate-limit.ts";
+import { createRateLimiter } from "../rate-limit.ts";
+import type { RateLimitStore } from "../rate-limit.ts";
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
 
@@ -120,12 +121,15 @@ export function weeklyActivity(
 }
 
 /** Сводка пользователя: чтения под RLS и один сервисный агрегат по счётчикам дней. */
-export function createProgressRouter(options: { readonly env: SupabaseEnv }): Router {
-    const { env } = options;
+export function createProgressRouter(options: {
+    readonly env: SupabaseEnv;
+    readonly store: RateLimitStore;
+}): Router {
+    const { env, store } = options;
     const router = Router();
     // ARCHITECT: лимит чтения первым middleware, как у остальных чтений: поток отсекается до Supabase.
     const readLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: READ_WINDOW_MS,
         max: READ_MAX,
         scope: "progress:read",

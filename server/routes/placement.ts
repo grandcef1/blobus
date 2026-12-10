@@ -11,7 +11,8 @@ import { validateCsrf } from "../csrf.ts";
 import { errorEnvelope } from "../http.ts";
 import { QUESTIONS, QUESTION_IDS, computePlacement, publicQuestions } from "../placementCatalog.ts";
 import type { PlacementLevel } from "../placementCatalog.ts";
-import { createMemoryRateLimitStore, createRateLimiter } from "../rate-limit.ts";
+import { createRateLimiter } from "../rate-limit.ts";
+import type { RateLimitStore } from "../rate-limit.ts";
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
 
@@ -92,17 +93,20 @@ async function readResultRow(
     return row.data;
 }
 
-export function createPlacementRouter(options: { readonly env: SupabaseEnv }): Router {
-    const { env } = options;
+export function createPlacementRouter(options: {
+    readonly env: SupabaseEnv;
+    readonly store: RateLimitStore;
+}): Router {
+    const { env, store } = options;
     const router = Router();
     const readLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: READ_WINDOW_MS,
         max: READ_MAX,
         scope: "placement:read",
     });
     const writeLimiter = createRateLimiter({
-        store: createMemoryRateLimitStore(),
+        store,
         windowMs: WRITE_WINDOW_MS,
         max: WRITE_MAX,
         scope: "placement:submit",

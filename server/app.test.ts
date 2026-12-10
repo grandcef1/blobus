@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Express } from "express";
+import type { Express, NextFunction, Request, Response as ExpressResponse } from "express";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { buildApp } from "./app.ts";
@@ -400,6 +400,26 @@ vi.mock("./auth.ts", async (importOriginal) => ({
             providerAvatarUrl: null,
         };
     },
+    // ARCHITECT: личность ставится ДО лимитера, как в настоящем middleware (§16.7): токен берётся из той же
+    // таблицы, что у verifyAccessToken, поэтому порядок проверок в тесте совпадает с продом.
+    requireVerifiedUser:
+        () =>
+        (req: Request, res: ExpressResponse, next: NextFunction): void => {
+            const cookie = req.headers.cookie ?? "";
+            const match = /(?:^|;\s*)blobus_access_token=([^;]+)/.exec(cookie);
+            const userId =
+                match === null ? undefined : fake.users.get(decodeURIComponent(match[1] ?? ""));
+
+            if (userId === undefined) {
+                res.status(401).json({ error: { code: "UNAUTHORIZED" } });
+
+                return;
+            }
+
+            res.locals.userId = userId;
+            res.locals.accessToken = match?.[1] ?? "";
+            next();
+        },
 }));
 
 const TEST_ENV: SupabaseEnv = {

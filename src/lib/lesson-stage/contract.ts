@@ -233,8 +233,8 @@ export type StageTutorEvent = (typeof STAGE_TUTOR_EVENTS)[number];
 export const STAGE_EXPECTS = ["none", "choice", "gap", "order", "text"] as const;
 export type StageExpects = (typeof STAGE_EXPECTS)[number];
 
-export const STAGE_WORD_STATUSES = ["hidden", "introduced", "recognized", "produced"] as const;
-export type StageWordStatus = (typeof STAGE_WORD_STATUSES)[number];
+// ARCHITECT: набор статусов слов на клиенте больше не нужен: итоговая карточка несёт сводку, а не список слов
+// со статусами (§ ТЗ-18). Число слов урока осталось границей прогресса и сводки.
 
 /** Число слов урока: та же граница, что на сервере (LESSON_WORD_COUNT). */
 const STAGE_WORD_COUNT = 5;
@@ -287,18 +287,35 @@ export const StageWordCardSchema = z.strictObject({
 });
 export type StageWordCard = z.infer<typeof StageWordCardSchema>;
 
-export const StageWordViewSchema = z.strictObject({
-    word: z.string().min(1).max(64),
-    meaning: z.string().min(1).max(240),
-    status: z.enum(STAGE_WORD_STATUSES),
+// ARCHITECT: сводка урока — топ-3 частых ошибок, употреблённые слова и счётчики; статусов слов здесь нет (§ ТЗ-18).
+export const StageWrapSummarySchema = z.strictObject({
+    topErrors: z
+        .array(
+            z.strictObject({
+                rule: z.string().min(1).max(240),
+                count: z.number().int().min(0).max(99),
+            })
+        )
+        .max(3),
+    producedWords: z
+        .array(
+            z.strictObject({
+                word: z.string().min(1).max(64),
+                meaning: z.string().min(1).max(240),
+            })
+        )
+        .max(STAGE_WORD_COUNT),
+    introduced: z.number().int().min(0).max(STAGE_WORD_COUNT),
+    produced: z.number().int().min(0).max(STAGE_WORD_COUNT),
+    turns: z.number().int().min(0).max(200),
 });
-export type StageWordView = z.infer<typeof StageWordViewSchema>;
+export type StageWrapSummary = z.infer<typeof StageWrapSummarySchema>;
 
 export const StageWrapCardSchema = z.strictObject({
     kind: z.literal("wrap"),
     id: z.string().min(1).max(8),
     active: z.boolean(),
-    words: z.array(StageWordViewSchema).max(STAGE_WORD_COUNT),
+    summary: StageWrapSummarySchema,
 });
 export type StageWrapCard = z.infer<typeof StageWrapCardSchema>;
 

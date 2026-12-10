@@ -42,6 +42,10 @@ export interface ChatFeedMessage {
     readonly cards: ChatCards | null;
     /** Профиль голоса из ответа модели: null — озвучки нет (старая запись или реплика ученика). */
     readonly voiceId: string | null;
+    /** Задание хода отдельным блоком: рамка без перевода; null — задания в реплике нет (§ ТЗ-18). */
+    readonly task: string | null;
+    /** Перевод задания: null — перевода нет (§ ТЗ-18). */
+    readonly taskTranslation: string | null;
     /** Время сообщения: лента собирает группы по отправителю и паузе до двух минут (§спец. 1). */
     readonly createdAt: number;
     /** Блок слов итогового хода: пусто — урок ещё идёт, список слов не раскрыт. */
@@ -114,6 +118,10 @@ export interface MockChatResult extends ChatCommon {
     readonly plan: ChatLessonPlan | null;
     readonly stage: StageDto | null;
     readonly tutorLine: string;
+    /** Задание последнего хода отдельным блоком: null — задания нет (§ ТЗ-18). */
+    readonly tutorTask: string | null;
+    /** Перевод задания последнего хода: null — перевода нет (§ ТЗ-18). */
+    readonly tutorTaskTranslation: string | null;
     readonly cooldownUntil: string | null;
     readonly wordsIntroduced: number | null;
     readonly wordsTotal: number | null;
@@ -131,6 +139,10 @@ export interface RealChatResult extends ChatCommon {
     readonly stage: StageDto | null;
     /** Реплика репетитора под персонажем: последний серверный текст ассистента, иначе первое задание урока. */
     readonly tutorLine: string;
+    /** Задание последнего хода отдельным блоком: null — задания нет (§ ТЗ-18). */
+    readonly tutorTask: string | null;
+    /** Перевод задания последнего хода: null — перевода нет (§ ТЗ-18). */
+    readonly tutorTaskTranslation: string | null;
     /** Пауза чата за грубость: ISO-время окончания; null — паузы нет. Считает сервер (§ ТЗ-8). */
     readonly cooldownUntil: string | null;
     /** Слова урока, уже показанные карточкой, и их общее число: числа серверные. */
@@ -211,6 +223,10 @@ export interface MockStageTurn {
     readonly tutorLine: string;
     readonly cards: ChatCards | null;
     readonly words: readonly ChatWordView[];
+    /** Задание хода отдельным блоком: рамка без перевода; не задано — задания нет (§ ТЗ-18). */
+    readonly task?: string | null;
+    /** Перевод задания: не задано — перевода нет (§ ТЗ-18). */
+    readonly taskTranslation?: string | null;
     readonly terminal: boolean;
     readonly userText: string | null;
     /** Ответ в пути: сцена показывает состояние запроса (thinking) с волной-контуром. */
@@ -294,6 +310,8 @@ export const MOCK_STAGE_TURNS: readonly MockStageTurn[] = [
             vocabWord: null,
         },
         words: [],
+        task: "Tell me what you did yesterday in one sentence.",
+        taskTranslation: "Расскажи одним предложением, что ты делал вчера.",
         terminal: false,
         userText: "Yesterday I goed to the store.",
     },
@@ -339,22 +357,25 @@ export const MOCK_STAGE_TURNS: readonly MockStageTurn[] = [
                     kind: "wrap",
                     id: "wrap",
                     active: true,
-                    words: [
-                        { word: "store", meaning: "магазин", status: "produced" },
-                        { word: "yesterday", meaning: "вчера", status: "recognized" },
-                        { word: "morning", meaning: "утро", status: "introduced" },
-                    ],
+                    summary: {
+                        topErrors: [
+                            { rule: "go → went", count: 2 },
+                            { rule: "Present Simple для привычек", count: 1 },
+                        ],
+                        producedWords: [{ word: "store", meaning: "магазин" }],
+                        introduced: 3,
+                        produced: 1,
+                        turns: 6,
+                    },
                 },
             ],
             annotation: null,
         },
         tutorLine: "That is the lesson. Here is what you practised today.",
         cards: null,
-        words: [
-            { word: "store", meaning: "магазин", status: "produced" },
-            { word: "yesterday", meaning: "вчера", status: "recognized" },
-            { word: "morning", meaning: "утро", status: "introduced" },
-        ],
+        words: [{ word: "store", meaning: "магазин", status: "produced" }],
+        task: "Finish the lesson with one last sentence about yesterday.",
+        taskTranslation: "Заверши урок последним предложением о вчерашнем дне.",
         terminal: true,
         userText: "I went to the store yesterday morning.",
     },
@@ -509,6 +530,8 @@ function useMockChat(sessionId: string): MockChatResult {
                       content: turn.userText,
                       cards: null,
                       voiceId: null,
+                      task: null,
+                      taskTranslation: null,
                       createdAt: 0,
                       words: [],
                       opening: null,
@@ -523,6 +546,8 @@ function useMockChat(sessionId: string): MockChatResult {
             content: turn.tutorLine,
             cards: turn.cards,
             voiceId: null,
+            task: turn.task ?? null,
+            taskTranslation: turn.taskTranslation ?? null,
             createdAt: 0,
             words: turn.words,
             opening: null,
@@ -562,6 +587,8 @@ function useMockChat(sessionId: string): MockChatResult {
         plan: null,
         stage: turn.stage,
         tutorLine: turn.tutorLine,
+        tutorTask: turn.task ?? null,
+        tutorTaskTranslation: turn.taskTranslation ?? null,
         cooldownUntil: null,
         wordsIntroduced: null,
         wordsTotal: null,
@@ -693,6 +720,8 @@ function useRealChat(sessionId: string): RealChatResult {
                     content: message.content,
                     cards: message.cards,
                     voiceId: message.voiceId,
+                    task: message.task,
+                    taskTranslation: message.taskTranslation,
                     createdAt: message.createdAt,
                     words: message.words,
                     opening: message.opening,
@@ -778,6 +807,8 @@ function useRealChat(sessionId: string): RealChatResult {
                 content: "",
                 cards: null,
                 voiceId: null,
+                task: null,
+                taskTranslation: null,
                 createdAt: Date.now(),
                 words: [],
                 opening: null,
@@ -794,6 +825,8 @@ function useRealChat(sessionId: string): RealChatResult {
                     content,
                     cards: null,
                     voiceId: null,
+                    task: null,
+                    taskTranslation: null,
                     createdAt: Date.now(),
                     words: [],
                     opening: null,
@@ -829,6 +862,12 @@ function useRealChat(sessionId: string): RealChatResult {
                     }
                 );
 
+                // ARCHITECT: итоговая карточка хода приходит только на WRAP: по ней (или по блоку слов старого
+                // сервера) виден офер закрепления, пока урок ещё открыт (§16.8, § ТЗ-18).
+                const wrapShown =
+                    reply.words.length > 0 ||
+                    (reply.stage?.cards.some((card) => card.kind === "wrap") ?? false);
+
                 setState((previous) => ({
                     ...previous,
                     messages: previous.messages.map((message) =>
@@ -842,6 +881,8 @@ function useRealChat(sessionId: string): RealChatResult {
                                       vocabWord: reply.vocabWord,
                                   },
                                   voiceId: reply.voiceId,
+                                  task: reply.task ?? null,
+                                  taskTranslation: reply.taskTranslation ?? null,
                                   // ARCHITECT: блок слов приходит только в итоговом ходу: он живёт под репликой.
                                   words: reply.words,
                                   // ARCHITECT: id сохранённого ответа нужен, чтобы отправить ответ на задание
@@ -855,9 +896,9 @@ function useRealChat(sessionId: string): RealChatResult {
                     // ARCHITECT: сцена хода — из done: серверный кадр авторитетен, чужой/отсутствующий держит
                     // прошлую сцену, а не гасит её (§16.8).
                     stage: reply.stage ?? previous.stage,
-                    // ARCHITECT: офер висит, когда ход принёс итоговый блок слов, а урок ещё открыт: сервер
-                    // отдаёт слова только на WRAP, поэтому условие повторяет его состояние (§16.8).
-                    wrapOffer: reply.words.length > 0 && reply.plan?.closed === false,
+                    // ARCHITECT: офер висит, когда ход принёс итоговый блок, а урок ещё открыт: сервер отдаёт
+                    // итог только на WRAP, поэтому условие повторяет его состояние (§16.8).
+                    wrapOffer: wrapShown && reply.plan?.closed === false,
                     messagesRemaining: reply.usage.messagesRemaining,
                     error: null,
                 }));
@@ -897,6 +938,8 @@ function useRealChat(sessionId: string): RealChatResult {
                                     content: followUpText,
                                     cards: null,
                                     voiceId: reply.voiceId,
+                                    task: null,
+                                    taskTranslation: null,
                                     createdAt: Date.now(),
                                     words: [],
                                     opening: null,
@@ -1006,6 +1049,8 @@ function useRealChat(sessionId: string): RealChatResult {
                             voiceId:
                                 previous.messages.find((message) => message.serverId === serverId)
                                     ?.voiceId ?? null,
+                            task: null,
+                            taskTranslation: null,
                             createdAt: Date.now(),
                             words: [],
                             opening: null,
@@ -1176,6 +1221,10 @@ function useRealChat(sessionId: string): RealChatResult {
         null
     );
     const tutorLine = lastAssistant?.content ?? "";
+    // ARCHITECT: задание и перевод последнего хода — те же поля того же сообщения, что дают реплику: блок
+    // задания и кнопка перевода живут вне прозы (§ ТЗ-18).
+    const tutorTask = lastAssistant?.task ?? null;
+    const tutorTaskTranslation = lastAssistant?.taskTranslation ?? null;
     // ARCHITECT: до первого хода серверного stage нет — стартовый кадр строится из серверного plan. Карточка
     // знакомства для старта не обязательна: пустой сцены не бывает, пока есть план урока (§ старт не пустой).
     const stage =
@@ -1202,6 +1251,8 @@ function useRealChat(sessionId: string): RealChatResult {
         plan: live.plan,
         stage,
         tutorLine,
+        tutorTask,
+        tutorTaskTranslation,
         lessons: live.lessons,
         wrapOffer: live.wrapOffer,
         // ARCHITECT: закрытие урока — серверный признак плана: клиент не выводит его из последнего сообщения.

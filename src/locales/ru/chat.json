@@ -95,7 +95,8 @@
     "answerPlaceholder": "Введите ответ",
     "orderLabel": "Собери предложение",
     "orderHint": "Нажимайте на слова по порядку",
-    "understood": "Понятно"
+    "understood": "Понятно",
+    "translate": "Перевод"
   },
   "input": {
     "placeholder": "Напишите что-нибудь",
@@ -135,21 +136,18 @@
   },
   "wrap": {
     "doneTitle": "Урок завершён",
-    "progress": "Введено {{shown}} из {{total}} · употреблено {{produced}}",
     "lead": "Урок завершён: {{rule}}.",
     "next": "Следующий урок: {{topic}}.",
+    "errorsTitle": "Частые ошибки",
+    "noErrors": "Ошибок не накопилось",
+    "wordsTitle": "Новые слова",
+    "noProduced": "Слова пока не употреблены",
+    "counters": "Введено {{introduced}} · употреблено {{produced}} · ходов {{turns}}",
     "paused": "Чат на паузе:",
     "newLesson": "Новый урок",
     "consolidate": "Закрепить",
     "offerHint": "Цель выполнена. Закрепи материал или начни новый урок.",
-    "terminal": "Урок завершён. Новых сообщений нет.",
-    "dictionary": "Все слова урока уже в словаре",
-    "status": {
-      "hidden": "не показано",
-      "introduced": "показано",
-      "recognized": "узнано",
-      "produced": "употреблено"
-    }
+    "terminal": "Урок завершён. Новых сообщений нет."
   },
   "header": {
     "wordsShown": "Показано {{shown}} из {{total}}",

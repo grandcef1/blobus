@@ -10,6 +10,7 @@ import { StudentAnnotation } from "@/components/lesson-stage/StudentAnnotation";
 import { StageCards, firstPendingSection } from "@/components/lesson-stage/StageCards";
 import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
 import { StageProgress } from "@/components/lesson-stage/StageProgress";
+import { TranslateToggle } from "@/components/lesson-stage/TranslateToggle";
 import { TutorPresence } from "@/components/lesson-stage/TutorPresence";
 import type { StageDto, StageTutorEvent } from "@/lib/lesson-stage/contract";
 import { resolveStagePose } from "@/lib/lesson-stage/pose";
@@ -23,6 +24,10 @@ export interface LessonStageProps {
     readonly tutor: Pick<BlobatarData, "name" | "traits">;
     /** Реплика репетитора: последний серверный текст или первое задание урока. */
     readonly tutorLine: string;
+    /** Задание хода отдельным блоком: null — задания нет (§ ТЗ-18). */
+    readonly task: string | null;
+    /** Перевод задания: null — перевода нет (§ ТЗ-18). */
+    readonly taskTranslation: string | null;
     readonly cards: StageCardsModel;
     /** Ответ в пути: на время ожидания фаза сцены — request. */
     readonly isAwaiting: boolean;
@@ -141,10 +146,33 @@ function ReplyLines({ text }: { readonly text: string }) {
     );
 }
 
+/**
+ * Задание хода отдельным блоком: единый стиль, тише реплики. Перевод скрыт за кнопкой «Перевод» — задание и
+ * перевод не склеиваются в прозе (§ ТЗ-18). Пустое задание блок не рисует.
+ */
+function TutorTask({
+    task,
+    taskTranslation,
+}: {
+    readonly task: string | null;
+    readonly taskTranslation: string | null;
+}) {
+    if (task === null) return null;
+
+    return (
+        <div className="mt-3 border-t border-white/5 pt-3 text-sm leading-relaxed text-[#f0f0f5]/80 md:text-base">
+            <p>{task}</p>
+            {taskTranslation !== null && <TranslateToggle text={taskTranslation} />}
+        </div>
+    );
+}
+
 export function LessonStage({
     stage,
     tutor,
     tutorLine,
+    task,
+    taskTranslation,
     cards,
     isAwaiting,
     isLoading,
@@ -274,7 +302,7 @@ export function LessonStage({
     // ARCHITECT: пустой сцены нет, пока есть реплика или очередь карточек: без серверного stage персонаж
     // стоит по центру с репликой, без полосы и колонки (§ старт не пустой).
     if (stage === null) {
-        if (tutorLine === "" && !columnVisible) return <StageEmpty />;
+        if (tutorLine === "" && task === null && !columnVisible) return <StageEmpty />;
 
         return (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-3 py-4 md:px-6">
@@ -291,6 +319,13 @@ export function LessonStage({
                 {tutorLine !== "" && (
                     <div aria-live="polite" className="w-full max-w-prose text-left">
                         <ReplyLines text={tutorLine} />
+                        <TutorTask task={task} taskTranslation={taskTranslation} />
+                    </div>
+                )}
+
+                {tutorLine === "" && task !== null && (
+                    <div aria-live="polite" className="w-full max-w-prose text-left">
+                        <TutorTask task={task} taskTranslation={taskTranslation} />
                     </div>
                 )}
 
@@ -321,43 +356,48 @@ export function LessonStage({
             >
                 <div
                     className={cn(
-                        "flex min-h-0 flex-col items-center justify-center",
+                        "thin-scroll flex min-h-0 flex-col items-center overflow-y-auto",
                         columnVisible && "lg:col-span-2"
                     )}
                 >
-                    {/* ARCHITECT: одна ось центра персонажа и реплики: без карточек и с карточками персонаж
-                        стоит по центру колонки сцены, а колонка карточек встаёт справа (§ ТЗ-16). */}
-                    {/* ARCHITECT: значения дублируют SIZES из tokens, произвольные dvh неизбежны
-                        (шкалы Tailwind нет). */}
-                    <div
-                        className={cn(
-                            "flex justify-center",
-                            columnVisible
-                                ? "h-[36dvh] lg:h-[42dvh] lg:max-h-[400px]"
-                                : "h-[36dvh] lg:h-[56dvh] lg:max-h-[520px]"
-                        )}
-                    >
-                        <TutorPresence
-                            tutor={tutor}
-                            pose={pose}
-                            reducedMotion={reducedMotion}
-                            visible={visible}
-                            className="aspect-square h-full"
-                        />
-                    </div>
+                    {/* ARCHITECT: содержимое центрируется через my-auto: когда места мало, оно прижимается к
+                        верху и прокручивается, а не наезжает на полосу (§ ТЗ-18). */}
+                    <div className="my-auto flex w-full flex-col items-center">
+                        {/* ARCHITECT: одна ось центра персонажа и реплики: без карточек и с карточками персонаж
+                            стоит по центру колонки сцены, а колонка карточек встаёт справа (§ ТЗ-16). */}
+                        {/* ARCHITECT: значения дублируют SIZES из tokens, произвольные dvh неизбежны
+                            (шкалы Tailwind нет). */}
+                        <div
+                            className={cn(
+                                "flex justify-center",
+                                columnVisible
+                                    ? "h-[36dvh] lg:h-[42dvh] lg:max-h-[400px]"
+                                    : "h-[36dvh] lg:h-[56dvh] lg:max-h-[520px]"
+                            )}
+                        >
+                            <TutorPresence
+                                tutor={tutor}
+                                pose={pose}
+                                reducedMotion={reducedMotion}
+                                visible={visible}
+                                className="aspect-square h-full"
+                            />
+                        </div>
 
-                    <div aria-live="polite" className="mt-4 w-full max-w-prose text-left">
-                        <ReplyLines text={tutorLine} />
-                    </div>
+                        <div aria-live="polite" className="mt-4 w-full max-w-prose text-left">
+                            <ReplyLines text={tutorLine} />
+                            <TutorTask task={task} taskTranslation={taskTranslation} />
+                        </div>
 
-                    {/* ARCHITECT: фраза ученика под репликой, над колонкой карточек; источник — серверная
-                        аннотация, клиент текст не реконструирует. */}
-                    <div className="mt-3 w-full max-w-prose">
-                        <StudentAnnotation
-                            annotation={stage.annotation}
-                            onFocusCorrection={setFocusedCorrectionId}
-                            reducedMotion={reducedMotion}
-                        />
+                        {/* ARCHITECT: фраза ученика под репликой, над колонкой карточек; источник — серверная
+                            аннотация, клиент текст не реконструирует. */}
+                        <div className="mt-3 w-full max-w-prose">
+                            <StudentAnnotation
+                                annotation={stage.annotation}
+                                onFocusCorrection={setFocusedCorrectionId}
+                                reducedMotion={reducedMotion}
+                            />
+                        </div>
                     </div>
                 </div>
 

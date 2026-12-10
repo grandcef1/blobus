@@ -95,7 +95,8 @@
     "answerPlaceholder": "Type your answer",
     "orderLabel": "Build the sentence",
     "orderHint": "Tap the words in order",
-    "understood": "Got it"
+    "understood": "Got it",
+    "translate": "Translate"
   },
   "input": {
     "placeholder": "Write something",
@@ -135,21 +136,18 @@
   },
   "wrap": {
     "doneTitle": "Lesson complete",
-    "progress": "Shown {{shown}} of {{total}} · used {{produced}}",
     "lead": "Lesson finished: {{rule}}.",
     "next": "Next lesson: {{topic}}.",
+    "errorsTitle": "Frequent errors",
+    "noErrors": "No recurring errors",
+    "wordsTitle": "New words",
+    "noProduced": "No words used yet",
+    "counters": "Introduced {{introduced}} · used {{produced}} · turns {{turns}}",
     "paused": "Chat is paused:",
     "newLesson": "New lesson",
     "consolidate": "Consolidate",
     "offerHint": "Goal reached. Consolidate the material or start a new lesson.",
-    "terminal": "Lesson complete. No new messages.",
-    "dictionary": "Every lesson word is already in your vocabulary",
-    "status": {
-      "hidden": "not shown",
-      "introduced": "shown",
-      "recognized": "recognised",
-      "produced": "used"
-    }
+    "terminal": "Lesson complete. No new messages."
   },
   "header": {
     "wordsShown": "Shown {{shown}} of {{total}}",

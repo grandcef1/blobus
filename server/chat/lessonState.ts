@@ -16,6 +16,7 @@ import type {
     StageExpects,
     StageQuizCard,
     StageTutorEvent,
+    StageWrapSummary,
     VocabWord,
 } from "./contract.ts";
 import {
@@ -206,6 +207,8 @@ export type LessonState = {
     readonly weak_patterns: string[];
     /** Сколько верных проверок пройдено в S5: после двух ход уходит в итог. */
     readonly checks_done: number;
+    /** Сколько раз встретился каждый паттерн ошибки: из него собирается топ частых ошибок итога (§ ТЗ-18). */
+    readonly pattern_counts: Record<string, number>;
     /** Активная задача: пока она не закрыта, новое задание не выдаётся (§спец. 1). */
     readonly pendingTask: PendingTask | null;
     /** Фаза хода: чего ждёт сервер — ответа ученика или ответа на викторину. */
@@ -348,6 +351,11 @@ const LessonStateSchema = z.strictObject({
     twist: z.string().min(1).max(200).nullable(),
     weak_patterns: z.array(z.string().min(1).max(120)).max(WEAK_PATTERN_LIMIT),
     checks_done: z.number().int().min(0).max(9),
+    // ARCHITECT: счётчик паттернов появился вместе со сводкой урока (§ ТЗ-18) и потому с дефолтом: старое
+    // состояние читается как «ошибок не копилось» — прогресс урока не теряется.
+    pattern_counts: z
+        .record(z.string().min(1).max(120), z.number().int().min(0).max(99))
+        .default({}),
     // ARCHITECT: поля машины хода появились позже остальных и потому с дефолтами: состояние, записанное до неё,
     // читается как «задачи нет» и не теряет прогресс урока.
     pendingTask: PendingTaskSchema.nullable().default(null),
@@ -471,6 +479,7 @@ export function buildLessonState(input: LessonStateInput): LessonState {
         // самого начала, а дальше список растёт как раньше (§ канон ТЗ-10).
         weak_patterns: [...input.plan.weakPatterns],
         checks_done: 0,
+        pattern_counts: {},
         pendingTask: null,
         phase: "awaiting_user",
         tasks_since_choice: 0,
@@ -796,18 +805,22 @@ export function turnDirectives(
 }
 
 /**
- * Текст открытой задачи хода: рамка по режиму урока, а для A1-A2 и не-английского объяснения — второй строкой
- * перевод того же задания. Лейблов нет: перевод — отдельная строка, а не подпись (§ ТЗ-9).
+ * Текст открытой задачи хода: только рамка по режиму урока. Перевод в текст больше не вписывается — он уходит
+ * отдельным полем taskTranslation, поэтому задание и перевод не склеиваются в прозе (§ ТЗ-18).
  */
-export function openTaskText(directives: LessonDirectives, locale: PlanLocale): string {
-    const translation =
-        directives.level === "A1" || directives.level === "A2"
-            ? locale === "en"
-                ? null
-                : directives.frameTranslation
-            : null;
+export function openTaskText(directives: LessonDirectives): string {
+    return directives.frame;
+}
 
-    return translation === null ? directives.frame : `${directives.frame}\n${translation}`;
+/** Перевод открытой задачи на язык объяснений: только A1-A2 и не-английская локаль, иначе null (§ ТЗ-18). */
+export function openTaskTranslation(
+    directives: LessonDirectives,
+    locale: PlanLocale
+): string | null {
+    if (directives.level !== "A1" && directives.level !== "A2") return null;
+    if (locale === "en") return null;
+
+    return directives.frameTranslation;
 }
 
 /** Ход глазами движка: то, что сервер посчитал по реплике ученика, ответу викторины и карточкам. */
@@ -898,6 +911,18 @@ function withUsedQuizSentence(used: readonly string[], sentence: string | null):
     if (normalized === "" || used.includes(normalized)) return [...used];
 
     return [...used, normalized].slice(-USED_QUIZ_LIMIT);
+}
+
+/** Сколько раз встретился паттерн ошибки: из этих чисел собирается топ частых ошибок итоговой сводки (§ ТЗ-18). */
+function withPatternCount(
+    counts: Readonly<Record<string, number>>,
+    pattern: string | null
+): Record<string, number> {
+    if (pattern === null) return { ...counts };
+
+    const next = Math.min(99, (counts[pattern] ?? 0) + 1);
+
+    return { ...counts, [pattern]: next };
 }
 
 /** Паттерн помечается слабым на третьей повторной ошибке и возвращается в проверку. */
@@ -1012,6 +1037,7 @@ export function applyTurn(state: LessonState, turn: LessonTurnInput): LessonStat
         twist: state.twist ?? twistFor(seedPosition(state.seed), turnIndex),
         weak_patterns: withWeakPattern(state.weak_patterns, rule, turn.pattern),
         checks_done: checksDone,
+        pattern_counts: withPatternCount(state.pattern_counts, turn.pattern),
         used_quiz_sentences: withUsedQuizSentence(state.used_quiz_sentences, turn.quizSentence),
         // ARCHITECT: флаги модерации живут один ход: сигнал модели приходит после сборки её промпта, поэтому
         // директива достаётся следующему ходу, а не теряется (§ канон).
@@ -1323,6 +1349,32 @@ export function toWordViews(state: LessonState): LessonWordView[] {
     return state.words.map(({ word, meaning, status }) => ({ word, meaning, status }));
 }
 
+/** Слова урока, употреблённые учеником сами: это и есть блок done.words итогового хода (§ ТЗ-18). */
+export function producedWordViews(state: LessonState): LessonWordView[] {
+    return state.words
+        .filter((word) => word.status === "produced")
+        .map(({ word, meaning, status }) => ({ word, meaning, status }));
+}
+
+/** Сводка урока: топ-3 частых ошибок, употреблённые слова и счётчики — итоговая карточка без статусов (§ ТЗ-18). */
+export function wrapSummary(state: LessonState): StageWrapSummary {
+    const topErrors = Object.entries(state.pattern_counts)
+        .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+        .slice(0, 3)
+        .map(([rule, count]) => ({ rule, count }));
+    const producedWords = state.words
+        .filter((word) => word.status === "produced")
+        .map(({ word, meaning }) => ({ word, meaning }));
+
+    return {
+        topErrors,
+        producedWords,
+        introduced: state.words.filter((word) => word.status !== "hidden").length,
+        produced: producedWords.length,
+        turns: state.turn_index,
+    };
+}
+
 /** Упоминание слова как отдельного слова: подстрока внутри другого слова счётчику не считается. */
 function mentionsWord(word: string, text: string): boolean {
     return new RegExp(`\\b${escapeRegExp(word)}\\b`, "i").test(text);
@@ -1481,7 +1533,7 @@ function stageCards(state: LessonState, context: StageContext): StageCard[] {
         });
 
     if (context.wrapKind === "final")
-        cards.push({ kind: "wrap", id: "wrap", active: false, words: toWordViews(state) });
+        cards.push({ kind: "wrap", id: "wrap", active: false, summary: wrapSummary(state) });
 
     // ARCHITECT: активна первая нерешённая — викторина, если она есть; иначе первая карточка. Остальные свёрнуты.
     const quizAt = cards.findIndex((card) => card.kind === "quiz");

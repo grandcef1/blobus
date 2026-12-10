@@ -184,6 +184,10 @@ export interface ChatReply {
     readonly messagesLeft?: number | null;
     /** Вторая часть хода: следующая активность или вопрос; null — ход из одной части. */
     readonly followUp: string | null;
+    /** Задание хода отдельным блоком: рамка без перевода; null — задания нет (§ ТЗ-18). */
+    readonly task?: string | null;
+    /** Перевод задания на язык объяснений: null — перевода нет (§ ТЗ-18). */
+    readonly taskTranslation?: string | null;
     readonly corrections: readonly ChatCorrection[];
     readonly quiz: ChatQuiz | null;
     readonly vocabWord: ChatVocabWord | null;
@@ -565,6 +569,10 @@ function readReply(value: unknown): ChatReply | null {
         record.followUp !== ""
             ? record.followUp
             : null;
+    // ARCHITECT: задание и перевод — необязательные поля ответа: старый сервер их не присылает, и тогда блок
+    // задания не рисуется, а проза репетитора остаётся читаемой (§16.8, § ТЗ-18).
+    const task = readOptionalString(record.task, 600) || null;
+    const taskTranslation = readOptionalString(record.taskTranslation, 300) || null;
     // ARCHITECT: профиль голоса необязателен: ответ старого сервера приходит без него — тогда кнопки озвучки
     // нет, а текст реплики остаётся читаемым.
     const voiceId = readOptionalString(record.voiceId, 32);
@@ -577,6 +585,8 @@ function readReply(value: unknown): ChatReply | null {
     return {
         reply,
         followUp,
+        task,
+        taskTranslation,
         corrections,
         quiz,
         vocabWord,
@@ -622,6 +632,10 @@ export interface ChatHistoryMessage {
     readonly cards: ChatCards | null;
     /** Профиль голоса из payload ответа: null — запись без него (сохранена до появления озвучки). */
     readonly voiceId: string | null;
+    /** Задание хода отдельным блоком: рамка без перевода; null — задания в записи нет (§ ТЗ-18). */
+    readonly task: string | null;
+    /** Перевод задания: null — перевода нет (§ ТЗ-18). */
+    readonly taskTranslation: string | null;
     /** Время сообщения: по нему лента собирает группы (§спец. 1). */
     readonly createdAt: number;
     /** Блок слов итогового хода: пусто — урок ещё идёт. */
@@ -669,6 +683,22 @@ function readStoredWords(payload: unknown): ChatWordView[] {
     const record = asRecord(payload);
 
     return record === null ? [] : (readWords(record.words) ?? []);
+}
+
+// ARCHITECT: задание и перевод лежат в payload рядом с карточками: после перезагрузки блок задания и кнопка
+// перевода восстанавливаются тем же payload (§ ТЗ-18).
+function readStoredTask(payload: unknown): {
+    readonly task: string | null;
+    readonly taskTranslation: string | null;
+} {
+    const record = asRecord(payload);
+
+    if (record === null) return { task: null, taskTranslation: null };
+
+    return {
+        task: readOptionalString(record.task, 600) || null,
+        taskTranslation: readOptionalString(record.taskTranslation, 300) || null,
+    };
 }
 
 // ARCHITECT: opening — данные сервера, но и они проверяются strict-схемой вручную: ровно девять полей, чужая
@@ -745,12 +775,19 @@ function readHistoryMessage(value: unknown): ChatHistoryMessage | null {
 
     if (id === null || role === null || content === null) return null;
 
+    const storedTask =
+        role === "assistant"
+            ? readStoredTask(record.payload)
+            : { task: null, taskTranslation: null };
+
     return {
         id,
         role,
         content,
         cards: role === "assistant" ? readStoredCards(record.payload) : null,
         voiceId: role === "assistant" ? readStoredVoiceId(record.payload) : null,
+        task: storedTask.task,
+        taskTranslation: storedTask.taskTranslation,
         // ARCHITECT: время сохраняется для группировки: по нему лента решает, где кончается группа (§спец. 1).
         createdAt: readTimestamp(record.createdAt),
         words: role === "assistant" ? readStoredWords(record.payload) : [],
@@ -847,6 +884,8 @@ export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> 
                     content: MOCK_OPENING.task,
                     cards: null,
                     voiceId: null,
+                    task: null,
+                    taskTranslation: null,
                     createdAt: Date.now(),
                     words: [],
                     opening: MOCK_OPENING,

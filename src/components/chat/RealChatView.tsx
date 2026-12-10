@@ -26,6 +26,7 @@ import type { ChatFeedMessage } from "@/hooks/useChat";
 import { useProgress } from "@/hooks/useProgress";
 import { useSessionActions } from "@/hooks/useSessionActions";
 import { USE_MOCKS } from "@/lib/env";
+import type { StageDto } from "@/lib/lesson-stage/contract";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 import type { EnglishLevel } from "@/types/onboarding";
@@ -39,11 +40,12 @@ function isClientError(error: unknown): boolean {
 }
 
 /**
- * View-model колонки карточек: собран из серверного message-payload — правки, викторина, слово и блок слов
- * берутся у последнего ответа репетитора, а обработчик ответа — у его же serverId. Логику не дублирует.
+ * View-model колонки карточек: собран из серверного message-payload — правки, викторина, слово и сводка урока
+ * берутся у последнего ответа репетитора и его сцены, а обработчик ответа — у его же serverId. Логику не дублирует.
  */
 function buildStageCards(
     messages: readonly ChatFeedMessage[],
+    stage: StageDto | null,
     plan: ChatLessonPlan | null,
     level: EnglishLevel | null,
     terminal: boolean,
@@ -52,9 +54,6 @@ function buildStageCards(
     const withCards = [...messages]
         .reverse()
         .find((message) => message.role === "assistant" && message.cards !== null);
-    const withWords = [...messages]
-        .reverse()
-        .find((message) => message.role === "assistant" && message.words.length > 0);
     const serverId = withCards?.serverId ?? null;
     const at = withCards === undefined ? -1 : messages.indexOf(withCards);
     const source =
@@ -62,13 +61,16 @@ function buildStageCards(
             ? ([...messages.slice(0, at)].reverse().find((message) => message.role === "user")
                   ?.content ?? null)
             : null;
+    // ARCHITECT: сводку урока несёт итоговая карточка серверной сцены: клиент её не собирает сам (§16.8, § ТЗ-18).
+    const wrapCard = stage?.cards.find((card) => card.kind === "wrap");
+    const summary = wrapCard !== undefined && wrapCard.kind === "wrap" ? wrapCard.summary : null;
 
     return {
         corrections: withCards?.cards?.corrections ?? [],
         quiz: withCards?.cards?.quiz ?? null,
         quizState: withCards?.quizState ?? null,
         vocabWord: withCards?.cards?.vocabWord ?? null,
-        words: withWords?.words ?? [],
+        summary,
         plan,
         source,
         level,
@@ -152,6 +154,7 @@ export function RealChatView() {
     const isTerminal = chat.isLessonClosed || chat.wrapOffer;
     const cards = buildStageCards(
         chat.messages,
+        chat.stage,
         chat.plan,
         progress?.level ?? null,
         isTerminal,
@@ -178,6 +181,8 @@ export function RealChatView() {
                 stage={chat.stage}
                 tutor={tutor}
                 tutorLine={chat.tutorLine}
+                task={chat.tutorTask}
+                taskTranslation={chat.tutorTaskTranslation}
                 cards={cards}
                 isAwaiting={chat.isStreaming}
                 isLoading={chat.isLoading}

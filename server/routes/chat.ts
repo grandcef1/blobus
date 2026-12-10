@@ -58,14 +58,15 @@ import {
     nextQuizType,
     normalizeSentence,
     openTaskText,
+    openTaskTranslation,
     patternQuiz,
     producedWordIn,
+    producedWordViews,
     quizSentenceOf,
     quizTrace,
     quizWordIn,
     readLessonDocument,
     resolveLessonQuiz,
-    toWordViews,
     turnDirectives,
     turnsLeftFor,
     verifyQuizAnswer,
@@ -1926,6 +1927,9 @@ export function createChatRouter(options: {
 
             writeSse(res, "done", {
                 reply: replyText,
+                // ARCHITECT: ход модерации задания не несёт: поле пустое, как и у итогового хода (§ ТЗ-18).
+                task: null,
+                taskTranslation: null,
                 followUp: null,
                 corrections: [],
                 quiz,
@@ -1986,7 +1990,7 @@ export function createChatRouter(options: {
                 nextPlan,
                 closeTask(advanced)
             );
-            const wrappedWords = toWordViews(nextState);
+            const wrappedWords = producedWordViews(nextState);
             const replyText = wrapReply(nextPlan, explanationLocale);
             // ARCHITECT: модерация итогового хода считается так же, как обычного: пауза ставится на третьем
             // оскорблении подряд, а текст ответа остаётся двумя строками финала (§ ТЗ-6, шаг 0).
@@ -2077,6 +2081,9 @@ export function createChatRouter(options: {
 
             writeSse(res, "done", {
                 reply: replyText,
+                // ARCHITECT: итоговый ход задания не несёт: рамки в прозе нет, поле пустое (§ ТЗ-18).
+                task: null,
+                taskTranslation: null,
                 followUp: null,
                 corrections: [],
                 quiz: null,
@@ -2366,12 +2373,14 @@ export function createChatRouter(options: {
             replyText = stripFieldLabels(replyText);
             // ARCHITECT: открытую задачу хода пишет сервер по режиму урока: строка добавляется, когда карточки и
             // незакрытой задачи нет, ход не итоговый и ученик пишет по-английски (§ ТЗ-9).
-            const openLine =
+            // ARCHITECT: задание хода — отдельный блок: рамка без перевода уходит полем task, перевод — полем
+            // taskTranslation, поэтому проза репетитора остаётся только реакцией (§ ТЗ-18).
+            const taskText =
                 shownQuiz === null && !blocked && !directives.wrap && !cyrillic
-                    ? openTaskText(directives, explanationLocale)
+                    ? openTaskText(directives)
                     : null;
-
-            if (openLine !== null) replyText = replyText + "\n" + openLine;
+            const taskTranslation =
+                taskText === null ? null : openTaskTranslation(directives, explanationLocale);
             // ARCHITECT: вторая часть хода и её отложенная строка серверные: модельный followUp не используется,
             // поэтому удержанной части нет (§ ТЗ-9).
             const followUpText: string | null = null;
@@ -2435,10 +2444,10 @@ export function createChatRouter(options: {
                       : quizTask(shownQuiz, replyId)
                 : shownQuiz !== null
                   ? quizTask(shownQuiz, replyId)
-                  : openLine !== null
+                  : taskText !== null
                     ? // ARCHITECT: открытая задача сервера живёт в том же сообщении: её id — id реплики, поэтому
-                      // ответ на неё закрывает эту же задачу (§ ТЗ-9).
-                      openTask(replyId, replyText)
+                      // ответ на неё закрывает эту же задачу, а промптом идёт рамка без перевода (§ ТЗ-9, ТЗ-18).
+                      openTask(replyId, taskText)
                     : null;
             const nextState = await persistLesson(
                 service,
@@ -2470,7 +2479,7 @@ export function createChatRouter(options: {
                 followUp: followUpText,
                 safety: cards?.safety ?? null,
             };
-            const wrappedWords = directives.wrap ? toWordViews(nextState) : [];
+            const wrappedWords = directives.wrap ? producedWordViews(nextState) : [];
             // ARCHITECT: состав payload собирается заранее: jsonb принимает только объект Json, а условные поля
             // внутри литерала дают optional-типы, которые в Json не входят (§16.13).
             const replyPayload: {
@@ -2478,10 +2487,17 @@ export function createChatRouter(options: {
                 usage: typeof usage;
                 voiceId: string;
                 words?: LessonWordView[];
+                task?: string;
+                taskTranslation?: string;
                 held?: string;
             } = { cards: payloadCards, usage, voiceId: tutor.voiceId };
 
             if (wrappedWords.length > 0) replyPayload.words = wrappedWords;
+
+            // ARCHITECT: задание и перевод сохраняются рядом с карточками: после перезагрузки ленты блок задания
+            // и кнопка перевода восстанавливаются тем же payload (§ ТЗ-18).
+            if (taskText !== null) replyPayload.task = taskText;
+            if (taskTranslation !== null) replyPayload.taskTranslation = taskTranslation;
 
             // ARCHITECT: held всегда null: вторую часть хода пишет сервер, поэтому payload.held не сохраняется —
             // защитная проверка осталась формой ТЗ, но её ветка не исполнится (§ ТЗ-9).
@@ -2583,6 +2599,10 @@ export function createChatRouter(options: {
                 readonly stage?: StageDto;
             } = {
                 reply: replyText,
+                // ARCHITECT: задание и перевод уходят отдельными полями: проза репетитора — только реакция
+                // (§ ТЗ-18).
+                task: taskText,
+                taskTranslation,
                 // ARCHITECT: вторая часть необязательна: без неё ход остаётся одним сообщением (§16.8).
                 followUp: followUpText,
                 // ARCHITECT: ответ без карточек отдаётся пустыми блоками: клиент рисует текст, а не ошибку.

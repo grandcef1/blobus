@@ -12,9 +12,11 @@ import { getBlobatarById } from "@/api/mocks/blobatars";
 import { BlobatarAvatar } from "@/components/shared/BlobatarAvatar";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import type { ChatFeedMessage } from "@/hooks/useChat";
+import { useProfile } from "@/hooks/useProfile";
 import { useSessions } from "@/hooks/useSessions";
 import { getModeLabelKey } from "@/lib/sessionTitle";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/store/auth";
 
 interface StageHistoryDrawerProps {
     readonly open: boolean;
@@ -48,6 +50,14 @@ export function StageHistoryDrawer({
     const { t: tDashboard } = useTranslation("dashboard");
     const navigate = useNavigate();
     const sessions = useSessions();
+    // ARCHITECT: аватары обеих сторон — по данным профиля и auth-стора: репетитор берёт персонажа текущей
+    // сессии, ученик — свою картинку, а без неё матовый круг с первой буквой имени/почты (§ ТЗ-18).
+    const { profile } = useProfile({ silent: true });
+    const authUser = useAuthStore((state) => state.user);
+    const avatarUrl = profile?.avatarUrl ?? null;
+    // ARCHITECT: подпись буквы — имя, а без него почта: у части записей имени нет вовсе.
+    const userLabel = authUser === null ? "" : authUser.name || authUser.email;
+    const userInitial = (userLabel || "?").charAt(0).toUpperCase();
 
     // ARCHITECT: обе ветки приводятся к одной строке: различаются только источник репетитора и поля даты.
     const rows: readonly SessionRow[] =
@@ -88,6 +98,10 @@ export function StageHistoryDrawer({
         if (message.words.length > 0) kinds.push(t("wrap.doneTitle"));
         return kinds;
     };
+
+    // ARCHITECT: персонаж репетитора — тот же, что у текущей сессии: берём его из строки списка сессий.
+    const tutorId =
+        rows.find((row) => row.id === currentSessionId)?.tutorId ?? rows[0]?.tutorId ?? "";
 
     return (
         <Sheet open={open} onOpenChange={onOpenChange}>
@@ -151,19 +165,49 @@ export function StageHistoryDrawer({
                                         data-testid="stage-history-message"
                                         className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2"
                                     >
-                                        <p className="text-xs text-[#f0f0f5]/40">
-                                            {message.role === "user"
-                                                ? t("feed.you")
-                                                : t("settings.tutor")}
-                                        </p>
-                                        <p className="line-clamp-2 text-sm text-[#f0f0f5]/70">
-                                            {message.content}
-                                        </p>
-                                        {kinds.length > 0 && (
-                                            <p className="mt-1 text-xs text-[#f0f0f5]/40">
-                                                {kinds.join(" · ")}
-                                            </p>
-                                        )}
+                                        <div className="flex gap-3">
+                                            {/* ARCHITECT: аватар стороны слева: репетитор — блобатар, ученик —
+                                                картинка профиля или матовый круг с буквой (§ ТЗ-18). */}
+                                            <span
+                                                data-testid="stage-history-avatar"
+                                                className="shrink-0"
+                                            >
+                                                {message.role === "user" ? (
+                                                    avatarUrl !== null ? (
+                                                        <img
+                                                            src={avatarUrl}
+                                                            alt=""
+                                                            className="size-8 rounded-full object-cover"
+                                                        />
+                                                    ) : (
+                                                        <span className="flex size-8 items-center justify-center rounded-full bg-white/5 text-xs text-[#f0f0f5]/60">
+                                                            {userInitial}
+                                                        </span>
+                                                    )
+                                                ) : (
+                                                    <BlobatarAvatar
+                                                        id={tutorId}
+                                                        animated={false}
+                                                        className="size-8 bg-white/5"
+                                                    />
+                                                )}
+                                            </span>
+                                            <div className="min-w-0 flex-1">
+                                                <p className="text-xs text-[#f0f0f5]/40">
+                                                    {message.role === "user"
+                                                        ? t("feed.you")
+                                                        : t("settings.tutor")}
+                                                </p>
+                                                <p className="line-clamp-2 text-sm text-[#f0f0f5]/70">
+                                                    {message.content}
+                                                </p>
+                                                {kinds.length > 0 && (
+                                                    <p className="mt-1 text-xs text-[#f0f0f5]/40">
+                                                        {kinds.join(" · ")}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        </div>
                                     </li>
                                 );
                             })}

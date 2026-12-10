@@ -7,7 +7,6 @@ import { z } from "zod";
 import type { LessonWordView } from "./lessonState.ts";
 import {
     LESSON_WORD_COUNT,
-    LESSON_WORD_STATUSES,
     ModelSafetySchema,
     normalizeSentence,
     quizSentenceOf,
@@ -178,6 +177,8 @@ const PROSE_TASK_PATTERNS = [
     /\b(выберите|отметьте|укажите)\s+(правильный|корректный)\s+(вариант|ответ)\b/iu,
     /\b(заполните|вставьте)\s+(пропуск|пробел)\b/iu,
     /\b(расставьте|упорядочите)\s+слова\s+(в\s+)?правильном\s+порядке\b/iu,
+    /^(исправь|исправьте)\s+ошибку/iu,
+    /use the target words/i,
 ] as const;
 
 const SUMMARY_PHRASES = [
@@ -552,12 +553,21 @@ export interface StageWordCard {
     readonly meaning: string;
 }
 
-/** Карточка итога: список слов урока — только на итоговом ходу. */
+/** Сводка урока: частые ошибки, употреблённые слова и счётчики — итоговая карточка без статусов слов. */
+export interface StageWrapSummary {
+    readonly topErrors: readonly { readonly rule: string; readonly count: number }[];
+    readonly producedWords: readonly { readonly word: string; readonly meaning: string }[];
+    readonly introduced: number;
+    readonly produced: number;
+    readonly turns: number;
+}
+
+/** Карточка итога: сводка урока — только на итоговом ходу. */
 export interface StageWrapCard {
     readonly kind: "wrap";
     readonly id: string;
     readonly active: boolean;
-    readonly words: readonly LessonWordView[];
+    readonly summary: StageWrapSummary;
 }
 
 /** Карточка сцены: размеченное объединение по kind, порядок задаёт buildStage. */
@@ -598,17 +608,33 @@ const StageWordCardSchema = z.strictObject({
     meaning: z.string().max(240),
 });
 
-const StageWordViewSchema = z.strictObject({
-    word: z.string().min(1).max(64),
-    meaning: z.string().min(1).max(240),
-    status: z.enum(LESSON_WORD_STATUSES),
+const StageWrapSummarySchema = z.strictObject({
+    topErrors: z
+        .array(
+            z.strictObject({
+                rule: z.string().min(1).max(240),
+                count: z.number().int().min(0).max(99),
+            })
+        )
+        .max(3),
+    producedWords: z
+        .array(
+            z.strictObject({
+                word: z.string().min(1).max(64),
+                meaning: z.string().min(1).max(240),
+            })
+        )
+        .max(LESSON_WORD_COUNT),
+    introduced: z.number().int().min(0).max(LESSON_WORD_COUNT),
+    produced: z.number().int().min(0).max(LESSON_WORD_COUNT),
+    turns: z.number().int().min(0).max(200),
 });
 
 const StageWrapCardSchema = z.strictObject({
     kind: z.literal("wrap"),
     id: z.string().min(1).max(8),
     active: z.boolean(),
-    words: z.array(StageWordViewSchema).max(LESSON_WORD_COUNT),
+    summary: StageWrapSummarySchema,
 });
 
 const StageCardSchema = z.discriminatedUnion("kind", [
@@ -668,6 +694,10 @@ export const StageDtoSchema = z.strictObject({
 /** Контракт события done: текст ответа, карточки, профиль голоса и usage — ровно то, что клиент кладёт в сообщение. */
 export interface ChatDonePayload {
     readonly reply: string;
+    /** Задание хода отдельным блоком: рамка без перевода; null — задание ушло карточкой или его нет (§ ТЗ-18). */
+    readonly task: string | null;
+    /** Перевод задания на язык объяснений: null — перевода нет (английская локаль, B1+ или строки нет). */
+    readonly taskTranslation: string | null;
     /** Вторая часть хода: следующая активность или вопрос; null — ход из одной части. */
     readonly followUp: string | null;
     readonly corrections: readonly Correction[];
@@ -785,9 +815,19 @@ function hasCardKey(value: unknown): boolean {
     return CARD_KEYS.some((key) => key in value);
 }
 
+// ARCHITECT: код-фенсы — служебный мусор модели: строки ``` и подпись языка («json») не должны попадать в
+// ленту ни как проза, ни как текст после вырезания JSON (§16.8). Фильтр применяется первым в обеих точках.
+/** Убирает строки код-фенсов и строку языка: ``` и «json»/«JSON» из текста не выходят. */
+export function stripCodeFences(text: string): string {
+    return text
+        .split(/\r?\n/)
+        .filter((line) => !/^\s*```/.test(line) && !/^\s*(json|JSON)\s*$/.test(line))
+        .join("\n");
+}
+
 /** Очистка текста после вырезания JSON: лишние пробелы и пустые строки не остаются в ленте. */
 function cleanText(text: string): string {
-    return text
+    return stripCodeFences(text)
         .replace(/[ \t]{2,}/g, " ")
         .replace(/\n{3,}/g, "\n\n")
         .trim();
@@ -939,9 +979,9 @@ export function sanitizeTutorProse(
     let finalReply = reply;
     let finalFollowUp = followUp;
 
-    // ARCHITECT: первым шагом вырезаются лейблы полей: служебные подписи модели не попадают ни в сохранённое
-    // сообщение, ни в ленту (§ ТЗ-9).
-    finalReply = stripFieldLabels(finalReply);
+    // ARCHITECT: первым шагом вырезаются код-фенсы и лейблы полей: служебные подписи модели и строки ``` не
+    // попадают ни в сохранённое сообщение, ни в ленту (§ ТЗ-9, § ТЗ-18).
+    finalReply = stripFieldLabels(stripCodeFences(finalReply));
 
     // Запускаем фильтры по порядку и отслеживаем изменения
     const afterProseTask = stripProseTask(finalReply);
@@ -968,7 +1008,7 @@ export function sanitizeTutorProse(
 
     // Применяем фильтры к followUp, если он есть
     if (finalFollowUp) {
-        let followUpText = stripFieldLabels(finalFollowUp);
+        let followUpText = stripFieldLabels(stripCodeFences(finalFollowUp));
 
         followUpText = stripProseTask(followUpText);
         followUpText = stripSummary(followUpText);

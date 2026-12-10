@@ -510,3 +510,84 @@ test("выбор репетитора", async ({ page }, testInfo) => {
 
     expect(consoleErrors).toEqual([]);
 });
+
+// ARCHITECT: перевод задания скрыт за кнопкой «Перевод»: клик открывает перевод, повторный — прячет (§ ТЗ-18).
+test("перевод по кнопке", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=1`);
+
+    const translate = page.getByRole("button", { name: "Перевод" });
+    const translation = page.getByText("Расскажи одним предложением, что ты делал вчера.");
+
+    await expect(translate).toBeVisible();
+    // Перевод скрыт, пока ученик его не запросил.
+    await expect(translation).toHaveCount(0);
+    await expect(translate).toHaveAttribute("aria-expanded", "false");
+
+    // Тач-таргет кнопки не меньше 44 px.
+    expect(await translate.evaluate((node) => node.offsetHeight)).toBeGreaterThanOrEqual(44);
+
+    await translate.click();
+    await expect(translation).toBeVisible();
+    await expect(translate).toHaveAttribute("aria-expanded", "true");
+
+    await translate.click();
+    await expect(translation).toHaveCount(0);
+    await expect(translate).toHaveAttribute("aria-expanded", "false");
+
+    await page.screenshot({
+        path: `.visual/${testInfo.project.name}-translate.png`,
+        fullPage: true,
+    });
+
+    expect(consoleErrors).toEqual([]);
+});
+
+// ARCHITECT: итоговая карточка — сводка урока: разделы частых ошибок и новых слов вместо статусов «показано/
+// не показано» (§ ТЗ-18).
+test("сводка урока", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=3`);
+
+    // Статусов слов больше нет вовсе.
+    await expect(page.getByText("не показано")).toHaveCount(0);
+    await expect(page.getByText("Частые ошибки")).toBeVisible();
+    await expect(page.getByText("Новые слова")).toBeVisible();
+    await expect(page.getByText("Введено 3 · употреблено 1 · ходов 6")).toBeVisible();
+
+    await page.screenshot({
+        path: `.visual/${testInfo.project.name}-final.png`,
+        fullPage: true,
+    });
+
+    expect(consoleErrors).toEqual([]);
+});
+
+// ARCHITECT: в истории у каждой реплики свой аватар: у репетитора — блобатар, у ученика — профиль или круг (§ ТЗ-18).
+test("аватары истории", async ({ page }, testInfo) => {
+    const consoleErrors = collectErrors(page);
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=1`);
+
+    await page.getByTestId("stage-history-button").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+
+    const messages = page.getByTestId("stage-history-message");
+    const avatars = page.getByTestId("stage-history-avatar");
+    const messageCount = await messages.count();
+
+    expect(messageCount).toBeGreaterThan(0);
+    expect(await avatars.count()).toBeGreaterThanOrEqual(messageCount);
+
+    await page.screenshot({
+        path: `.visual/${testInfo.project.name}-history.png`,
+        fullPage: true,
+    });
+
+    expect(consoleErrors).toEqual([]);
+});

@@ -119,7 +119,13 @@ function validStage(): Record<string, unknown> {
                 kind: "wrap",
                 id: "r1",
                 active: false,
-                words: [{ word: "went", meaning: "пошёл", status: "introduced" }],
+                summary: {
+                    topErrors: [{ rule: "go → went", count: 2 }],
+                    producedWords: [{ word: "went", meaning: "пошёл" }],
+                    introduced: 1,
+                    produced: 1,
+                    turns: 6,
+                },
             },
         ],
         annotation: {

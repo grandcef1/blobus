@@ -8,6 +8,7 @@
 
 import { useTranslation } from "react-i18next";
 import type { ChatQuiz, ChatQuizState } from "@/api/chat";
+import { TranslateToggle } from "@/components/lesson-stage/TranslateToggle";
 import { cn } from "@/lib/utils";
 import { QuizChoice } from "./QuizChoice";
 import { QuizGapFill } from "./QuizGapFill";
@@ -25,7 +26,6 @@ interface QuizRowProps {
 const CARD_SHELL = "w-full rounded-2xl border border-white/5 bg-white/[0.02] p-5";
 const CARD_LABEL = "text-xs text-[#f0f0f5]/40";
 const CARD_TITLE = "text-lg font-medium leading-snug text-[#f0f0f5]";
-const CARD_MUTED = "text-xs text-[#f0f0f5]/50";
 
 export function QuizRow({ quiz, state = null, onAnswer }: QuizRowProps) {
     const { t } = useTranslation("chat");
@@ -39,8 +39,11 @@ export function QuizRow({ quiz, state = null, onAnswer }: QuizRowProps) {
             <p className={CARD_LABEL}>{t("quiz.title")}</p>
             <p className={cn(CARD_TITLE, "mt-3")}>{quiz.prompt}</p>
 
+            {/* ARCHITECT: перевод карточки скрыт за кнопкой «Перевод», а не показан инлайном (§ ТЗ-18). */}
             {quiz.translation != null && (
-                <p className={cn(CARD_MUTED, "mt-2")}>{quiz.translation}</p>
+                <div className="mt-1">
+                    <TranslateToggle text={quiz.translation} />
+                </div>
             )}
 
             {locked ? (

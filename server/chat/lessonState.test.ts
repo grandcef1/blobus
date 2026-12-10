@@ -20,6 +20,7 @@ import {
     fallbackWordCard,
     lessonTurnsLeft,
     openTaskText,
+    openTaskTranslation,
     pacingFor,
     patternQuiz,
     quizSentenceOf,
@@ -932,7 +933,7 @@ describe("открытая задача по режиму", () => {
         expect(interview).not.toBe(general);
     });
 
-    it("openTaskText для A1 и ru даёт две строки без лейблов, а B1 — одну", () => {
+    it("openTaskText отдаёт рамку без перевода, а openTaskTranslation — перевод для A1 и ru", () => {
         const a1 = buildLessonState({
             level: "A1",
             mode: "speaking",
@@ -941,18 +942,16 @@ describe("открытая задача по режиму", () => {
             turnsLeft: 20,
         });
         const directives = turnDirectives(a1, 20);
-        const text = openTaskText(directives, "ru");
-        const lines = text.split("\n");
 
-        expect(lines).toHaveLength(2);
-        expect(lines[0]).toBe(directives.frame);
-        expect(lines[1]).toBe(directives.frameTranslation);
-        expect(text).not.toMatch(/перевод задания|translation|followUp/i);
+        // ARCHITECT: задание и перевод больше не склеиваются: рамка уходит полем task, перевод — taskTranslation.
+        expect(openTaskText(directives)).toBe(directives.frame);
+        expect(openTaskText(directives)).not.toContain("\n");
+        expect(openTaskTranslation(directives, "ru")).toBe(directives.frameTranslation);
+        expect(openTaskTranslation(directives, "ru")).not.toBeNull();
 
-        // B1 перевода не получает: вторая строка только у A1-A2.
-        expect(openTaskText(turnDirectives(stateAt(20), 20), "ru")).toBe(
-            turnDirectives(stateAt(20), 20).frame
-        );
+        // B1 перевода не получает, а английская локаль не даёт его даже на A1: taskTranslation тогда null.
+        expect(openTaskTranslation(turnDirectives(stateAt(20), 20), "ru")).toBeNull();
+        expect(openTaskTranslation(directives, "en")).toBeNull();
     });
 });
 

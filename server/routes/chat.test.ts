@@ -238,6 +238,8 @@ interface DonePayload {
         readonly messageId: string;
     } | null;
     readonly reveal: string | null;
+    /** Задание хода отдельным блоком: рамка без перевода; null — задания нет (§ ТЗ-18). */
+    readonly task: string | null;
     readonly words: readonly { readonly word: string; readonly status: string }[];
     /** Пауза за грубость: ISO-время окончания; null — паузы нет. */
     readonly cooldownUntil?: string | null;
@@ -776,6 +778,7 @@ describe("POST /api/chat", () => {
             const events = parseSse(await (await sendMessage(app, me.jar, me.sessionId)).text());
             const payload = events.find((entry) => entry.event === "done")?.data as {
                 readonly reply: string;
+                readonly task: string | null;
                 readonly corrections: readonly unknown[];
                 readonly quiz: unknown;
                 readonly vocabWord: unknown;
@@ -786,8 +789,10 @@ describe("POST /api/chat", () => {
             // урока ход не теряет: его собирает сервер (первое слово плана B1) и сразу кладёт в словарь.
             expect(events.find((entry) => entry.event === "error")).toBeUndefined();
             // ARCHITECT: ход без карточки несёт открытую задачу сервера второй строкой (§ ТЗ-9).
-            expect(payload.reply.split("\n")).toHaveLength(2);
+            expect(payload.reply.split("\n")).toHaveLength(1);
             expect(payload.reply.startsWith(WORD_ANSWER_TEXT)).toBe(true);
+            // ARCHITECT: открытую задачу несёт отдельное поле task, а проза остаётся только реакцией (§ ТЗ-18).
+            expect(payload.task).toBeTruthy();
             expect(payload.corrections).toEqual([]);
             expect(payload.quiz).toBeNull();
             expect(payload.vocabWord).toMatchObject({ term: "deadline" });
@@ -1997,7 +2002,7 @@ describe("POST /api/chat", () => {
             });
         }, 60_000);
 
-        it("29: итоговый ход отдаёт блок слов урока со статусами", async () => {
+        it("29: итоговый ход отдаёт сводку урока в карточке сцены", async () => {
             await withApp(async (app) => {
                 const me = await userWithSession(app.baseUrl);
                 // Лимит дня 1: остатка сообщений нет, поэтому ход сразу становится итоговым.
@@ -2006,15 +2011,32 @@ describe("POST /api/chat", () => {
                 const payload = donePayload(
                     parseSse(await (await sendMessage(app, me.jar, me.sessionId)).text())
                 );
-                const words = payload.words as readonly {
-                    readonly word: string;
-                    readonly meaning: string;
-                    readonly status: string;
-                }[];
+                // ARCHITECT: итоговая карточка несёт сводку урока: полного списка слов со статусами больше нет,
+                // а done.words — только употреблённые слова (§ ТЗ-18).
+                const stage = payload.stage as {
+                    readonly cards: readonly {
+                        readonly kind: string;
+                        readonly summary?: {
+                            readonly topErrors: readonly unknown[];
+                            readonly producedWords: readonly unknown[];
+                            readonly introduced: number;
+                            readonly produced: number;
+                            readonly turns: number;
+                        };
+                    }[];
+                };
+                const summary = stage.cards.find((card) => card.kind === "wrap")?.summary;
 
                 // ARCHITECT: список слов раскрывается только в итоге: до него наружу уходят лишь счётчики (§16.6).
-                expect(words).toHaveLength(5);
-                expect(words[0]).toEqual({ word: "deadline", meaning: "срок", status: "hidden" });
+                expect(payload.words).toEqual([]);
+                expect(summary).toEqual({
+                    topErrors: [],
+                    producedWords: [],
+                    introduced: 0,
+                    produced: 0,
+                    turns: expect.any(Number),
+                });
+                expect(summary?.turns).toBeGreaterThan(0);
 
                 // ARCHITECT: блок слов сохраняется рядом с карточками: после перезагрузки ленты итог урока
                 // остаётся читаемым (§спец. 10).
@@ -2022,7 +2044,7 @@ describe("POST /api/chat", () => {
                 const reply = answerPayloads(rows)[0] as
                     { readonly words?: readonly unknown[] } | undefined;
 
-                expect(reply?.words).toHaveLength(5);
+                expect(reply?.words).toEqual([]);
 
                 const state = await dbLessonState(me.sessionId);
 
@@ -2229,7 +2251,9 @@ describe("POST /api/chat", () => {
                     expect(first.followUp).toBeNull();
                     expect(first.pending).toMatchObject({ kind: "open" });
                     expect(first.pending?.messageId).toBe(first.messageId);
-                    expect(first.reply.split("\n")).toHaveLength(2);
+                    // ARCHITECT: задание хода — отдельное поле task; проза реакции идёт одной строкой (§ ТЗ-18).
+                    expect(first.task).toBeTruthy();
+                    expect(first.reply.split("\n")).toHaveLength(1);
 
                     const followUps: (string | null)[] = [];
                     const taskIds: (string | undefined)[] = [];
@@ -2280,7 +2304,9 @@ describe("POST /api/chat", () => {
                     expect(first.followUp).toBeNull();
                     expect(first.pending).toMatchObject({ kind: "open" });
                     expect(first.reply).not.toContain("Complete the sentence");
-                    expect(first.reply.split("\n")).toHaveLength(2);
+                    expect(first.reply.split("\n")).toHaveLength(1);
+                    // ARCHITECT: серверная рамка хода приходит полем task, а не строкой прозы (§ ТЗ-18).
+                    expect(first.task).toBeTruthy();
                 });
             }, 60_000);
 
@@ -2303,9 +2329,10 @@ describe("POST /api/chat", () => {
 
                     // ARCHITECT: открытую задачу хода пишет сервер по режиму урока: рамка идёт второй строкой, а
                     // задача хода — open с id самой реплики (§ ТЗ-9).
-                    expect(lines).toHaveLength(2);
+                    // ARCHITECT: реакция и задание разведены: проза — одна строка, рамка хода — поле task (§ ТЗ-18).
+                    expect(lines).toHaveLength(1);
                     expect(lines[0]).toBe(ANSWER_TEXT);
-                    expect(lines[1]).toContain("___");
+                    expect(first.task).toContain("___");
                     expect(first.quiz).toBeNull();
                     expect(first.followUp).toBeNull();
                     expect(first.pending).toMatchObject({ kind: "open" });

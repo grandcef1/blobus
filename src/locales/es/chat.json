@@ -95,7 +95,8 @@
     "answerPlaceholder": "Escribe tu respuesta",
     "orderLabel": "Forma la frase",
     "orderHint": "Toca las palabras en orden",
-    "understood": "Entendido"
+    "understood": "Entendido",
+    "translate": "Traducción"
   },
   "input": {
     "placeholder": "Escribe algo",
@@ -135,21 +136,18 @@
   },
   "wrap": {
     "doneTitle": "Lección terminada",
-    "progress": "Mostradas {{shown}} de {{total}} · usadas {{produced}}",
     "lead": "Lección terminada: {{rule}}.",
     "next": "Siguiente lección: {{topic}}.",
+    "errorsTitle": "Errores frecuentes",
+    "noErrors": "Sin errores recurrentes",
+    "wordsTitle": "Palabras nuevas",
+    "noProduced": "Aún sin palabras usadas",
+    "counters": "Introducidas {{introduced}} · usadas {{produced}} · turnos {{turns}}",
     "paused": "Chat en pausa:",
     "newLesson": "Nueva lección",
     "consolidate": "Consolidar",
     "offerHint": "Objetivo cumplido. Consolida el material o empieza una nueva lección.",
-    "terminal": "Lección terminada. No hay mensajes nuevos.",
-    "dictionary": "Todas las palabras de la lección ya están en tu vocabulario",
-    "status": {
-      "hidden": "sin mostrar",
-      "introduced": "mostrada",
-      "recognized": "reconocida",
-      "produced": "usada"
-    }
+    "terminal": "Lección terminada. No hay mensajes nuevos."
   },
   "header": {
     "wordsShown": "Mostradas {{shown}} de {{total}}",

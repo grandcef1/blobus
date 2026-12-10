@@ -85,7 +85,7 @@ const NO_CARDS: StageCardsModel = {
     quiz: null,
     quizState: null,
     vocabWord: null,
-    words: [],
+    summary: null,
     plan: PLAN,
     source: null,
     sourceId: "answer-1",
@@ -111,14 +111,17 @@ const WITH_TWO_CARDS: StageCardsModel = {
     quiz: { type: "gap-fill", prompt: "Yesterday I ___ to the store.", answer: "went" },
 };
 
-/** Финал: итоговый блок слов — карточка wrap рисуется одна и во всю ширину сцены. */
+/** Финал: итоговая сводка урока — карточка wrap рисуется одна и во всю ширину сцены. */
 const FINAL_CARDS: StageCardsModel = {
     ...NO_CARDS,
     terminal: true,
-    words: [
-        { word: "store", meaning: "магазин", status: "produced" },
-        { word: "yesterday", meaning: "вчера", status: "recognized" },
-    ],
+    summary: {
+        topErrors: [{ rule: "go → went", count: 2 }],
+        producedWords: [{ word: "store", meaning: "магазин" }],
+        introduced: 2,
+        produced: 1,
+        turns: 6,
+    },
 };
 
 function stage(
@@ -133,6 +136,8 @@ function stage(
             stage={stageDto}
             tutor={TUTOR}
             tutorLine={tutorLine}
+            task={null}
+            taskTranslation={null}
             cards={cards}
             isAwaiting={false}
             isLoading={false}
@@ -261,6 +266,8 @@ describe("LessonStage", () => {
                 stage={null}
                 tutor={TUTOR}
                 tutorLine=""
+                task={null}
+                taskTranslation={null}
                 cards={NO_CARDS}
                 isAwaiting={false}
                 isLoading

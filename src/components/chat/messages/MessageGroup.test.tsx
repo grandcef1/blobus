@@ -36,6 +36,8 @@ function message(role: "user" | "assistant", content: string, at: number): ChatF
         content,
         cards: null,
         voiceId: null,
+        task: null,
+        taskTranslation: null,
         createdAt: at,
         words: [],
         serverId: `${role}-${at}`,

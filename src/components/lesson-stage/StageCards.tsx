@@ -15,13 +15,12 @@ import type {
     ChatQuiz,
     ChatQuizState,
     ChatVocabWord,
-    ChatWordView,
 } from "@/api/chat";
 import { CorrectionsRow } from "@/components/chat/messages/CorrectionsRow";
 import { QuizRow } from "@/components/chat/messages/QuizRow";
 import { VocabRow } from "@/components/chat/messages/VocabRow";
 import { LessonWrapBlock } from "@/components/chat/LessonWrapBlock";
-import type { StageCard } from "@/lib/lesson-stage/contract";
+import type { StageCard, StageWrapSummary } from "@/lib/lesson-stage/contract";
 import { cn } from "@/lib/utils";
 import type { EnglishLevel } from "@/types/onboarding";
 
@@ -38,7 +37,8 @@ export interface StageCardsModel {
     readonly quiz: ChatQuiz | null;
     readonly quizState: ChatQuizState | null;
     readonly vocabWord: ChatVocabWord | null;
-    readonly words: readonly ChatWordView[];
+    /** Сводка урока из итоговой карточки серверной сцены: null — итога ещё нет (§ ТЗ-18). */
+    readonly summary: StageWrapSummary | null;
     readonly plan: ChatLessonPlan | null;
     /** Реплика ученика: источник пары «как было — как верно» в правке. */
     readonly source: string | null;
@@ -124,12 +124,12 @@ function sectionsFor(model: StageCardsModel, correctionIds: readonly string[]): 
                     });
                 break;
             case "wrap":
-                if (model.terminal && model.words.length > 0)
+                if (model.terminal && model.summary !== null)
                     sections.push({
                         key: "wrap",
                         kind: "wrap",
                         correctionId: null,
-                        node: <LessonWrapBlock words={model.words} plan={model.plan} />,
+                        node: <LessonWrapBlock summary={model.summary} plan={model.plan} />,
                     });
                 break;
         }

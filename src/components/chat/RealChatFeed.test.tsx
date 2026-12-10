@@ -61,6 +61,8 @@ function message(
         content,
         cards: null,
         voiceId: null,
+        task: null,
+        taskTranslation: null,
         createdAt: at,
         words: [],
         serverId: `${role}-${content}`,
@@ -233,7 +235,7 @@ describe("RealChatFeed", () => {
         // Реплика принесла блок слов: в открытом уроке он подсказкой не показывается.
         const withWords: ChatFeedMessage = {
             ...message("assistant", "Итог урока", false),
-            words: [{ word: "deadline", meaning: "срок", status: "introduced" }],
+            words: [{ word: "deadline", meaning: "срок", status: "produced" }],
         };
 
         const { unmount } = renderWithProviders(

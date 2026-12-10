@@ -11,6 +11,7 @@ import {
     safeStreamPrefix,
     NEUTRAL_LINES,
     sanitizeTutorProse,
+    stripCodeFences,
     stripFieldLabels,
     stripProseTask,
     stripSummary,
@@ -164,6 +165,39 @@ describe("authorial prose filters", () => {
                 "Скажи, как бы ты выразил это.",
             ])
         );
+    });
+});
+
+// ARCHITECT: код-фенсы — служебный мусор модели: строки ``` и подпись языка не должны доходить до ленты ни как
+// проза, ни как текст после вырезания JSON, а карточки внутри блока извлекаются как обычно (§ ТЗ-18).
+describe("код-фенсы и служебные строки", () => {
+    it("stripCodeFences убирает строки ``` и строку json, не трогая текст", () => {
+        expect(stripCodeFences('Nice work.\n```json\n{"followUp":"Next"}\n```')).toBe(
+            'Nice work.\n{"followUp":"Next"}'
+        );
+        expect(stripCodeFences("```\nHello\n```")).toBe("Hello");
+        expect(stripCodeFences("Line one.\njson\nLine two.")).toBe("Line one.\nLine two.");
+        expect(stripCodeFences("Just prose.")).toBe("Just prose.");
+    });
+
+    it("ответ с ```json без маркера не оставляет fence-строк в прозе, а карточки извлекаются", () => {
+        const cut = extractCardsFromText(
+            'Nice work.\n```json\n{"followUp":"Describe your week"}\n```'
+        );
+
+        expect(cut.text).toBe("Nice work.");
+        expect(cut.text).not.toContain("```");
+        expect(cut.text).not.toContain("json");
+        expect(cut.cardsJson).toContain('"followUp"');
+    });
+
+    it("«Исправь ошибку в предложении» вырезается из прозы", () => {
+        expect(stripProseTask("Исправь ошибку в предложении. Look at the verb.")).toBe(
+            "Look at the verb."
+        );
+
+        const neutral = stripProseTask("Исправь ошибку в предложении.");
+        expect(NEUTRAL_LINES).toContain(neutral);
     });
 });
 

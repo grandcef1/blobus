@@ -4,8 +4,9 @@
 // компонента экспортирует только компоненты (react-refresh/only-export-components).
 
 import { useTranslation } from "react-i18next";
-import type { ChatLessonPlan } from "@/api/chat";
+import type { ChatLessonPlan, ChatWordView } from "@/api/chat";
 import type { ChatFeedMessage } from "@/hooks/useChat";
+import type { StageWrapSummary } from "@/lib/lesson-stage/contract";
 import type { EnglishLevel } from "@/types/onboarding";
 import type { EnhancedChatSession, EnhancedMessage } from "@/types/session";
 import { LessonWrapBlock } from "../LessonWrapBlock";
@@ -16,6 +17,20 @@ import { LessonOpeningCard } from "./LessonOpeningCard";
 import { MessageBubble } from "./MessageBubble";
 import { QuizRow } from "./QuizRow";
 import { VocabRow } from "./VocabRow";
+
+// ARCHITECT: лента — старая ветка чата: серверной сцены у неё нет, поэтому сводку итогового блока собираем из
+// списка слов. Новые уроки рисует LessonStage по stage.cards wrap (§ ТЗ-18).
+function wrapSummaryOf(words: readonly ChatWordView[]): StageWrapSummary {
+    const produced = words.filter((word) => word.status === "produced");
+
+    return {
+        topErrors: [],
+        producedWords: produced.map((word) => ({ word: word.word, meaning: word.meaning })),
+        introduced: words.filter((word) => word.status !== "hidden").length,
+        produced: produced.length,
+        turns: 0,
+    };
+}
 
 /** Время группы: под последней репликой, часы и минуты в языке интерфейса. */
 function GroupTime({ at }: { readonly at: number }) {
@@ -170,7 +185,7 @@ function GroupEntry({
                 слов был бы подсказкой, поэтому он скрыт, даже если пришёл в реплике (§16.6). */}
             {!isUser && terminal && message.words.length > 0 && (
                 <div className="pl-11">
-                    <LessonWrapBlock words={message.words} plan={plan} />
+                    <LessonWrapBlock summary={wrapSummaryOf(message.words)} plan={plan} />
                 </div>
             )}
 

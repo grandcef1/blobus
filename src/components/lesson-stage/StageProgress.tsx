@@ -1,6 +1,7 @@
 // ARCHITECT: тонкая полоса-chrome над сценой: три визуально отдельных блока — кто ведёт урок, цель с правилом
-// и остаток сообщений, разделённые тонкими вертикальными линиями. Это chrome, поэтому допущен backdrop-blur
-// (§3.5); содержимое-карточки сцены остаются матовыми.
+// и остаток сообщений, разделённые тонкими вертикальными линиями. Полоса матовая (CHROME_SURFACE): тот же
+// near-black, что у острова сайдбара и мобильной шапки, поэтому палитра не дрейфует от подложки; карточки
+// сцены остаются матовыми.
 // ARCHITECT: на 360 разделители скрываются, а блок цели переносится на вторую строку целиком — порядок
 // чтения сохраняется, горизонтального скролла нет.
 
@@ -9,7 +10,9 @@ import { motion, useReducedMotion } from "framer-motion";
 import { History } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { CHROME_RADIUS, CHROME_SURFACE } from "@/lib/chrome";
 import { DURATIONS, EASE } from "@/lib/lesson-stage/tokens";
+import { cn } from "@/lib/utils";
 
 export interface StageProgressProps {
     readonly tutorName: string;
@@ -43,7 +46,10 @@ export function StageProgress({
     const shouldReduceMotion = useReducedMotion();
 
     return (
-        <section className="rounded-2xl border border-white/5 bg-white/[0.02] px-5 py-3 backdrop-blur">
+        <section
+            data-testid="stage-strip"
+            className={cn(CHROME_SURFACE, CHROME_RADIUS.strip, "px-5 py-3")}
+        >
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 <span className="shrink-0 font-medium text-[#f0f0f5]">{tutorName}</span>
                 <span className={DIVIDER} aria-hidden="true" />

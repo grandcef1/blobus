@@ -10,7 +10,7 @@ import { UserAvatar } from "@/components/shared/UserAvatar";
 import { useProfile } from "@/hooks/useProfile";
 import { useAuthStore } from "@/store/auth";
 import { cn } from "@/lib/utils";
-import { CHROME_BAR_RADIUS, CHROME_GLASS } from "@/components/shared/chromeSurface";
+import { CHROME_RADIUS, CHROME_SURFACE } from "@/lib/chrome";
 import { SIDEBAR_FOCUS_RING, findSectionTitle } from "./navigation";
 
 interface MobileTopBarProps {
@@ -31,10 +31,11 @@ export function MobileTopBar({ onOpenMenu }: MobileTopBarProps) {
 
     return (
         <header
+            data-testid="app-mobile-topbar"
             className={cn(
                 "sticky top-2 z-30 mx-2 mb-2 flex h-14 shrink-0 items-center gap-2 px-2 md:hidden",
-                CHROME_GLASS,
-                CHROME_BAR_RADIUS
+                CHROME_SURFACE,
+                CHROME_RADIUS.strip
             )}
         >
             <button

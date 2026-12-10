@@ -1,8 +1,8 @@
 // ARCHITECT: оболочка рельсы — плавающий остров для широких экранов: зазор 8px от кромок, радиус 24
-// и матовая поверхность (border-white/5 + #0d0d0d). Glass не берём — §3.5 оставляет blur оверлеям,
+// и матовая поверхность из общего CHROME_SURFACE (#0b0b0d). Glass не берём — §3.5 оставляет blur оверлеям,
 // chrome может быть матовым. Тело (SidebarBody) переиспользуется в мобильном drawer, поэтому
 // разметка пунктов существует в одном месте.
-// ARCHITECT: ручка — трапециевидный выступ, вырезанный из той же поверхности: SVG одной заливкой #0d0d0d
+// ARCHITECT: ручка — трапециевидный выступ, вырезанный из той же поверхности: SVG одной заливкой #0b0b0d
 // заходит на 1px внутрь кромки и перекрывает её границу, поэтому шва и проходящей линии нет — выступ
 // читается частью острова, а не приклеенной кнопкой. Контур рисуется незамкнутым путём: слева штриха нет.
 // ARCHITECT: ширина острова и отступ контента едут по одной пружине (SIDEBAR_MOTION): разные кривые
@@ -12,7 +12,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
-import { CHROME_PANEL_RADIUS } from "@/components/shared/chromeSurface";
+import { CHROME_RADIUS, CHROME_SURFACE } from "@/lib/chrome";
 import { SidebarBody } from "./SidebarBody";
 import { SIDEBAR_MOTION, SIDEBAR_WIDTH_COLLAPSED, SIDEBAR_WIDTH_EXPANDED } from "./sidebarLayout";
 import { SIDEBAR_FOCUS_RING } from "./navigation";
@@ -39,13 +39,15 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
                 width: isCollapsed ? SIDEBAR_WIDTH_COLLAPSED : SIDEBAR_WIDTH_EXPANDED,
             }}
             transition={transition}
+            data-testid="app-sidebar-island"
             className={cn(
-                "fixed left-2 top-2 bottom-2 z-40 hidden h-auto flex-col border border-white/5 bg-[#0d0d0d] md:flex",
-                CHROME_PANEL_RADIUS
+                "fixed left-2 top-2 bottom-2 z-40 hidden h-auto flex-col md:flex",
+                CHROME_SURFACE,
+                CHROME_RADIUS.island
             )}
         >
             <div
-                className={cn("flex h-full min-h-0 flex-col overflow-hidden", CHROME_PANEL_RADIUS)}
+                className={cn("flex h-full min-h-0 flex-col overflow-hidden", CHROME_RADIUS.island)}
             >
                 <SidebarBody isCollapsed={isCollapsed} />
             </div>
@@ -72,7 +74,7 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
                 >
                     <svg
                         viewBox="0 0 32 80"
-                        className="absolute inset-0 h-full w-full fill-[#0d0d0d] stroke-white/5"
+                        className="absolute inset-0 h-full w-full fill-[#0b0b0d] stroke-white/5"
                         aria-hidden="true"
                     >
                         <path

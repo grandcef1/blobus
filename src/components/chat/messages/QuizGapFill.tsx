@@ -21,6 +21,10 @@ interface QuizGapFillProps {
 
 type GapFillResult = "correct" | "wrong" | null;
 
+// ARCHITECT: пропуск однозначен только для одного короткого слова: более длинный ответ — это уже сборка
+// предложения, и такую карточку сервер не выдаёт (вместо неё word-order, § ТЗ-22). Поле ограничено тем же числом.
+const GAP_FILL_MAX_ANSWER = 12;
+
 const FIELD =
     "min-h-11 w-full rounded-xl border border-white/5 bg-white/[0.02] px-4 text-base text-[#f0f0f5] placeholder:text-[#f0f0f5]/25 focus:border-white/15 focus:outline-none";
 const FLAT_ACTION =
@@ -64,6 +68,7 @@ export function QuizGapFill({ answer, onOutcome, onAnswer }: QuizGapFillProps) {
                             check();
                         }}
                         placeholder={t("card.answerPlaceholder")}
+                        maxLength={GAP_FILL_MAX_ANSWER}
                         disabled={result === "correct"}
                         className={FIELD}
                     />

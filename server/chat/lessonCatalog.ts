@@ -945,6 +945,32 @@ export function quizBank(term: string): readonly string[] {
     return WORD_QUIZ_BANK[term] ?? [];
 }
 
+// ARCHITECT: пропуск однозначен только для служебного слова: артикль, be-форма и вспомогательный глагол
+// восстанавливаются по правилу, а знаменательное слово в пропуске угадывается наугад. Поэтому gap-fill
+// допустим лишь для этого списка, иначе сервер отдаёт сборку предложения (§ ТЗ-22).
+export const GAP_FILL_FUNCTION_WORDS: ReadonlySet<string> = new Set([
+    "a",
+    "an",
+    "the",
+    "am",
+    "is",
+    "are",
+    "was",
+    "were",
+    "do",
+    "does",
+    "did",
+    "have",
+    "has",
+    "had",
+    "will",
+    "would",
+    "can",
+    "could",
+    "should",
+    "must",
+]);
+
 /** Ключ банка паттернов: конкретная ошибка либо fallback по виду ошибки (§ типы правок). */
 export const PATTERN_KEYS = [
     "there_is_question",

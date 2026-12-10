@@ -21,6 +21,7 @@ import type {
 } from "./contract.ts";
 import {
     ACTIVITY_TYPES,
+    GAP_FILL_FUNCTION_WORDS,
     frameExample,
     modeFrameFor,
     modeFrameTranslation,
@@ -1121,6 +1122,17 @@ function pickQuizSentence(state: LessonState, word: LessonWord, type: ActivityTy
 }
 
 /**
+ * Тип викторины по однозначности пропуска: gap-fill остаётся только когда пропущено служебное слово
+ * (артикль, be-форма, вспомогательный глагол) — его восстанавливают по правилу. Знаменательное слово в
+ * пропуске угадывается наугад, поэтому задание превращается в сборку предложения (§ ТЗ-22).
+ */
+export function gapFillTypeFor(word: string, type: ActivityType): ActivityType {
+    if (type !== "gap-fill") return type;
+
+    return GAP_FILL_FUNCTION_WORDS.has(word.toLowerCase()) ? "gap-fill" : "word-order";
+}
+
+/**
  * Викторина, собранная сервером: пропуск, выбор или сборка предложения из банка слова, а не из примера
  * карточки. Вопросы на английском, верный ответ входит в карточку, поэтому проверка остаётся серверной.
  */
@@ -1129,11 +1141,13 @@ export function fallbackQuiz(
     word: LessonWord,
     type: ActivityType
 ): Quiz | null {
-    const sentence = pickQuizSentence(state, word, type);
+    // ARCHITECT: пропуск однозначен только для служебного слова: иначе сервер отдаёт сборку предложения.
+    const effective = gapFillTypeFor(word.word, type);
+    const sentence = pickQuizSentence(state, word, effective);
 
     if (sentence === null) return null;
 
-    if (type === "word-order") {
+    if (effective === "word-order") {
         const parts = sentence.split(/\s+/).slice(0, 12);
 
         if (parts.length < 2) return null;
@@ -1148,7 +1162,7 @@ export function fallbackQuiz(
 
     const gap = gapOf(sentence, word.word);
 
-    if (type === "choice") {
+    if (effective === "choice") {
         const others = state.words
             .filter((item) => normalizeSentence(item.word) !== normalizeSentence(word.word))
             .slice(0, OPTION_IDS.length - 1)

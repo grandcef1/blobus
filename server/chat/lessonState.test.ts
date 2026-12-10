@@ -4,7 +4,13 @@
 
 import { describe, expect, it } from "vitest";
 
-import { MODE_FRAMES, patternBank, pickSeed, quizBank } from "./lessonCatalog.ts";
+import {
+    MODE_FRAMES,
+    GAP_FILL_FUNCTION_WORDS,
+    patternBank,
+    pickSeed,
+    quizBank,
+} from "./lessonCatalog.ts";
 import { buildLessonPlan } from "./lessonPlan.ts";
 import type { LessonPlan } from "./lessonPlan.ts";
 import { buildSystemPrompt } from "./prompt.ts";
@@ -18,6 +24,7 @@ import {
     buildStage,
     fallbackQuiz,
     fallbackWordCard,
+    gapFillTypeFor,
     lessonTurnsLeft,
     openTaskText,
     openTaskTranslation,
@@ -37,7 +44,13 @@ import {
     wordInText,
     wordTarget,
 } from "./lessonState.ts";
-import type { LessonState, LessonTurnInput, PendingTask, StageContext } from "./lessonState.ts";
+import type {
+    LessonState,
+    LessonTurnInput,
+    LessonWord,
+    PendingTask,
+    StageContext,
+} from "./lessonState.ts";
 import { TUTORS } from "../tutorCatalog.ts";
 
 const PLAN: LessonPlan = buildLessonPlan({ level: "B1", mode: "speaking", locale: "ru" });
@@ -552,7 +565,7 @@ describe("fallback сервера", () => {
         });
     });
 
-    it("викторина собирается сама: пропуск, выбор и порядок слов из банка, без эмодзи", () => {
+    it("викторина собирается сама: знаменательное слово идёт в сборку, выбор — из банка, без эмодзи", () => {
         const state = { ...stateAt(20), turn_index: 1 };
         const word = state.words[0];
 
@@ -564,7 +577,8 @@ describe("fallback сервера", () => {
         const choice = fallbackQuiz(state, word, "choice");
         const order = fallbackQuiz(state, word, "word-order");
 
-        expect(gap).toMatchObject({ type: "gap-fill", answer: word.word });
+        // ARCHITECT: слово плана знаменательное, значит пропуск неоднозначен: сервер отдаёт сборку (§ ТЗ-22).
+        expect(gap).toEqual(order);
 
         // Предложение берётся из банка слова, а не из примера карточки: спойлера нет (§7).
         if (order?.type !== "word-order") throw new Error("ожидалась сборка");
@@ -581,6 +595,27 @@ describe("fallback сервера", () => {
             word.word
         );
         expect(EMOJI.test(JSON.stringify([gap, choice, order]))).toBe(false);
+    });
+
+    it("пропуск однозначен только для служебного слова: иначе задание собирает предложение", () => {
+        const state = stateAt(20);
+        // Знаменательное слово: пропуск угадывается наугад, поэтому сервер отдаёт сборку предложения.
+        const breakfast: LessonWord = {
+            word: "breakfast",
+            meaning: "завтрак",
+            example: "My breakfast is always quick.",
+            status: "introduced",
+        };
+
+        expect(fallbackQuiz(state, breakfast, "gap-fill")).toMatchObject({ type: "word-order" });
+
+        // Служебное слово в пропуске восстанавливают по правилу: тип остаётся пропуском.
+        expect(gapFillTypeFor("the", "gap-fill")).toBe("gap-fill");
+        expect(gapFillTypeFor("is", "gap-fill")).toBe("gap-fill");
+        expect(gapFillTypeFor("breakfast", "gap-fill")).toBe("word-order");
+        expect(GAP_FILL_FUNCTION_WORDS.has("breakfast")).toBe(false);
+        // Прочие типы викторины правило не трогает.
+        expect(gapFillTypeFor("breakfast", "choice")).toBe("choice");
     });
 });
 

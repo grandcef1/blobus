@@ -8,13 +8,19 @@
 // ARCHITECT: ширина острова и отступ контента едут по одной пружине (SIDEBAR_MOTION): разные кривые
 // разъезжали бы кромку панели относительно сайдбара во время анимации.
 
+import { useEffect } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { CHROME_RADIUS, CHROME_SURFACE } from "@/lib/chrome";
 import { SidebarBody } from "./SidebarBody";
-import { SIDEBAR_MOTION, SIDEBAR_WIDTH_COLLAPSED, SIDEBAR_WIDTH_EXPANDED } from "./sidebarLayout";
+import {
+    SIDEBAR_MOTION,
+    SIDEBAR_WIDTH_COLLAPSED,
+    SIDEBAR_WIDTH_EXPANDED,
+    SIDEBAR_WIDTH_VAR,
+} from "./sidebarLayout";
 import { SIDEBAR_FOCUS_RING } from "./navigation";
 
 /** Пружина выступа: отклик наведения и нажатия — движение самой кнопки, а не оболочки. */
@@ -31,6 +37,15 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
     // верной, но ширина и отступ встают мгновенно.
     const shouldReduceMotion = useReducedMotion();
     const transition = shouldReduceMotion ? { duration: 0 } : { ...SIDEBAR_MOTION };
+
+    // ARCHITECT: полоса сцены позиционируется от ширины острова, а она живёт в соседней ветке дерева (контент),
+    // поэтому значение пишется в :root. Пружина ширины здесь ни при чём: переменная отражает выбранное
+    // состояние разом, а плавно к нему едет только сам остров.
+    useEffect(() => {
+        const width = isCollapsed ? SIDEBAR_WIDTH_COLLAPSED : SIDEBAR_WIDTH_EXPANDED;
+
+        document.documentElement.style.setProperty(SIDEBAR_WIDTH_VAR, `${width}px`);
+    }, [isCollapsed]);
 
     return (
         <motion.aside

@@ -1,6 +1,8 @@
 // ARCHITECT: скелетон чата: шапка сессии, реплики репетитора и пользователя разной ширины и полоса
 // ввода. Реплики прижаты к правому краю, как настоящие сообщения пользователя, поэтому после
 // загрузки лента не переставляется.
+// ARCHITECT: в реальном чате загрузку показывает сцена — репетитор в покое (лоадер-сцена, § ТЗ-21), скелетон
+// остаётся для мок-ветки (ChatSessionView) и fallback Suspense маршрутов: удалять его нечем заменить.
 
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -13,10 +15,7 @@ const BUBBLES = [
 
 export function ChatSkeleton() {
     return (
-        <div
-            className="flex h-[calc(100dvh-3.5rem)] flex-col bg-black md:h-dvh"
-            aria-busy="true"
-        >
+        <div className="flex h-[calc(100dvh-3.5rem)] flex-col bg-black md:h-dvh" aria-busy="true">
             <div className="flex items-center gap-3 border-b border-white/5 px-3 py-2.5 md:px-6">
                 <Skeleton className="size-10 shrink-0 rounded-2xl" />
                 <div className="min-w-0 flex-1">

@@ -33,6 +33,13 @@ const HISTORY_BUTTON =
 /** Тонкий разделитель блоков: линия, а не рамка вокруг каждого блока. */
 const DIVIDER = "hidden h-4 w-px shrink-0 bg-white/5 md:block";
 
+// ARCHITECT: на desktop полоса вынесена из потока (fixed) и встаёт на общей с островом сайдбара линии: тот же
+// top 8px, правый зазор 8px и левый край выровнен с контентной колонкой (кромка острова 8px + 16px воздух =
+// --sidebar-width + 24px), поэтому угол соединения читается частью острова. z-30 — ниже острова (z-40).
+// На mobile полоса остаётся в контенте, как была.
+const STRIP_GEOMETRY =
+    "px-5 py-3 md:fixed md:top-2 md:right-2 md:z-30 md:left-[calc(var(--sidebar-width,300px)+24px)]";
+
 export function StageProgress({
     tutorName,
     goal,
@@ -48,7 +55,12 @@ export function StageProgress({
     return (
         <section
             data-testid="stage-strip"
-            className={cn(CHROME_SURFACE, CHROME_RADIUS.strip, "px-5 py-3")}
+            className={cn(
+                CHROME_SURFACE,
+                CHROME_RADIUS.strip,
+                CHROME_RADIUS.stripConnected,
+                STRIP_GEOMETRY
+            )}
         >
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 <span className="shrink-0 font-medium text-[#f0f0f5]">{tutorName}</span>

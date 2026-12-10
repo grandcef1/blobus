@@ -345,7 +345,10 @@ export function LessonStage({
     }
 
     return (
-        <div className="flex min-h-0 flex-1 flex-col gap-4 px-3 py-4 md:px-6 lg:gap-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 px-3 py-4 md:px-6 md:pt-[94px] lg:gap-6">
+            {/* ARCHITECT: на desktop верхний отступ = кромка полосы 8 + её высота 78 + зазор 8 = 94: полоса
+                вынесена из потока (fixed), и сцена начинается сразу под ней. На mobile отступ прежний (py-4),
+                потому что полоса стоит в контенте и задаёт высоту сама. */}
             <StageProgress
                 tutorName={tutor.name}
                 goal={stage.progress.goal}

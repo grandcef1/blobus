@@ -4,6 +4,7 @@
 // ARCHITECT: меню сессии (переименование, сброс, удаление) переезжает в следующее ТЗ; здесь из действий
 // сессии берётся только смена репетитора — она живёт в финале урока (TutorSwitchDialog).
 
+import { Blobatar } from "@blobatar/react";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "framer-motion";
@@ -11,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
 import type { ChatLessonPlan } from "@/api/chat";
-import { getBlobatarById } from "@/api/mocks/blobatars";
+import { getBlobatarById, MOCK_BLOBATARS } from "@/api/mocks/blobatars";
 import { fetchSessionSummaries } from "@/api/sessions";
 import { ChatNotFound } from "@/components/chat/ChatNotFound";
 import { LessonStage } from "@/components/lesson-stage/LessonStage";
@@ -19,7 +20,6 @@ import { StageComposer } from "@/components/lesson-stage/StageComposer";
 import { StageHistoryDrawer } from "@/components/lesson-stage/StageHistoryDrawer";
 import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
 import { TutorSwitchDialog } from "@/components/lesson-stage/TutorSwitchDialog";
-import { ChatSkeleton } from "@/components/dashboard/skeletons/ChatSkeleton";
 import { useAuthExpiry } from "@/hooks/useAuthExpiry";
 import { useChat } from "@/hooks/useChat";
 import type { ChatFeedMessage } from "@/hooks/useChat";
@@ -38,6 +38,11 @@ const MAX_RETRIES = 1;
 function isClientError(error: unknown): boolean {
     return error instanceof ApiError && error.statusCode >= 400 && error.statusCode < 500;
 }
+
+// ARCHITECT: вход в чат показывает лоадер-сцену — персонажа в покое по центру. Здесь именно голый блобатар, а не
+// TutorPresence: волна-эхо (data-testid=presence-wave) принадлежит сцене, и второй экземпляр в лоадере ловил бы
+// визуальный гейт на гонке при подмене лоадер→сцена (§ ТЗ-21).
+const LOADING_TUTOR = MOCK_BLOBATARS[0];
 
 /**
  * View-model колонки карточек: собран из серверного message-payload — правки, викторина, слово и сводка урока
@@ -137,9 +142,34 @@ export function RealChatView() {
         return () => window.clearInterval(timer);
     }, [isPaused]);
 
-    // ARCHITECT: мок- и real-ветка рисуют одну сцену: мок-ветка отдаёт свои фикстуры тем же полям, поэтому
-    // развилки по виду здесь нет — скелетон остаётся только на загрузку и отсутствие пользователя.
-    if (isLoading || userId === null) return <ChatSkeleton />;
+    // ARCHITECT: гостя уводит с защищённого маршрута ProtectedRoute, а терминальный 401 — реакция
+    // useAuthExpiry (выше): сама сцена лоадером на это не отвечает.
+    if (userId === null) return null;
+
+    // ARCHITECT: вход в чат показывает лоадер-сцену вместо скелетона: репетитор в покое по центру, без полосы
+    // и карточек. Скелетон остаётся только у мок-ветки и fallback Suspense (§ ТЗ-21).
+    if (isLoading)
+        return (
+            <div
+                className={cn("relative flex min-h-0 flex-col overflow-clip bg-black", CHAT_HEIGHT)}
+            >
+                <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-3 py-4 md:px-6">
+                    <div
+                        aria-hidden="true"
+                        className="flex h-[36dvh] justify-center lg:h-[56dvh] lg:max-h-[520px]"
+                    >
+                        <Blobatar
+                            name={LOADING_TUTOR.name}
+                            traits={LOADING_TUTOR.traits}
+                            className="aspect-square h-full"
+                        />
+                    </div>
+                    <p aria-live="polite" className="text-sm text-[#f0f0f5]/40">
+                        {tChat("feed.loading")}
+                    </p>
+                </div>
+            </div>
+        );
 
     const summary = (data ?? []).find((item) => item.id === sessionId);
 

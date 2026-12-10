@@ -76,7 +76,8 @@
     "dateLabel": "Date",
     "retry": "Try again",
     "remaining": "Messages left: {{count}}",
-    "stop": "Stop"
+    "stop": "Stop",
+    "loading": "Loading your lesson"
   },
   "lesson": {
     "start": "Lesson",

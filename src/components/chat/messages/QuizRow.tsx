@@ -34,11 +34,14 @@ export function QuizRow({ quiz, state = null, onAnswer }: QuizRowProps) {
     if (quiz === null) return null;
 
     const locked = state !== null && state.answered;
+    // ARCHITECT: bloom играет только на закрытом ВЕРНОМ ответе: удержание карточки в очереди привязано к тому
+    // же признаку (§ ТЗ-20), поэтому bloom и продвижение очереди не расходятся.
+    const correct = state !== null && state.answered && state.correct;
 
     return (
         <div className={CARD_SHELL}>
             {/* ARCHITECT: bloom верного ответа ложится поверх оболочки карточки; оболочка relative. */}
-            <CorrectBloom active={state?.correct === true} />
+            <CorrectBloom active={correct} />
 
             <p className={CARD_LABEL}>{t("quiz.title")}</p>
             <p className={cn(CARD_TITLE, "mt-3")}>{quiz.prompt}</p>

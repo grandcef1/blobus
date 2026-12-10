@@ -4,7 +4,7 @@
 // ARCHITECT: содержимое рисуют существующие компоненты чата тем же view-model, что RealChatView строит из
 // серверного message-payload. Клик по аннотации перебивает очередь и показывает нужный разбор.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -160,6 +160,43 @@ export function firstPendingSection(
     return null;
 }
 
+/**
+ * Сколько закрытое верным ответом задание держится на экране: bloom отыгрывает до смены очереди (§ ТЗ-20).
+ * Промах и раскрытие верного варианта очередь продвигают сразу — удержание только у верного ответа.
+ */
+export const BLOOM_HOLD_MS = 750;
+
+/**
+ * Удержание закрытого верным ответом задания: true — очередь ещё показывает его, bloom успевает отыграть.
+ * Сброс идёт на рендере (как в CorrectBloom), таймер гасит удержание через BLOOM_HOLD_MS, а смена serverId
+ * источника сбрасывает его: новый ход держит уже своё задание, а не прошлое.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function useCorrectHold(model: StageCardsModel): boolean {
+    const closed = model.quizState !== null && model.quizState.answered && model.quizState.correct;
+    const [hold, setHold] = useState({ sourceId: model.sourceId, closed, holding: closed });
+
+    if (hold.sourceId !== model.sourceId || hold.closed !== closed) {
+        setHold({ sourceId: model.sourceId, closed, holding: closed });
+    }
+
+    const holding =
+        hold.sourceId === model.sourceId && hold.closed === closed ? hold.holding : closed;
+
+    useEffect(() => {
+        if (!holding) return;
+
+        const timer = window.setTimeout(
+            () => setHold((previous) => ({ ...previous, holding: false })),
+            BLOOM_HOLD_MS
+        );
+
+        return () => window.clearTimeout(timer);
+    }, [holding]);
+
+    return holding;
+}
+
 export function StageCards({
     model,
     correctionIds,
@@ -170,8 +207,11 @@ export function StageCards({
 }: StageCardsProps) {
     const { t } = useTranslation("chat");
     const containerRef = useRef<HTMLDivElement>(null);
+    // ARCHITECT: верный ответ держит закрытое задание видимым: bloom отыгрывает до смены очереди (§ ТЗ-20).
+    const holding = useCorrectHold(model);
     const sections = sectionsFor(model, correctionIds);
     const pending = firstPendingSection(model, dismissedKeys);
+    const heldQuiz = holding ? sections.find((section) => section.kind === "quiz") : undefined;
     // ARCHITECT: разбор из аннотации перебивает очередь — он выводится из focusedCorrectionId, а не из порядка;
     // закрытый разбор очередь больше не показывает.
     const focused =
@@ -179,7 +219,9 @@ export function StageCards({
             ? undefined
             : sections.find((section) => section.correctionId === focusedCorrectionId);
     const active =
-        focused !== undefined && !dismissedKeys.includes(focused.key) ? focused : pending;
+        focused !== undefined && !dismissedKeys.includes(focused.key)
+            ? focused
+            : (heldQuiz ?? pending);
     const activeKey = active?.key ?? null;
 
     // ARCHITECT: прокрутка и фокус — сама обратная связь, подсветки нет; tabIndex -1 делает обёртку

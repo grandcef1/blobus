@@ -7,7 +7,11 @@ import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { StudentAnnotation } from "@/components/lesson-stage/StudentAnnotation";
-import { StageCards, firstPendingSection } from "@/components/lesson-stage/StageCards";
+import {
+    StageCards,
+    firstPendingSection,
+    useCorrectHold,
+} from "@/components/lesson-stage/StageCards";
 import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
 import { StageProgress } from "@/components/lesson-stage/StageProgress";
 import { TranslateToggle } from "@/components/lesson-stage/TranslateToggle";
@@ -201,6 +205,9 @@ export function LessonStage({
     const dismiss = (key: string): void =>
         setDismissed({ sourceId: cards.sourceId, keys: [...dismissedKeys, key] });
     const isDesktop = useIsDesktop();
+    // ARCHITECT: верный ответ держит карточку задания видимой и в колонке: очередь не продвигается, пока
+    // bloom не отыграет (§ ТЗ-20). Хук тот же, что у StageCards, поэтому видимость и очередь не разойдутся.
+    const quizHold = useCorrectHold(cards);
 
     // ARCHITECT: у сцены нет скелетона: состояние загрузки — сам репетитор в покое (project-rules §3.8).
     if (isLoading)
@@ -253,8 +260,9 @@ export function LessonStage({
                   visible,
               });
 
-    // ARCHITECT: очередь карточек решает видимость колонки: пустая очередь убирает колонку сцены.
-    const hasCards = firstPendingSection(cards, dismissedKeys) !== null;
+    // ARCHITECT: очередь карточек решает видимость колонки: пустая очередь убирает колонку сцены. Пока идёт
+    // удержание верного ответа, колонка ещё нужна — карточка задания на экране.
+    const hasCards = firstPendingSection(cards, dismissedKeys) !== null || quizHold;
     // ARCHITECT: в финале колонка нужна и без карточки: под карточкой итога живёт панель действий конца урока.
     const columnVisible = hasCards || terminal || wrapOffer;
     // ARCHITECT: панель действий конца урока — одна разметка на два места: под карточкой итога в колонке и под

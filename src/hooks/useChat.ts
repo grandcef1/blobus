@@ -231,6 +231,8 @@ export interface MockStageTurn {
     readonly userText: string | null;
     /** Ответ в пути: сцена показывает состояние запроса (thinking) с волной-контуром. */
     readonly streaming?: boolean;
+    /** Состояние задания хода: не задано — задания нет или ответ ещё не дан (§ ТЗ-20). */
+    readonly quizState?: ChatQuizState | null;
 }
 
 const MOCK_PROGRESS = {
@@ -529,6 +531,8 @@ export const MOCK_STAGE_TURNS: readonly MockStageTurn[] = [
         words: [],
         terminal: false,
         userText: null,
+        // ARCHITECT: задание уже отвечено верно: bloom играет на маунте, а карточка держится 750 ms (§ ТЗ-20).
+        quizState: { answered: true, selected: "b", correct: true, revealed: false },
     },
 ];
 
@@ -600,7 +604,7 @@ function useMockChat(sessionId: string): MockChatResult {
             words: turn.words,
             opening: null,
             serverId: turn.cards === null ? null : "mock-answer",
-            quizState: null,
+            quizState: turn.quizState ?? null,
             live: false,
         },
     ];

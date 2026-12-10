@@ -2,7 +2,8 @@
 // mobile, по два кадра с интервалом 500 ms. Гейт падает, если состояние не отрисовалось, на 360 есть
 // горизонтальный скролл, волна не видна в thinking и listening, кадры идентичны там, где движение
 // обязательно, или в консоли браузера есть ошибки. Отдельный кадр держит одну ось центра персонажа и реплики.
-// Фикстура ?mockStage=8 (задание выбора) обслуживает проверки единого хрома и bloom верного ответа (§ ТЗ-19).
+// Фикстура ?mockStage=8 (задание выбора, уже отвеченное верно) обслуживает проверки единого хрома и bloom
+// верного ответа (§ ТЗ-20).
 // Скриншоты складываются в .visual/ (каталог в .gitignore).
 
 import { mkdirSync } from "node:fs";
@@ -635,10 +636,10 @@ test("единый хром: полоса, сайдбар и мобильная 
     expect(consoleErrors).toEqual([]);
 });
 
-// ARCHITECT: верный ответ даёт одноразовый bloom, промах — нет (§ ТЗ-19). Фикстура ?mockStage=8 несёт
-// задание выбора; ответ берётся кликом, потому что закрытое задание очередь карточек не показывает
-// (это зафиксировано в LessonStage.test), а bloom привязан к свежему выбору ученика.
-test("bloom верного ответа: один показ, промах его не даёт", async ({ page }, testInfo) => {
+// ARCHITECT: верный ответ показывает bloom на карточке задания и держит её до смены очереди (§ ТЗ-20).
+// Фикстура ?mockStage=8 приходит уже отвеченной верно, поэтому bloom играет на маунте, а очередь продвигается
+// не раньше, чем показ отыграет; промах bloom не даёт вовсе.
+test("bloom верного ответа: показ на карточке до смены очереди", async ({ page }, testInfo) => {
     const consoleErrors = collectErrors(page);
     const card = () =>
         page.getByTestId("stage-card").filter({ hasText: "Which sentence is correct?" });
@@ -646,22 +647,11 @@ test("bloom верного ответа: один показ, промах ег�
     await useMockUser(page);
     await page.goto(`/app/chat/${SESSION_ID}?mockStage=8`);
 
+    // Карточка верного задания и bloom на ней видны в окне удержания — очередь ещё не сменилась.
     await expect(card()).toHaveCount(1);
-
-    // Неверный вариант bloom не даёт.
-    await card()
-        .getByRole("button", { name: /She go to school$/ })
-        .click();
-    await expect(page.getByTestId("correct-bloom")).toHaveCount(0);
-
-    await page.goto(`/app/chat/${SESSION_ID}?mockStage=8`);
-    await card()
-        .getByRole("button", { name: /She goes to school/ })
-        .click();
 
     const bloom = page.getByTestId("correct-bloom");
 
-    // Bloom присутствует в первые 300 ms после верного выбора.
     await expect(bloom).toHaveCount(1);
 
     const first = await page.screenshot({
@@ -675,14 +665,35 @@ test("bloom верного ответа: один показ, промах ег�
 
     expect(first.equals(second), "кадры bloom идентичны, хотя показ обязан меняться").toBe(false);
 
-    // Показ одноразовый: через 700 ms элемент размонтирован.
-    await page.waitForTimeout(600);
+    // Удержание истекло — очередь продвинулась: карточка задания и bloom исчезли. Ждём именно смены,
+    // а не мгновенного кадра: длительность удержания 750 ms, поэтому проверка отстаёт на свой срок.
+    await expect(card()).toHaveCount(0);
     await expect(bloom).toHaveCount(0);
 
     expect(consoleErrors).toEqual([]);
 });
 
-// ARCHITECT: при reduced-motion bloom статичен: остаётся один тинт без масштаба, кадр от кадра не меняется.
+// ARCHITECT: промах bloom не даёт: неверный выбор — только сигнал промаха и строка разбора (§ ТЗ-20).
+test("bloom верного ответа: промах его не даёт", async ({ page }) => {
+    const consoleErrors = collectErrors(page);
+    const card = () =>
+        page.getByTestId("stage-card").filter({ hasText: "Which option is correct?" });
+
+    await useMockUser(page);
+    await page.goto(`/app/chat/${SESSION_ID}?mockStage=5`);
+
+    await expect(card()).toHaveCount(1);
+
+    // Неверный вариант bloom не даёт.
+    await card()
+        .getByRole("button", { name: /I goed to school/ })
+        .click();
+    await expect(page.getByTestId("correct-bloom")).toHaveCount(0);
+
+    expect(consoleErrors).toEqual([]);
+});
+
+// ARCHITECT: при reduced-motion bloom статичен: остаётся один тинт без масштаба и анимации.
 test("bloom верного ответа: reduced-motion статичен", async ({ page }) => {
     const consoleErrors = collectErrors(page);
 
@@ -690,25 +701,14 @@ test("bloom верного ответа: reduced-motion статичен", async
     await useMockUser(page);
     await page.goto(`/app/chat/${SESSION_ID}?mockStage=8`);
 
-    await page
-        .getByTestId("stage-card")
-        .filter({ hasText: "Which sentence is correct?" })
-        .getByRole("button", { name: /She goes to school/ })
-        .click();
-
     const bloom = page.getByTestId("correct-bloom");
 
     await expect(bloom).toHaveCount(1);
 
     const tint = bloom.locator(":scope > *").first();
-    const opacity = () => tint.evaluate((node) => window.getComputedStyle(node).opacity);
 
-    expect(await opacity()).toBe("0.08");
-
-    await page.waitForTimeout(300);
-
-    expect(await opacity()).toBe("0.08");
-    // Масштаба нет: тинт не анимируется.
+    // Тинт статичен: непрозрачность задана классом, масштаба нет — анимации не запускаются (§7.2).
+    expect(await tint.evaluate((node) => window.getComputedStyle(node).opacity)).toBe("0.08");
     expect(await tint.evaluate((node) => window.getComputedStyle(node).transform)).toBe("none");
 
     expect(consoleErrors).toEqual([]);

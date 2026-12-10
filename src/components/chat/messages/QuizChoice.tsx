@@ -1,14 +1,12 @@
 // ARCHITECT: викторина с выбором варианта: проверка на клиенте, как и у примеров-сессий — верный ответ входит
 // в карточку. Варианты — матовые строки без заливки: выбранный выделяется границей и цветом текста.
-// ARCHITECT: верный ответ подтверждают поздравление и мягкий сигнал, промах — сигнал промаха без
-// поздравления: ответ остаётся закрытым, пока ученик не попробует сам.
+// ARCHITECT: обратная связь верного ответа — один источник: bloom на выбранном варианте и закрытое состояние
+// карточки. Отдельного оверлея-поздравления нет (§ ТЗ-20); промах даёт мягкий сигнал и повтор.
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatQuizOption } from "@/api/chat";
 import { CorrectBloom } from "@/components/lesson-stage/CorrectBloom";
-import { CorrectAnswerCelebration } from "@/components/shared/CorrectAnswerCelebration";
-import { useCelebration } from "@/hooks/useCelebration";
 import { playSound } from "@/lib/sounds";
 import { cn } from "@/lib/utils";
 import { LETTERS_KEYS } from "./quizConstants";
@@ -32,7 +30,6 @@ export function QuizChoice({ options, answerId, onOutcome, onAnswer }: QuizChoic
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const isAnswered = selectedId !== null;
     const isCorrect = selectedId === answerId;
-    const isCelebrating = useCelebration(isCorrect);
 
     const select = (optionId: string): void => {
         if (isAnswered) return;
@@ -77,8 +74,6 @@ export function QuizChoice({ options, answerId, onOutcome, onAnswer }: QuizChoic
                 text={isAnswered ? (isCorrect ? t("card.correct") : t("quiz.incorrect")) : ""}
                 onRetry={isAnswered && !isCorrect ? () => setSelectedId(null) : undefined}
             />
-
-            <CorrectAnswerCelebration show={isCelebrating} />
         </div>
     );
 }

@@ -3,8 +3,6 @@
 // ARCHITECT: поверхность холодная индиго и базовый фон опции как у обычного сообщения (решения
 // владельца): викторина не путается с золотистой карточкой исправления, а опции читаются как
 // элементы управления, а не как часть тонированного фона.
-// ARCHITECT: поздравление показывается здесь же, внутри карточки, и только по свежему верному ответу:
-// показом распоряжается useCelebration по верному выбору, поэтому повторный вход в чат анимацию не запускает.
 // ARCHITECT: верный вариант открывается после двух промахов подряд: с первого промаха пользователь
 // пробует сам, а не читает ответ. «Заново» промахи не отменяет — иначе второй промах снова был бы
 // первым, и ответ не открылся бы никогда.
@@ -14,12 +12,9 @@ import { useTranslation } from "react-i18next";
 import type { EnhancedChatSession, QuizContent, QuizOption } from "@/types/session";
 import { getBlobatarById } from "@/api/mocks/blobatars";
 import { BlobatarAvatar } from "@/components/shared/BlobatarAvatar";
-import { CorrectAnswerCelebration } from "@/components/shared/CorrectAnswerCelebration";
 import { QuizOptionButton } from "@/components/shared/QuizOptionButton";
 import type { QuizOptionState } from "@/components/shared/QuizOptionButton";
-import { useCelebration } from "@/hooks/useCelebration";
 import { playSound } from "@/lib/sounds";
-import { cn } from "@/lib/utils";
 import { QuizFeedback } from "./QuizFeedback";
 import { AUTHOR_NAME, LETTERS_KEYS, REVEAL_AFTER_WRONG } from "./quizConstants";
 
@@ -34,11 +29,8 @@ export function QuizCard({ quiz, session }: QuizCardProps) {
     const [wrongAttempts, setWrongAttempts] = useState(0);
     const repetitor = getBlobatarById(session.repetitorId);
 
-    // ARCHITECT: хук стоит до раннего выхода — порядок хуков не зависит от того, пришла ли викторина, а
-    // поздравление это производное от выбора, а не отдельное состояние карточки.
     const correctOption = quiz?.options.find((option) => option.isCorrect);
     const isCorrect = selectedOptionId !== null && correctOption?.id === selectedOptionId;
-    const isCelebrating = useCelebration(isCorrect);
 
     if (!quiz) return null;
 
@@ -91,14 +83,7 @@ export function QuizCard({ quiz, session }: QuizCardProps) {
                 {repetitor && <p className={AUTHOR_NAME}>{repetitor.name}</p>}
 
                 <div className="relative w-full md:max-w-[min(85%,70ch)]">
-                    {/* ARCHITECT: на время поздравления контент карточки слегка блюрится: внимание у
-                        бейджа, а текст и опции остаются на месте и не смещают раскладку. */}
-                    <div
-                        className={cn(
-                            "overflow-hidden rounded-xl border border-indigo-400/20 bg-indigo-500/[0.08] p-4 transition-[filter] duration-200",
-                            isCelebrating && "blur-[2px]"
-                        )}
-                    >
+                    <div className="overflow-hidden rounded-xl border border-indigo-400/20 bg-indigo-500/[0.08] p-4">
                         <p className="text-[11px] uppercase tracking-wider text-indigo-300/70">
                             {t("quiz.title")}
                         </p>
@@ -131,8 +116,6 @@ export function QuizCard({ quiz, session }: QuizCardProps) {
                             onRetry={canRetry ? () => setSelectedOptionId(null) : undefined}
                         />
                     </div>
-
-                    <CorrectAnswerCelebration show={isCelebrating} />
                 </div>
             </div>
         </div>

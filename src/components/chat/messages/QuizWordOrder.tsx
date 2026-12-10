@@ -1,14 +1,12 @@
 // ARCHITECT: викторина «собери предложение»: слова перемешаны, ученик набирает их в верхнюю строку нажатиями,
 // а нажатие по слову в строке возвращает его назад. Проверка — по собранной строке на клиенте.
-// ARCHITECT: исход проверки подтверждают поздравление и мягкий сигнал: верный — вверх, промах — вниз.
+// ARCHITECT: обратная связь верного ответа — bloom на строке ответа и мягкий сигнал; промах объясняет строка.
 // ARCHITECT: собранное предложение отделено волосяной линией, а не поверхностью; токены — матовые строки,
 // управление — «Сбросить» и «Проверить».
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CorrectBloom } from "@/components/lesson-stage/CorrectBloom";
-import { CorrectAnswerCelebration } from "@/components/shared/CorrectAnswerCelebration";
-import { useCelebration } from "@/hooks/useCelebration";
 import { playSound } from "@/lib/sounds";
 import { cn } from "@/lib/utils";
 import { QuizFeedback } from "./QuizFeedback";
@@ -65,7 +63,6 @@ export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOr
     const [picked, setPicked] = useState<Token[]>([]);
     const [result, setResult] = useState<WordOrderResult>(null);
     const isSolved = result === "correct";
-    const isCelebrating = useCelebration(isSolved);
 
     const pick = (token: Token): void => {
         if (isSolved) return;
@@ -178,8 +175,6 @@ export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOr
                 }
                 onRetry={result === "wrong" ? () => setResult(null) : undefined}
             />
-
-            <CorrectAnswerCelebration show={isCelebrating} />
         </div>
     );
 }

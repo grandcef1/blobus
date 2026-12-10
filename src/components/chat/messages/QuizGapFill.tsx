@@ -1,14 +1,12 @@
 // ARCHITECT: викторина с пропуском: ответ вводится в поле и проверяется кнопкой, Enter нажимает её же.
 // После верного ответа поле запирается — повторять проверку незачем; после неверного доступен повтор.
-// ARCHITECT: исход проверки подтверждают поздравление и мягкий сигнал: верный — вверх, промах — вниз.
+// ARCHITECT: обратная связь верного ответа — bloom на поле и мягкий сигнал; промах объясняет строка разбора.
 // ARCHITECT: поле и кнопка встают в строку на md и столбиком на телефоне; заливок статусов нет — промах
 // объясняет строка разбора.
 
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CorrectBloom } from "@/components/lesson-stage/CorrectBloom";
-import { CorrectAnswerCelebration } from "@/components/shared/CorrectAnswerCelebration";
-import { useCelebration } from "@/hooks/useCelebration";
 import { playSound } from "@/lib/sounds";
 import { QuizFeedback } from "./QuizFeedback";
 import { normalizeAnswer } from "./quizCheck";
@@ -33,7 +31,6 @@ export function QuizGapFill({ answer, onOutcome, onAnswer }: QuizGapFillProps) {
     const fieldId = useId();
     const [value, setValue] = useState("");
     const [result, setResult] = useState<GapFillResult>(null);
-    const isCelebrating = useCelebration(result === "correct");
 
     const check = (): void => {
         if (value.trim() === "" || result === "correct") return;
@@ -93,8 +90,6 @@ export function QuizGapFill({ answer, onOutcome, onAnswer }: QuizGapFillProps) {
                 }
                 onRetry={result === "wrong" ? () => setResult(null) : undefined}
             />
-
-            <CorrectAnswerCelebration show={isCelebrating} />
         </div>
     );
 }

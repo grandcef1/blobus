@@ -1,11 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import type { ChatLessonPlan, ChatOpening } from "@/api/chat";
 import { MOCK_BLOBATARS } from "@/api/mocks/blobatars";
 import { ChatInput } from "@/components/chat/ChatInput";
 import { LessonStage } from "@/components/lesson-stage/LessonStage";
-import { firstPendingSection } from "@/components/lesson-stage/StageCards";
+import { BLOOM_HOLD_MS, firstPendingSection } from "@/components/lesson-stage/StageCards";
 import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
 import type { StageDto } from "@/lib/lesson-stage/contract";
 import { buildInitialStage } from "@/lib/lesson-stage/initialStage";
@@ -213,21 +213,41 @@ describe("LessonStage", () => {
         expect(screen.getByRole("textbox")).toBeInTheDocument();
     });
 
-    it("закрытое задание закрывает очередь: колонка исчезает", () => {
-        const { container } = render(
-            stage(
-                TWO_CARDS_STAGE,
-                {
-                    ...WITH_TWO_CARDS,
-                    corrections: [],
-                    quizState: { answered: true, selected: "went", correct: true, revealed: false },
-                },
-                "Fix it"
-            )
-        );
+    it("верный ответ держит карточку удержания и закрывает очередь после BLOOM_HOLD_MS", () => {
+        vi.useFakeTimers();
 
-        expect(screen.queryAllByTestId("stage-card")).toHaveLength(0);
-        expect(container.querySelector('[class*="lg:grid-cols-3"]')).toBeNull();
+        try {
+            const { container } = render(
+                stage(
+                    TWO_CARDS_STAGE,
+                    {
+                        ...WITH_TWO_CARDS,
+                        corrections: [],
+                        quizState: {
+                            answered: true,
+                            selected: "went",
+                            correct: true,
+                            revealed: false,
+                        },
+                    },
+                    "Fix it"
+                )
+            );
+
+            // Верный ответ держит карточку видимой: bloom отыгрывает до смены очереди.
+            expect(screen.getAllByTestId("stage-card")).toHaveLength(1);
+            expect(container.querySelector('[class*="lg:grid-cols-3"]')).not.toBeNull();
+
+            act(() => {
+                vi.advanceTimersByTime(BLOOM_HOLD_MS);
+            });
+
+            // Удержание истекло — очередь закрыта: карточка и колонка исчезли.
+            expect(screen.queryAllByTestId("stage-card")).toHaveLength(0);
+            expect(container.querySelector('[class*="lg:grid-cols-3"]')).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("смена источника сбрасывает закрытые разборы", () => {

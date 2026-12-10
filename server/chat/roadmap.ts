@@ -1,7 +1,10 @@
-// ARCHITECT: дорожная карта ученика — память между уроками по освоенности, а не по кругу: неосвоенное правило
+// ARCHITECT: дорожная карта ученика — память между уроками по освоенности, а не по кругу: неосвоенная тема
 // возвращается на закрепление, слабые паттерны переходят в новый урок, а слова берутся из того, что ученик
 // видел, но не употребил. Ядро чистое (вход — история уроков и словарь), поэтому проверяется без БД (§16.8).
-import { bandWordPool, LESSON_WORD_COUNT, modeRule } from "./lessonPlan.ts";
+import { bandWordPool, LESSON_WORD_COUNT, trackFor } from "./lessonPlan.ts";
+// ARCHITECT: каталог тем лежит рядом с планом (lessonPlan), а карта переиспользует его трек — зависимость идёт
+// в одну сторону (roadmap → lessonPlan), поэтому цикла модулей нет.
+export { TOPIC_CATALOG, trackFor } from "./lessonPlan.ts";
 import type { LessonLevel, LessonMode, PlanLocale, PlanRoadmap } from "./lessonPlan.ts";
 import { readLessonDocument } from "./lessonState.ts";
 import { WEAK_PATTERN_LIMIT } from "./lessonState.ts";
@@ -16,33 +19,6 @@ export const ROADMAP_HISTORY_LESSONS = 20;
 export const WEAK_HISTORY_LESSONS = 5;
 /** Сколько слов словаря читает карта: целевых слов всё равно пять, поэтому хвост словаря не нужен. */
 export const ROADMAP_KNOWN_WORDS = 200;
-
-/** Следующие правила режима: круг длиннее трёх, поэтому подряд правило не повторяется. */
-const EXTRA_RULES: Record<PlanLocale, Record<LessonMode, readonly string[]>> = {
-    ru: {
-        interview: ["ответы на неудобные вопросы", "история успеха в трёх шагах"],
-        speaking: ["Present Continuous для момента речи", "Past Simple для рассказа о прошлом"],
-        grammar: ["Past Simple и правильные глаголы", "вопросы и отрицания в Past Simple"],
-        general: ["вежливые просьбы и вопросы", "small talk: погода, планы, выходные"],
-    },
-    en: {
-        interview: ["handling difficult questions", "your success story in three steps"],
-        speaking: ["Present Continuous for right now", "Past Simple for telling about the past"],
-        grammar: ["Past Simple with regular verbs", "questions and negatives in Past Simple"],
-        general: ["polite requests and questions", "small talk: weather, plans, weekend"],
-    },
-    es: {
-        interview: ["responder a preguntas difíciles", "tu historia de éxito en tres pasos"],
-        speaking: ["Present Continuous para el momento", "Past Simple para contar el pasado"],
-        grammar: ["Past Simple con verbos regulares", "preguntas y negaciones en Past Simple"],
-        general: ["peticiones y preguntas corteses", "small talk: tiempo, planes, fin de semana"],
-    },
-};
-
-/** Круг правил режима: первым идёт правило плана (lessonPlan.MODE_RULES), дальше — следующие темы урока. */
-export function ruleCycle(locale: PlanLocale, mode: LessonMode): readonly string[] {
-    return [modeRule(locale, mode), ...EXTRA_RULES[locale][mode]];
-}
 
 /** Слово прошлого урока: термин и статус — по статусу видно, что ученик видел, но не употребил сам. */
 export interface RoadmapWord {
@@ -77,15 +53,15 @@ function withCurrent(
     return [{ rule, mastered, weakPatterns: [], words: [] }, ...past];
 }
 
-/** Последний урок закрыт, а правило не освоено — оно возвращается на закрепление (§ канон ТЗ-10). */
-function repeatsRule(cycle: readonly string[], past: readonly RoadmapLesson[]): boolean {
+/** Последний урок закрыт, а тема не освоена — она возвращается на закрепление (§ канон ТЗ-10). */
+function repeatsRule(track: readonly string[], past: readonly RoadmapLesson[]): boolean {
     const last = past[0];
 
-    return last !== undefined && !last.mastered && cycle.includes(last.rule);
+    return last !== undefined && !last.mastered && track.includes(last.rule);
 }
 
-/** Все правила освоены: берём самое слабое по паттернам, при равенстве — наименее недавно использованное. */
-function weakestRule(cycle: readonly string[], past: readonly RoadmapLesson[]): string {
+/** Весь трек пройден: берём самое слабое по паттернам, при равенстве — наименее недавно использованное. */
+function weakestRule(track: readonly string[], past: readonly RoadmapLesson[]): string {
     const rank = (rule: string): { readonly weak: number; readonly recentAt: number } => {
         const used = past.filter((lesson) => lesson.rule === rule);
         const weak = used
@@ -95,37 +71,33 @@ function weakestRule(cycle: readonly string[], past: readonly RoadmapLesson[]): 
 
         return { weak, recentAt: recentAt < 0 ? Number.MAX_SAFE_INTEGER : recentAt };
     };
-    const ranked = [...cycle].sort((left, right) => {
+    const ranked = [...track].sort((left, right) => {
         const leftRank = rank(left);
         const rightRank = rank(right);
 
         return (
             rightRank.weak - leftRank.weak ||
             rightRank.recentAt - leftRank.recentAt ||
-            cycle.indexOf(left) - cycle.indexOf(right)
+            track.indexOf(left) - track.indexOf(right)
         );
     });
 
-    return ranked[0] ?? (cycle[0] as string);
+    return ranked[0] ?? (track[0] as string);
 }
 
-/** Правило следующего урока: закрепление, следующее неосвоенное или самое слабое из круга. */
-function pickRule(cycle: readonly string[], past: readonly RoadmapLesson[]): string {
+/**
+ * Тема следующего урока: закрепление неосвоенной, следующая неосвоенная тема трека или самое слабое из
+ * исчерпанного трека. Пока в треке есть неосвоенные темы, освоенная не возвращается (§ канон ТЗ-24).
+ */
+function pickRule(track: readonly string[], past: readonly RoadmapLesson[]): string {
     const last = past[0];
 
-    if (last === undefined) return cycle[0] as string;
-    if (repeatsRule(cycle, past)) return last.rule;
+    if (last === undefined) return track[0] as string;
+    if (repeatsRule(track, past)) return last.rule;
 
     const mastered = new Set(past.filter((lesson) => lesson.mastered).map((lesson) => lesson.rule));
-    const at = cycle.indexOf(last.rule);
 
-    for (let step = 1; step <= cycle.length; step += 1) {
-        const candidate = cycle[(at + step + cycle.length) % cycle.length] as string;
-
-        if (!mastered.has(candidate)) return candidate;
-    }
-
-    return weakestRule(cycle, past);
+    return track.find((topic) => !mastered.has(topic)) ?? weakestRule(track, past);
 }
 
 /** Слабые паттерны последних уроков: их урок возвращает в проверку с самого старта. */
@@ -176,17 +148,17 @@ function pickWords(
  * входы — та же карта (§ канон ТЗ-10).
  */
 export function buildRoadmap(input: RoadmapInput): PlanRoadmap {
-    const cycle = ruleCycle(input.locale, input.mode);
+    const track = trackFor(input.locale, input.level, input.mode);
     const past = input.pastLessons ?? [];
-    const repeat = repeatsRule(cycle, past);
-    const rule = pickRule(cycle, past);
+    const repeat = repeatsRule(track, past);
+    const rule = pickRule(track, past);
 
     return {
         rule,
         targetWords: pickWords(input.level, past, input.knownWords ?? [], repeat),
-        // ARCHITECT: тема следующего урока — тот же канон с фактической освоенностью текущего: пока правило не
-        // освоено, следующим будет оно же (закрепление), поэтому обещать другую тему нельзя (§ ТЗ-11).
-        nextTopic: pickRule(cycle, withCurrent(rule, past, false)),
+        // ARCHITECT: тема следующего урока — тот же канон с фактической освоенностью текущего: пока тема не
+        // освоена, следующим будет она же (закрепление), поэтому обещать другую тему нельзя (§ ТЗ-11).
+        nextTopic: pickRule(track, withCurrent(rule, past, false)),
         weakPatterns: pickWeakPatterns(past),
     };
 }

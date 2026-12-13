@@ -184,7 +184,9 @@
 }
 .mo-eyes {
     fill: var(--mo-eye);
-    transition: fill var(--mo-morph) var(--mo-morph-ease);
+    transition:
+        fill var(--mo-morph) var(--mo-morph-ease),
+        transform 200ms ease;
 }
 @keyframes mo-shake {
     0%,

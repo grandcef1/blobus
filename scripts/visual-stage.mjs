@@ -110,6 +110,16 @@ for (const state of STATES) {
 
             expect(await eyesTransform(), "прищур в thinking качается").toBe(squint);
 
+            // ARCHITECT: прищур морфится 200 ms: правило .mo-eyes из index.css должно держать transform в
+            // transition-property, иначе морфа сжатия нет (§ ТЗ-31).
+            const transitionProperty = await eyes().evaluate(
+                (node) => window.getComputedStyle(node).transitionProperty
+            );
+
+            expect(transitionProperty, "у .mo-eyes нет transform в transition-property").toContain(
+                "transform"
+            );
+
             // ARCHITECT: в reduced-motion блобатар рендерится статичной картинкой, поэтому тот же прищур
             // проверяется по классу обёртки: сжатие остаётся состоянием, а перехода (transition) нет.
             await page.emulateMedia({ reducedMotion: "reduce" });

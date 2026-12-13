@@ -727,6 +727,11 @@ function useRealChat(sessionId: string): RealChatResult {
     // ARCHITECT: последний отправленный текст живёт в ref: после обрыва повтор отправляет именно его, а не
     // то, что пользователь успел набрать в поле заново.
     const pendingRef = useRef<{ readonly content: string } | null>(null);
+    // ARCHITECT: конфликт записи состояния на SSE лечится ровно один раз: тот же текст уходит автоповтором после
+    // перечитывания истории. Гард не даёт зациклиться, а новый send его сбрасывает (§ ТЗ-31).
+    const conflictRetriedRef = useRef(false);
+    // ARCHITECT: run ссылается на себя через ref: автоповтор вызывает ту же функцию без циклической зависимости.
+    const runRef = useRef<((content: string, appendUser: boolean) => Promise<void>) | null>(null);
 
     // ARCHITECT: 401 терминальный (apiStream уже пробовал refresh) уходит в общий хук: тост и редирект — его.
     useAuthExpiry(expired, expired === null);
@@ -1020,6 +1025,20 @@ function useRealChat(sessionId: string): RealChatResult {
                     return;
                 }
 
+                // ARCHITECT: конфликт записи (параллельный ход уже двинул урок) лечится один раз: перечитываем
+                // историю и повторяем тот же текст без тоста (§ ТЗ-31). Повторный конфликт идёт обычным путём —
+                // error stream, поэтому цикла нет.
+                if (
+                    failure instanceof ApiError &&
+                    failure.code === "LESSON_CONFLICT" &&
+                    !conflictRetriedRef.current
+                ) {
+                    conflictRetriedRef.current = true;
+                    await reloadHistory();
+                    await runRef.current?.(content, false);
+                    return;
+                }
+
                 // ARCHITECT: исчерпанная квота урока — тихая строка над композером со ссылкой на подписку, без
                 // тоста: это предел плана, а не сбой. Остальные 429 — прежний дневной лимит сообщений (feed.limit).
                 const lessonScope = lessonQuotaOf(failure);
@@ -1044,8 +1063,13 @@ function useRealChat(sessionId: string): RealChatResult {
                 }));
             }
         },
-        [sessionId, t, trackMessagesLeft]
+        [reloadHistory, sessionId, t, trackMessagesLeft]
     );
+
+    // ARCHITECT: run всегда доступен автоповтору при конфликте: ref держит свежую версию без циклической зависимости.
+    useEffect(() => {
+        runRef.current = run;
+    }, [run]);
 
     // ARCHITECT: ответ на задание — отдельный вызов /chat/quiz-answer: верность сверяет сервер, а отпущенная
     // вторая часть хода встаёт в ленту отдельным сообщением. До ответа новых заданий нет: сервер её придерживает
@@ -1145,6 +1169,8 @@ function useRealChat(sessionId: string): RealChatResult {
             const content = text.trim();
             if (USE_MOCKS || content === "" || abortRef.current !== null) return;
 
+            // ARCHITECT: новый ход ученика начинает новый эпизод: право на один автоповтор при конфликте (§ ТЗ-31).
+            conflictRetriedRef.current = false;
             void run(content, true);
         },
         [run]

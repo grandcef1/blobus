@@ -482,6 +482,67 @@ describe("useChat", () => {
         expect(navigateMock).toHaveBeenCalledWith("/login", { replace: true });
     });
 
+    it("2.1 real: конфликт на потоке лечится перечитыванием истории и одним автоповтором без тоста", async () => {
+        vi.stubEnv("VITE_USE_MOCKS", "false");
+        const { useChat, ApiError } = await loadHook();
+
+        streamChatReplyMock
+            .mockRejectedValueOnce(
+                new ApiError(409, "Lesson state changed concurrently", {
+                    code: "LESSON_CONFLICT",
+                })
+            )
+            .mockResolvedValueOnce(REPLY);
+
+        const { result } = renderHook(() => useChat(SESSION_ID), { wrapper: Wrapper });
+
+        await waitFor(() => expect(realOf(result.current).isLoading).toBe(false));
+
+        const historyCalls = fetchChatHistoryMock.mock.calls.length;
+
+        act(() => {
+            realOf(result.current).send("Yesterday I went home.");
+        });
+
+        await waitFor(() =>
+            expect(
+                realOf(result.current).messages.some((message) => message.content === REPLY.reply)
+            ).toBe(true)
+        );
+
+        // ARCHITECT: исходная отправка и один автоповтор после перечитывания истории — ровно два обращения.
+        expect(streamChatReplyMock).toHaveBeenCalledTimes(2);
+        // История перечитана один раз сверх начальной загрузки: reloadHistory сработал на конфликте.
+        expect(fetchChatHistoryMock.mock.calls.length).toBe(historyCalls + 1);
+        // Конфликт — не сбой: тоста нет, ошибки в ленте нет.
+        expect(toastErrorMock).not.toHaveBeenCalled();
+        expect(realOf(result.current).error).toBeNull();
+    });
+
+    it("2.2 real: повторный конфликт даёт ошибку потока без цикла", async () => {
+        vi.stubEnv("VITE_USE_MOCKS", "false");
+        const { useChat, ApiError } = await loadHook();
+
+        streamChatReplyMock.mockRejectedValue(
+            new ApiError(409, "Lesson state changed concurrently", { code: "LESSON_CONFLICT" })
+        );
+
+        const { result } = renderHook(() => useChat(SESSION_ID), { wrapper: Wrapper });
+
+        await waitFor(() => expect(realOf(result.current).isLoading).toBe(false));
+
+        act(() => {
+            realOf(result.current).send("Hello there.");
+        });
+
+        await waitFor(() => expect(realOf(result.current).error).toBe("stream"));
+
+        // ARCHITECT: ровно два обращения — исходное и один автоповтор: третьего нет, цикла нет.
+        expect(streamChatReplyMock).toHaveBeenCalledTimes(2);
+        // Повторный конфликт идёт обычным путём ошибки потока.
+        expect(toastErrorMock).toHaveBeenCalledWith("feed.error");
+    });
+
     it("1.5 уход со страницы обрывает поток: ошибки и тоста нет", async () => {
         vi.stubEnv("VITE_USE_MOCKS", "false");
         // ARCHITECT: присваивание идёт из коллбэка, поэтому сигнал читается через поле объекта: контроль потока

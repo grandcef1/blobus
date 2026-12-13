@@ -97,26 +97,21 @@ describe("extractCardsFromText", () => {
 });
 
 describe("authorial prose filters", () => {
-    /** Одна нейтральная строка: пустая после очистки реплика не остаётся без текста и не склеивается. */
-    function expectNeutralLine(text: string): void {
-        expect(NEUTRAL_LINES).toContain(text);
-        expect(text).not.toContain("\n");
-    }
-
-    it("stripProseTask вырезает задание, не трогает обычную реплику и даёт одну нейтральную строку на пустой", () => {
+    it("stripProseTask вырезает задание, не трогает обычную реплику и на пустой даёт пустую строку", () => {
         expect(stripProseTask("Choose the correct option. Think carefully.")).toBe(
             "Think carefully."
         );
         expect(stripProseTask("You walked to work today.")).toBe("You walked to work today.");
-        expectNeutralLine(stripProseTask("Pick the right answer."));
+        // ARCHITECT: пустой результат возвращается пустым: заглушку по локали подставляет sanitizeTutorProse (§ ТЗ-28).
+        expect(stripProseTask("Pick the right answer.")).toBe("");
     });
 
-    it("stripSummary вырезает подводящую фразу, не трогает обычную реплику и даёт одну нейтральную строку", () => {
+    it("stripSummary вырезает подводящую фразу, не трогает обычную реплику и на пустой даёт пустую строку", () => {
         expect(stripSummary("To wrap up, we covered a lot. Let us continue.")).toBe(
             "Let us continue."
         );
         expect(stripSummary("Let us continue.")).toBe("Let us continue.");
-        expectNeutralLine(stripSummary("In conclusion."));
+        expect(stripSummary("In conclusion.")).toBe("");
     });
 
     it("stripDictionaryQuestion вырезает добавление в словарь, но не вопрос о значении слова", () => {
@@ -127,8 +122,7 @@ describe("authorial prose filters", () => {
         // Вопрос о значении слова — нормальная проза репетитора, фильтр его не режет.
         const meaning = "What does this word mean? It delays things.";
         expect(stripDictionaryQuestion(meaning)).toBe(meaning);
-
-        expectNeutralLine(stripDictionaryQuestion("Add it to your vocabulary."));
+        expect(stripDictionaryQuestion("Add it to your vocabulary.")).toBe("");
     });
 
     it("stripPersonality вырезает личные комментарии и не трогает функциональную реплику", () => {
@@ -236,9 +230,32 @@ describe("код-фенсы и служебные строки", () => {
         expect(stripProseTask("Исправь ошибку в предложении. Look at the verb.")).toBe(
             "Look at the verb."
         );
+        expect(stripProseTask("Исправь ошибку в предложении.")).toBe("");
+    });
+});
 
-        const neutral = stripProseTask("Исправь ошибку в предложении.");
-        expect(NEUTRAL_LINES).toContain(neutral);
+// ARCHITECT: кириллические и испанские границы слов: \b не различает буквы этих алфавитов, поэтому паттерны
+// используют явные lookaround-границы — задание режется, а обратная связь нет (§ ТЗ-28).
+describe("локальные границы слов в фильтрах прозы", () => {
+    it("русское задание режется, а обратная связь не режется", () => {
+        expect(stripProseTask("Выберите правильный вариант.")).toBe("");
+        expect(stripProseTask("Это хороший ответ.")).toBe("Это хороший ответ.");
+    });
+
+    it("испанское задание режется", () => {
+        expect(stripProseTask("Elige la opción correcta.")).toBe("");
+    });
+
+    it("декларативное «That option is correct» сохраняется, а вопрос вырезается", () => {
+        expect(stripProseTask("That option is correct.")).toBe("That option is correct.");
+        expect(stripProseTask("Which option is correct?")).toBe("");
+    });
+
+    it("пустая после фильтра проза для ru даёт русскую строку", () => {
+        const ru = sanitizeTutorProse("Выберите правильный вариант.", null, "ru");
+
+        expect(ru.reply).toBe(NEUTRAL_LINES[9]);
+        expect(ru.sanitizedProse).toBe(true);
     });
 });
 

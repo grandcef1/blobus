@@ -670,6 +670,8 @@ export interface LessonDirectives {
     readonly wrap: boolean;
     /** S5 — закрепление: проверочные и собственные предложения без новых слов. */
     readonly review: boolean;
+    /** Сколько верных проверок закрепления ещё осталось: после двух проверочных заданий S5 больше их не даёт. */
+    readonly checksLeft: number;
     /** Ученик затронул запретную тему: одна нейтральная строка-редирект к уроку, без морали (§ канон). */
     readonly redirect: boolean;
     /** Ученик просит другое задание: тип активности уже сменён сервером, модель только подтверждает. */
@@ -762,16 +764,26 @@ export function turnDirectives(
         !errorGate &&
         progressionGate;
     // ARCHITECT: викторина обязательна с S2, а не только с практики: разминка уже несёт показанное слово.
-    const quizStage = state.stage === "S2" || state.stage === "S3" || state.stage === "S4";
+    // S5 — закрепление: пока проверки не собраны, ход несёт проверочное задание по правилу (§ ТЗ-28).
+    const quizStage =
+        state.stage === "S2" ||
+        state.stage === "S3" ||
+        state.stage === "S4" ||
+        state.stage === "S5";
     // ARCHITECT: викторина обязательна только когда есть материал: показанное слово (карточкой) или открытая
     // ошибка. Иначе ход несёт открытое задание, а скрытое слово ради квиза не вводится (§спец. 5, 6).
     const quizMaterial =
         state.rule.open_error !== null || state.words.some((word) => word.status !== "hidden");
+    const checksLeft = Math.max(0, CHECKS_IN_REVIEW - state.checks_done);
+    // ARCHITECT: в S5 проверочное задание даётся, пока не собраны две верные проверки; после них репетитор
+    // молчит о проверках и ведёт к итогу. Остальные этапы сохраняют правило «не реже двух ходов из трёх».
     const quizRequired =
         !wrap &&
         quizStage &&
         quizMaterial &&
-        (state.rule.open_error !== null || turnIndex % QUIZ_EVERY_TURNS !== 0);
+        (state.stage === "S5"
+            ? checksLeft > 0
+            : state.rule.open_error !== null || turnIndex % QUIZ_EVERY_TURNS !== 0);
     const scene = sceneById(state.seed);
     const position = seedPosition(state.seed);
     // ARCHITECT: вторая повторная ошибка закрывает спор: разбор правила уже был, дальше только факт и задача.
@@ -803,6 +815,7 @@ export function turnDirectives(
         warning: (pacing === "TIGHT" || pacing === "FINAL") && pacing !== state.pacing_mode,
         wrap,
         review: state.stage === "S5" && !wrap,
+        checksLeft,
         reviewAnnounce: state.stage === "S5" && !wrap && !state.goal_announced,
         redirect: moderation.redirect,
         changeTask: moderation.changeTask,

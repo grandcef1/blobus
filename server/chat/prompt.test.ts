@@ -104,3 +104,52 @@ describe("buildSystemPrompt", () => {
         expect(text).not.toContain("SECRET_HISTORY_SENTINEL");
     });
 });
+
+// ARCHITECT: промпт и движок не противоречат друг другу: при открытой задаче модель не получает директив нового
+// задания и слова, служебный вопрос требует прямого ответа, followUp всегда null, а мёртвой ветки wrap в промпте
+// нет — на итоговом ходу модель не вызывается (§ ТЗ-28).
+describe("согласованность промпта и движка", () => {
+    const OPEN_TASK: PromptTurn = {
+        phase: "awaiting_user",
+        task: {
+            kind: "open",
+            messageId: "00000000-0000-4000-8000-000000000000",
+            prompt: "Describe your morning.",
+            attempts: 0,
+            quizType: null,
+        },
+        cyrillic: false,
+        start: false,
+    };
+
+    it("при открытой задаче запрещает новое задание и слово и не требует викторину", () => {
+        const text = prompt(turnDirectives(stateAt(3), 3), OPEN_TASK);
+
+        expect(text).toContain("новое задание и новое слово урока не выдавай");
+        expect(text).not.toContain("Ход обязан нести викторину типа");
+        expect(text).not.toContain("Активной задачи нет");
+    });
+
+    it("служебный вопрос требует прямого ответа в прозе", () => {
+        const text = prompt(
+            turnDirectives(stateAt(3), 3, { redirect: false, changeTask: false, meta: true }),
+            IDLE_TURN
+        );
+
+        expect(text).toContain("ответь на него прямо одной строкой в прозе");
+    });
+
+    it("followUp всегда null и не требуется от модели", () => {
+        const text = prompt(turnDirectives(stateAt(3), 3), IDLE_TURN);
+
+        expect(text).toContain("followUp всегда null");
+        expect(text).not.toContain("полем followUp");
+    });
+
+    it("на итоговом ходу мёртвой ветки wrap в промпте нет", () => {
+        const text = prompt(turnDirectives(stateAt(0), 0), IDLE_TURN);
+
+        expect(text).not.toContain("Это последний ход урока");
+        expect(text).not.toContain("вопросов не задавай");
+    });
+});

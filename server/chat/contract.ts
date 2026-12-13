@@ -154,12 +154,19 @@ export const NEUTRAL_LINES = [
     "Интересно услышать твой вариант.",
 ] as const;
 
+// ARCHITECT: границы слова для русских и испанских паттернов: \b не работает с кириллицей и диакритикой, поэтому
+// слово ограничивается соседними буквами явно — иначе «вариант» ловил бы «варианты» лишь случайно, а «опция»
+// внутри «опционный» считалась бы заданием (§ ТЗ-28).
+function localeWordPattern(source: string): RegExp {
+    return new RegExp(`(?<![a-zа-яёáéíóúñü])${source}(?![a-zа-яёáéíóúñü])`, "iu");
+}
+
 // ARCHITECT: многоязычные паттерны авторской прозы моделей — задания, итоги, словарные вопросы, личное.
 // Модель не должна пересказывать задания и подводить итоги текстом (§ ТЗ-10).
 const PROSE_TASK_PATTERNS = [
     // Задания на выбор (английский)
     /\b(please\s+)?(choose|select|pick)\s+(the\s+)?(correct|right|proper)\s+(one|answer|option|word|form)\b/i,
-    /\b(which\s+)?(one|option|word)\s+(is\s+)?(correct|right|appropriate)\b/i,
+    /\b(which|what)\s+(one|option|word)\s+(is\s+)?(correct|right|appropriate)\b/i,
     /\b(make|take)\s+your\s+choice\b/i,
     /\bmark\s+your\s+answer\b/i,
     // Задания на пропуск (английский)
@@ -170,14 +177,14 @@ const PROSE_TASK_PATTERNS = [
     /\b(put|arrange|order)\s+the\s+words\s+(in\s+)?(correct|right|proper)\s+order\b/i,
     /\b(reorder|rearrange)\s+the\s+(words|sentence)\b/i,
     // Испанские паттерны
-    /\b(elige|selecciona|marca)\s+(la\s+)?opción\s+(correcta|adecuada)\b/iu,
-    /\b(completa|rellena)\s+el\s+(espacio|hueco)\b/iu,
-    /\b(coloca|ordena)\s+las\s+palabras\s+(en\s+)?orden\b/iu,
+    localeWordPattern("(elige|selecciona|marca)\\s+(la\\s+)?opción\\s+(correcta|adecuada)"),
+    localeWordPattern("(completa|rellena)\\s+el\\s+(espacio|hueco)"),
+    localeWordPattern("(coloca|ordena)\\s+las\\s+palabras\\s+(en\\s+)?orden"),
     // Русские паттерны
-    /\b(выберите|отметьте|укажите)\s+(правильный|корректный)\s+(вариант|ответ)\b/iu,
-    /\b(заполните|вставьте)\s+(пропуск|пробел)\b/iu,
-    /\b(расставьте|упорядочите)\s+слова\s+(в\s+)?правильном\s+порядке\b/iu,
-    /^(исправь|исправьте)\s+ошибку/iu,
+    localeWordPattern("(выберите|отметьте|укажите)\\s+(правильный|корректный)\\s+(вариант|ответ)"),
+    localeWordPattern("(заполните|вставьте)\\s+(пропуск|пробел)"),
+    localeWordPattern("(расставьте|упорядочите)\\s+слова\\s+(в\\s+)?правильном\\s+порядке"),
+    localeWordPattern("^(исправь|исправьте)\\s+ошибку"),
     /use the target words/i,
 ] as const;
 
@@ -188,14 +195,14 @@ const SUMMARY_PHRASES = [
     /\b(in\s+)?conclusion\b/i,
     /\ball\s+in\s+all\b/i,
     // Русские подводящие фразы
-    /\bзавершая\b/iu,
-    /\bподводя\s+итоги?\b/iu,
-    /\bв\s+итоге\b/iu,
+    localeWordPattern("завершая"),
+    localeWordPattern("подводя\\s+итоги?"),
+    localeWordPattern("в\\s+итоге"),
     // Испанские подводящие фразы
-    /\ben\s+resumen\b/iu,
-    /\bpara\s+resumir\b/iu,
-    /\ben\s+conclusión\b/iu,
-    /\bresumiendo\b/iu,
+    localeWordPattern("en\\s+resumen"),
+    localeWordPattern("para\\s+resumir"),
+    localeWordPattern("en\\s+conclusión"),
+    localeWordPattern("resumiendo"),
 ] as const;
 
 // ARCHITECT: stripDictionaryQuestion удаляет только предложения добавить слово в словарь,
@@ -207,13 +214,13 @@ const DICTIONARY_ADDITION_PATTERNS = [
     /\binclude\s+.*\s+in\s+(your\s+)?(vocabulary|dictionary)\b/i,
     /\b(add|note)\s+.*\s+as\s+a\s+new\s+vocabulary\s+item\b/i,
     // Русские предложения добавить в словарь
-    /\bдобавь\s+(слово|термин)\s+в\s+(свой\s+)?словарь\b/iu,
-    /\bзапиши\s+.*\s+в\s+(свой\s+)?(словарь|заметки)\b/iu,
-    /\b(внеси|добавь)\s+.*\s+в\s+список\s+слов\b/iu,
+    localeWordPattern("добавь\\s+(слово|термин)\\s+в\\s+(свой\\s+)?словарь"),
+    localeWordPattern("запиши\\s+.*\\s+в\\s+(свой\\s+)?(словарь|заметки)"),
+    localeWordPattern("(внеси|добавь)\\s+.*\\s+в\\s+список\\s+слов"),
     // Испанские предложения добавить в словарь
-    /\bañade\s+(la\s+)?(palabra|término)\s+a\s+tu\s+diccionario\b/iu,
-    /\bpon\s+.*\s+en\s+tu\s+(lista\s+de\s+)?vocabulario\b/iu,
-    /\b(incluye|anota)\s+.*\s+en\s+tu\s+diccionario\b/iu,
+    localeWordPattern("añade\\s+(la\\s+)?(palabra|término)\\s+a\\s+tu\\s+diccionario"),
+    localeWordPattern("pon\\s+.*\\s+en\\s+tu\\s+(lista\\s+de\\s+)?vocabulario"),
+    localeWordPattern("(incluye|anota)\\s+.*\\s+en\\s+tu\\s+diccionario"),
 ] as const;
 
 const PERSONALITY_PATTERNS = [
@@ -224,18 +231,19 @@ const PERSONALITY_PATTERNS = [
     /\bI\s+(really|truly|sincerely)\s+(hope|wish|think)\b/i,
     /\b(as\s+a|from)\s+(your|your\s+personal)\s+tutor\b/i,
     // Испанские личные комментарии
-    /\b(mi|tu)\s+(tutor|profesor|maestro)\b/iu,
-    /\b(estoy|soy)\s+(aquí|feliz|content[oa])\s+(para|de)\b/iu,
-    /\bespero\s+que\b/iu,
+    localeWordPattern("(mi|tu)\\s+(tutor|profesor|maestro)"),
+    localeWordPattern("(estoy|soy)\\s+(aquí|feliz|content[oa])\\s+(para|de)"),
+    localeWordPattern("espero\\s+que"),
     // Русские личные комментарии
-    /\b(я|твой|тво[йея])\s+(репетитор|учитель|преподаватель)\b/iu,
-    /\b(надеюсь|желаю|хочу)(сь)?\s+(\w+\s+)?(от\s+вас|для\s+вас|вам)\b/iu,
-    /\bя\s+(здесь|рад[а]?)\s+(помочь|быть)\b/iu,
+    localeWordPattern("(я|твой|тво[йея])\\s+(репетитор|учитель|преподаватель)"),
+    localeWordPattern("(надеюсь|желаю|хочу)(сь)?\\s+(\\w+\\s+)?(от\\s+вас|для\\s+вас|вам)"),
+    localeWordPattern("я\\s+(здесь|рад[а]?)\\s+(помочь|быть)"),
 ] as const;
 
 /**
  * Фильтр авторской прозы задания: вырезает предложения с просьбами выполнить задание,
- * оставляя только нейтральное сопровождение. Многоязычное детектирование по паттернам.
+ * оставляя только нейтральное сопровождение. Многоязычное детектирование по паттернам. Пустой результат
+ * возвращается пустым: заглушку по локали подставляет sanitizeTutorProse (§ ТЗ-28).
  */
 export function stripProseTask(text: string): string {
     const lines = text.split(/\r?\n/);
@@ -259,18 +267,12 @@ export function stripProseTask(text: string): string {
         if (joined !== "") valid.push(joined);
     }
 
-    const cleaned = valid.join("\n").trim();
-    if (cleaned === "") {
-        const index = Math.floor(Date.now() / 1000) % NEUTRAL_LINES.length;
-        return NEUTRAL_LINES[index] ?? NEUTRAL_LINES[0];
-    }
-
-    return cleaned;
+    return valid.join("\n").trim();
 }
 
 /**
- * Фильтр авторских итогов: удаляет подводящие фразы, оставляя суть.
- * Если после фильтрации остаётся пустота — возвращает случайную нейтральную строку.
+ * Фильтр авторских итогов: удаляет подводящие фразы, оставляя суть. Пустой результат возвращается пустым:
+ * заглушку по локали подставляет sanitizeTutorProse (§ ТЗ-28).
  */
 export function stripSummary(text: string): string {
     const lines = text.split(/\r?\n/);
@@ -291,48 +293,31 @@ export function stripSummary(text: string): string {
         if (joined !== "") valid.push(joined);
     }
 
-    const cleaned = valid.join("\n").trim();
-    if (cleaned === "") {
-        const index = Math.floor(Date.now() / 1000) % NEUTRAL_LINES.length;
-        return NEUTRAL_LINES[index] ?? NEUTRAL_LINES[0];
-    }
-
-    return cleaned;
+    return valid.join("\n").trim();
 }
 
 /**
  * Фильтр словарных предложений: вырезает только предложения добавить слово в словарь,
  * а не вопросы о значении слова. Обработка построчная, как у остальных фильтров прозы: перевод открытой задачи
- * и строка модерации идут отдельными строками и не склеиваются (§ ТЗ-9). Если предложение было основным
- * содержанием — возвращает нейтральный промпт из банка.
+ * и строка модерации идут отдельными строками и не склеиваются (§ ТЗ-9). Пустой результат возвращается пустым:
+ * заглушку по локали подставляет sanitizeTutorProse (§ ТЗ-28).
  */
 export function stripDictionaryQuestion(text: string): string {
-    let hadDictionary = false;
     const kept: string[] = [];
 
     for (const line of text.split(/\r?\n/)) {
         const sentences = line.split(SENTENCE_BREAK).filter((sentence) => {
             const trimmed = sentence.trim();
             const cleanedSentence = trimmed.replace(/[.,;:!?]+$/, "");
-            const isDictAdd = DICTIONARY_ADDITION_PATTERNS.some((pattern) =>
-                pattern.test(cleanedSentence)
-            );
-            hadDictionary ||= isDictAdd;
-            return !isDictAdd;
+
+            return !DICTIONARY_ADDITION_PATTERNS.some((pattern) => pattern.test(cleanedSentence));
         });
         const joined = sentences.join(" ").trim();
 
         if (joined !== "") kept.push(joined);
     }
 
-    const filtered = kept.join("\n").trim();
-
-    if (filtered === "" && hadDictionary) {
-        const index = Math.floor(Date.now() / 1000) % NEUTRAL_LINES.length;
-        return NEUTRAL_LINES[index] ?? NEUTRAL_LINES[0];
-    }
-
-    return filtered;
+    return kept.join("\n").trim();
 }
 
 /**

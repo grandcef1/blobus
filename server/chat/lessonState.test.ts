@@ -470,6 +470,32 @@ describe("викторины", () => {
         expect(turnDirectives(broken, 18).quizRequired).toBe(true);
     });
 
+    it("S5 несёт проверочные задания, пока не собраны две проверки", () => {
+        const material = stateAt(20, {
+            stage: "S5",
+            checks_done: 0,
+            words: stateAt(20).words.map((word, index) =>
+                index === 0 ? { ...word, status: "introduced" as const } : word
+            ),
+        });
+        const open = turnDirectives(material, 20);
+
+        // Две проверки впереди и материал есть: ход обязан нести проверочное задание по правилу.
+        expect(open.checksLeft).toBe(2);
+        expect(open.quizRequired).toBe(true);
+
+        // Проверки собраны: проверочных заданий больше нет, репетитор ведёт к итогу.
+        const done = turnDirectives({ ...material, checks_done: 2 }, 20);
+
+        expect(done.checksLeft).toBe(0);
+        expect(done.quizRequired).toBe(false);
+
+        // Без материала (все слова скрыты) проверочного задания нет и в S5.
+        expect(turnDirectives({ ...material, words: stateAt(20).words }, 20).quizRequired).toBe(
+            false
+        );
+    });
+
     it("тип викторины берётся по виду ошибки, а третий повтор заменяется ротацией", () => {
         const mapped = (errorType: "tense" | "form" | "order"): string =>
             applyTurn(
@@ -993,7 +1019,8 @@ describe("промпт", () => {
         // S0 — служебный старт: первый ход урока всегда крючок S1.
         expect(prompt).toContain("LESSON_STATE: stage=S1");
         expect(prompt).toContain(`до ${WORD_LIMITS.FINAL.first} слов`);
-        expect(prompt).toContain("2-6 слов");
+        // ARCHITECT: вторая часть хода серверная: от модели followUp не требуется, поле всегда null (§ ТЗ-28).
+        expect(prompt).toContain("followUp всегда null");
         expect(prompt).toContain("эмодзи запрещены");
         expect(prompt).toContain("Маркер обязателен всегда");
         expect(prompt).toContain("Похвала — не больше одного придаточного");
@@ -1002,7 +1029,7 @@ describe("промпт", () => {
         expect(EMOJI.test(prompt)).toBe(false);
     });
 
-    it("на итоговом ходу просит подводку, а при closeArgument — без повторного разбора", () => {
+    it("на итоговом ходу ветки wrap нет, а при closeArgument — без повторного разбора", () => {
         const practiceState = stateAt(20, { stage: "S3", turn_index: 1 });
         const practice = promptFor(
             turnDirectives(
@@ -1020,8 +1047,10 @@ describe("промпт", () => {
 
         const wrap = promptFor(turnDirectives(stateAt(0), 0));
 
-        expect(wrap).toContain("последний ход урока");
-        expect(wrap).toContain("вопросов не задавай");
+        // ARCHITECT: на итоговом ходу модель не вызывается, поэтому ветки wrap в промпте нет: ни подводки,
+        // ни запрета вопросов, ни примера ответа — мёртвый код удалён (§ ТЗ-28).
+        expect(wrap).not.toContain("Это последний ход урока");
+        expect(wrap).not.toContain("Пример ответа для задания");
 
         const repeated = stateAt(10, {
             stage: "S3",

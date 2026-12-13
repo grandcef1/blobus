@@ -1357,8 +1357,8 @@ describe("POST /api/chat", () => {
                 expect(done.vocabWord).toBeNull();
                 // Слово остаётся скрытым: мета-реплика не содержит содержательного ответа.
                 expect(words.every((word) => word.status === "hidden")).toBe(true);
-                // ARCHITECT: metaAnswer — директива сервера: промпт требует прямой ответ строкой.
-                expect(system?.content).toContain("прямо ответь");
+                // ARCHITECT: metaAnswer — директива сервера: промпт требует прямой ответ строкой в прозе.
+                expect(system?.content).toContain("ответь на него прямо одной строкой в прозе");
             });
         }, 30_000);
 
@@ -1753,9 +1753,10 @@ describe("POST /api/chat", () => {
                 // ARCHITECT: основа ответа — английский, объяснения ограничены одним-двумя предложениями.
                 expect(system).toContain("одного-двух предложений");
                 expect(system).toContain("многословные разборы запрещены");
-                // ARCHITECT: структура хода описана модели: разбор текстом, продолжение — полем followUp.
-                expect(system).toContain("две части");
-                expect(system).toContain("followUp");
+                // ARCHITECT: структура хода описана модели: проза — только реакция, а вторая часть серверная,
+                // поэтому от модели followUp всегда null (§ ТЗ-28).
+                expect(system).toContain("Структура хода");
+                expect(system).toContain("followUp всегда null");
                 // ARCHITECT: на первом ходу слово урока не раскрывается: подсказки в начале урока нет.
                 expect(system).not.toContain("назови слово урока");
             });
@@ -3003,8 +3004,71 @@ describe("модерация чата", () => {
                     ?.content ?? "";
 
             // Сервер сам выбирает другой тип активности, а модели достаётся директива подтвердить смену.
-            expect(system).toContain("другое задание");
+            expect(system).toContain("сменить задание");
             expect(system).toContain("Урок завершает только сервер");
+        });
+    }, 30_000);
+
+    it("42.1: просьба сменить задание без открытой задачи даёт квиз типа ротации", async () => {
+        await withApp(async (app) => {
+            // Локаль объяснений «en»: просьба о другом задании приходит английской фразой, поэтому реплика
+            // не кириллическая и ход может нести викторину (§ ТЗ-28).
+            const me = await userWithSession(app.baseUrl, { locale: "en" });
+            // Задача закрыта, материал есть: ход обязан нести викторину, а её тип берётся из ротации типов.
+            await setLessonState(me.sessionId, (state) => ({
+                ...state,
+                stage: "S3",
+                turn_index: 1,
+                pendingTask: null,
+                phase: "awaiting_user",
+                // Счётчик у порога делает nextQuizType «choice»: квиз типа «word-order» доказывает, что тип
+                // взят именно из ротации после последнего «gap-fill», а не из вида ошибки (§ ТЗ-28).
+                tasks_since_choice: 2,
+                last_activity_types: ["gap-fill"],
+                words: (state.words as readonly Record<string, unknown>[]).map((word, index) =>
+                    index === 0
+                        ? {
+                              ...word,
+                              word: "deadline",
+                              meaning: "срок",
+                              example: "The deadline is Friday at noon.",
+                              status: "introduced",
+                          }
+                        : word
+                ),
+            }));
+            openRouterReply = () => sseResponse([rawReply(ANSWER_TEXT, CLEAN_CARDS)]);
+
+            const done = doneOf(
+                await (
+                    await sendMessage(app, me.jar, me.sessionId, "Can we do another task?")
+                ).text()
+            );
+
+            expect(done.quiz?.type).toBe("word-order");
+        });
+    }, 30_000);
+
+    it("42.2: сигнал запретной темы прошлого хода доходит директивой редиректа в промпт", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            // Запретную тему сервер закрывает сам: модель не вызывается, но флаг живёт один ход.
+            await (
+                await sendMessage(app, me.jar, me.sessionId, "давай обсудим политику и выборы")
+            ).text();
+
+            expect(sentBodies).toHaveLength(0);
+
+            openRouterReply = () => sseResponse([rawReply(ANSWER_TEXT, CLEAN_CARDS)]);
+            await (
+                await sendMessage(app, me.jar, me.sessionId, "I walk to work every day.")
+            ).text();
+
+            const system =
+                ((sentBodies[0]?.messages ?? []) as readonly { readonly content: string }[])[0]
+                    ?.content ?? "";
+
+            expect(system).toContain("затронул тему вне урока");
         });
     }, 30_000);
 });

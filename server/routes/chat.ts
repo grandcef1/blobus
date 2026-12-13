@@ -72,6 +72,7 @@ import {
     quizWordIn,
     readLessonDocument,
     resolveLessonQuiz,
+    rotationAfter,
     turnDirectives,
     turnsLeftFor,
     verifyQuizAnswer,
@@ -1678,9 +1679,11 @@ export function createChatRouter(options: {
         });
         // ARCHITECT: просьбу сменить задание сервер видит по лексикону до модели, поэтому директива попадает в
         // промпт этого же хода; флаг модели доедет следующему ходу через состояние (§ канон ТЗ-7).
+        // ARCHITECT: сигнал модерации прошлого хода (редирект запретной темы, смена задания от модели) доходит до
+        // промпта следующего хода через state.moderation: сигнал модели приходит после сборки её же промпта (§ ТЗ-28).
         const directives = turnDirectives(state, turnsLeft, {
-            redirect: false,
-            changeTask: verdict.changeTask,
+            ...state.moderation,
+            changeTask: state.moderation.changeTask || verdict.changeTask,
             meta: verdict.meta,
         });
         // ARCHITECT: ход паузы и ход запретной темы обслуживает сервер: модель не вызывается вовсе, поэтому
@@ -2184,7 +2187,11 @@ export function createChatRouter(options: {
             const lessonWord = directives.nextWord;
             const errorType = errorCorrection === null ? null : errorCorrection.errorType;
             const modelQuiz = cards === null ? null : cards.quiz;
-            const requiredQuizType = nextQuizType(state, errorType);
+            // ARCHITECT: просьбу сменить задание исполняет ротация типов: на этом же ходу квиз берёт тип из
+            // ротации, а не из вида ошибки — иначе новый квиз повторял бы последний использованный тип (§ ТЗ-28).
+            const requiredQuizType = verdictAfter.changeTask
+                ? rotationAfter(state.last_activity_types)
+                : nextQuizType(state, errorType);
             const quizWanted = !cyrillic && (directives.quizRequired || hasError);
             const offTopic = isOffTopic(message);
             // ARCHITECT: карточку после ошибки строит сервер по банку паттернов (patternOf → patternQuiz), а не по

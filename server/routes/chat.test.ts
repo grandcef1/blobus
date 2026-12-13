@@ -7,6 +7,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { DEFAULT_MODEL_FALLBACK, DEFAULT_MODEL_PRIMARY } from "../ai/openrouter.ts";
 import { CARDS_MARKER } from "../chat/contract.ts";
+import { pickSeed } from "../chat/lessonCatalog.ts";
+import { seedIndex } from "../chat/lessonState.ts";
+import { trackFor } from "../chat/roadmap.ts";
 import { COOKIE_NAMES, configureCookies } from "../cookies.ts";
 import type { Json } from "../database.types.ts";
 import { createAdminClient, createAnonClient, readLocalStack } from "../test-stack.ts";
@@ -3678,4 +3681,256 @@ describe("старт нового урока и продление", () => {
             expect(Number(after?.rev ?? 0)).toBe(1);
         });
     }, 30_000);
+});
+
+// ARCHITECT: ТЗ-31 — совместимость legacy-строки, честная тема финала и разряженные сцены: все три проверки
+// опираются на факты строк lessons, поэтому идут по реальному HTTP на локальном стеке (§16.14).
+describe("ТЗ-31: совместимость, честная тема и разряженные сцены", () => {
+    /** Документ последнего урока сессии: план карточки цели и состояние движка. */
+    async function documentOf(sessionId: string): Promise<{
+        readonly id: string;
+        readonly plan: Record<string, unknown>;
+        readonly state: Record<string, unknown>;
+    } | null> {
+        const { data, error } = await createAdminClient()
+            .from("lessons")
+            .select("id, plan")
+            .eq("session_id", sessionId)
+            .order("started_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+        if (error !== null) throw error;
+        if (data === null) return null;
+
+        const document = data.plan as {
+            readonly plan?: Record<string, unknown>;
+            readonly state?: Record<string, unknown>;
+        } | null;
+
+        return { id: data.id, plan: document?.plan ?? {}, state: document?.state ?? {} };
+    }
+
+    /** Убирает rev из состояния урока: так выглядит строка, записанная до конфликт-безопасной записи. */
+    async function deleteLessonRev(sessionId: string): Promise<void> {
+        const admin = createAdminClient();
+        const row = await admin
+            .from("lessons")
+            .select("id, plan")
+            .eq("session_id", sessionId)
+            .order("started_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+        if (row.error !== null) throw row.error;
+        if (row.data === null) throw new Error("урок не найден");
+
+        const document = row.data.plan as {
+            readonly plan?: unknown;
+            readonly state?: Record<string, unknown>;
+        };
+        const state: Record<string, unknown> = { ...(document.state ?? {}) };
+
+        delete state.rev;
+
+        const updated = await admin
+            .from("lessons")
+            .update({ plan: { plan: document.plan as Json, state: state as Json } as Json })
+            .eq("id", row.data.id);
+
+        if (updated.error !== null) throw updated.error;
+    }
+
+    /** Дописывает урок с заданной сценой и временем старта: копия плана, состояние с подменённым seed. */
+    async function seedLesson(
+        sessionId: string,
+        seed: string,
+        startedAt: string,
+        closed: boolean
+    ): Promise<void> {
+        const base = await documentOf(sessionId);
+
+        if (base === null) throw new Error("нет исходного урока для копии плана");
+
+        const inserted = await createAdminClient()
+            .from("lessons")
+            .insert({
+                session_id: sessionId,
+                daily_minutes: 20,
+                started_at: startedAt,
+                plan: {
+                    plan: base.plan as Json,
+                    state: {
+                        ...base.state,
+                        seed,
+                        opening: null,
+                        closed,
+                        wrap_offer: false,
+                    } as Json,
+                } as Json,
+            });
+
+        if (inserted.error !== null) throw inserted.error;
+    }
+
+    /** Сцены последних пяти уроков пользователя — тот же отбор, что у recentLessonMemory роутера. */
+    async function lastFiveSeeds(userId: string): Promise<string[]> {
+        const { data, error } = await createAdminClient()
+            .from("lessons")
+            .select("plan, sessions!inner(user_id)")
+            .eq("sessions.user_id", userId)
+            .order("started_at", { ascending: false })
+            .limit(5);
+
+        if (error !== null) throw error;
+
+        const seeds: string[] = [];
+
+        for (const row of data ?? []) {
+            const document = row.plan as { readonly state?: { readonly seed?: unknown } } | null;
+            const seed = document?.state?.seed;
+
+            if (typeof seed === "string") seeds.push(seed);
+        }
+
+        return seeds;
+    }
+
+    it("55: legacy-строка без rev переживает первый ход и становится защищённой", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+
+            await deleteLessonRev(me.sessionId);
+
+            expect((await dbLessonState(me.sessionId))?.rev).toBeUndefined();
+
+            const response = await sendMessage(app, me.jar, me.sessionId, MESSAGE);
+
+            expect(response.status).toBe(200);
+            await response.text();
+
+            // Первый ход после деплоя записался: урок не потерян, а ревизия стала 1 — дальше строка защищена.
+            expect(Number((await dbLessonState(me.sessionId))?.rev ?? 0)).toBe(1);
+        });
+    }, 30_000);
+
+    it("56: wrap nextTopic освоенного урока уходит к следующей неосвоенной теме", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            const rule = (await documentOf(me.sessionId))?.plan.rule as string;
+            const track = trackFor("ru", "B1", "speaking");
+
+            // Итог достигнут, правило освоено: тема финала не повторяет текущую.
+            await setLessonState(me.sessionId, (state) => ({
+                ...state,
+                stage: "S6",
+                closed: false,
+                wrap_offer: false,
+                rule: {
+                    ...(state.rule as Record<string, unknown>),
+                    correct_total: 4,
+                    correct_streak: 2,
+                    mastered: true,
+                },
+            }));
+
+            const done = doneOf(await (await sendMessage(app, me.jar, me.sessionId, "ok")).text());
+            const nextTopic = (done.plan as unknown as { readonly nextTopic: string | null })
+                .nextTopic;
+
+            expect(nextTopic).not.toBeNull();
+            expect(nextTopic).not.toBe(rule);
+            expect(nextTopic).toBe(track[track.indexOf(rule) + 1]);
+        });
+    }, 30_000);
+
+    it("57: wrap nextTopic неосвоенного повтора не обещает закрепление дважды", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            const rule = (await documentOf(me.sessionId))?.plan.rule as string;
+            const track = trackFor("ru", "B1", "speaking");
+
+            // Первый урок закрыт неосвоенным: второй урок идёт закреплением той же темы.
+            await setLessonState(me.sessionId, (state) => ({
+                ...state,
+                closed: true,
+                rule: { ...(state.rule as Record<string, unknown>), mastered: false },
+            }));
+            await setEntitlements(me.id, { daily_lessons_limit: 5, monthly_lessons_limit: 60 });
+
+            const second = randomUUID();
+            const created = await createAdminClient()
+                .from("sessions")
+                .insert({ id: second, user_id: me.id, tutor_id: "miya", mode: "speaking" });
+
+            if (created.error !== null) throw created.error;
+
+            await (await sendMessage(app, me.jar, second, MESSAGE)).text();
+
+            expect((await documentOf(second))?.plan.rule).toBe(rule);
+
+            // Второй урок (повтор) — на финале: тема не равна текущей и уходит к следующей неосвоенной.
+            await setLessonState(second, (state) => ({
+                ...state,
+                stage: "S6",
+                closed: false,
+                wrap_offer: false,
+                rule: { ...(state.rule as Record<string, unknown>), mastered: false },
+            }));
+
+            const done = doneOf(await (await sendMessage(app, me.jar, second, "ok")).text());
+            const nextTopic = (done.plan as unknown as { readonly nextTopic: string | null })
+                .nextTopic;
+
+            expect(nextTopic).not.toBe(rule);
+            expect(nextTopic).toBe(track[track.indexOf(rule) + 1]);
+        });
+    }, 60_000);
+
+    it("58: индекс сцены берётся из полного числа уроков, а не из длины последних пяти", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+
+            await setEntitlements(me.id, { daily_lessons_limit: 5, monthly_lessons_limit: 60 });
+
+            // Открытие исходного урока обнуляем: тогда сцена нового урока — чистый pickSeed без сдвига по вопросу.
+            await setLessonState(me.sessionId, (state) => ({
+                ...state,
+                opening: null,
+                closed: true,
+            }));
+
+            // Пять «прошлых» уроков с заданными сценами: полное число уроков пользователя — шесть.
+            const seeds = ["newsroom", "warehouse", "dance-school", "beach-patrol", "night-shift"];
+            const now = Date.now();
+
+            for (let index = 0; index < seeds.length; index += 1)
+                await seedLesson(
+                    me.sessionId,
+                    seeds[index] as string,
+                    new Date(now - (index + 1) * 60_000).toISOString(),
+                    true
+                );
+
+            const lastFive = await lastFiveSeeds(me.id);
+            const created = await postJson(
+                app.baseUrl,
+                "/api/chat/lesson",
+                { sessionId: me.sessionId },
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+
+            expect(created.status).toBe(201);
+
+            const scene = (await documentOf(me.sessionId))?.state.seed as string;
+            const expected = pickSeed(seedIndex("B1", "speaking", 6), lastFive);
+            // Усечённый индекс (длина списка, максимум пять) дал бы другую сцену — значит взят полный счёт.
+            const truncated = pickSeed(seedIndex("B1", "speaking", 5), lastFive);
+
+            for (const seed of lastFive) expect(scene).not.toBe(seed);
+            expect(scene).toBe(expected.id);
+            expect(scene).not.toBe(truncated.id);
+        });
+    }, 60_000);
 });

@@ -414,6 +414,20 @@ export function readLessonState(value: unknown): LessonState | null {
     return parsed.success ? parsed.data : null;
 }
 
+// ARCHITECT: колонка фильтра обновления — одна на обе формы условия: ревизия лежит в jsonb документа урока.
+export const LESSON_REV_COLUMN = "plan->state->>rev";
+
+/**
+ * Условие обновления состояния по ревизии (§ ТЗ-30, § ТЗ-31): при rev 0 фильтр терпит и legacy-строку без rev
+ * (null), и явный 0 — поэтому первый ход после деплоя не теряет старый урок; дальше запись идёт по точной rev,
+ * и параллельный писатель получает пустое обновление. legacy=true — путь обновления обязан использовать .or().
+ */
+export function stateRevFilter(rev: number): { readonly legacy: boolean; readonly value: string } {
+    return rev <= 0
+        ? { legacy: true, value: `${LESSON_REV_COLUMN}.is.null,${LESSON_REV_COLUMN}.eq.0` }
+        : { legacy: false, value: String(rev) };
+}
+
 /** Документ урока: план карточки цели и состояние хода. */
 export interface LessonDocument {
     readonly plan: LessonPlan;

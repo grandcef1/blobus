@@ -39,6 +39,7 @@ import {
     readLessonState,
     recordQuizOutcome,
     resolveLessonQuiz,
+    stateRevFilter,
     toWordViews,
     tokensPerTurn,
     turnDirectives,
@@ -943,6 +944,28 @@ describe("документ урока", () => {
         expect(legacy?.state).toBeNull();
         expect(readLessonDocument({ plan: PLAN, extra: 1 })).toBeNull();
         expect(readLessonDocument(null)).toBeNull();
+    });
+});
+
+// ARCHITECT: совместимость legacy-строки при конфликт-безопасной записи: урок без rev читается как rev 0, а
+// фильтр обновления для rev 0 ловит и null, и 0 — первый ход после деплоя старый урок не теряет (§ ТЗ-31).
+describe("совместимость ревизии состояния", () => {
+    it("строка без rev читается как rev 0: legacy-урок не теряет прогресс", () => {
+        const legacy: Record<string, unknown> = { ...stateAt(20) };
+
+        delete legacy.rev;
+
+        expect(readLessonState(legacy)?.rev).toBe(0);
+    });
+
+    it("при rev 0 фильтр ловит и null, и 0, а при rev > 0 — точную ревизию", () => {
+        // Legacy-строка: обновление идёт через .or() и принимает и отсутствующую rev, и явный ноль.
+        expect(stateRevFilter(0).legacy).toBe(true);
+        expect(stateRevFilter(0).value).toBe("plan->state->>rev.is.null,plan->state->>rev.eq.0");
+
+        // После первого хода строка защищена точной ревизией: параллельный писатель с прежней rev не пройдёт.
+        expect(stateRevFilter(1)).toEqual({ legacy: false, value: "1" });
+        expect(stateRevFilter(3)).toEqual({ legacy: false, value: "3" });
     });
 });
 

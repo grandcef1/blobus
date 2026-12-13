@@ -184,6 +184,25 @@ export function buildRoadmap(input: RoadmapInput): PlanRoadmap {
     };
 }
 
+/**
+ * Тема следующего урока на момент финала: считается по фактической освоенности текущего урока и истории прошлых
+ * занятий, а не по обещанию, зафиксированному на старте (§ ТЗ-31). Текущий урок входит в историю первым с его
+ * реальной освоенностью: неосвоенная тема уступает следующей неосвоенной и не обещается повторно.
+ */
+export function nextTopicAfter(
+    locale: PlanLocale,
+    level: LessonLevel,
+    mode: LessonMode,
+    currentRule: string,
+    mastered: boolean,
+    past: readonly RoadmapLesson[]
+): string {
+    return pickRule(trackFor(locale, level, mode), [
+        { rule: currentRule, mastered, weakPatterns: [], words: [] },
+        ...past,
+    ]);
+}
+
 export interface RoadmapLoadInput {
     readonly userId: string;
     readonly level: LessonLevel;
@@ -191,25 +210,29 @@ export interface RoadmapLoadInput {
     readonly locale: PlanLocale;
 }
 
+/** Прошлый урок с id строки: текущий урок исключается по нему при расчёте темы итога (§ ТЗ-31). */
+export interface RoadmapHistoryLesson extends RoadmapLesson {
+    readonly id: string;
+}
+
 /**
- * Дорожная карта по истории ученика: освоенность правил, слабые паттерны и слова прошлых уроков плюс его
- * словарь. Чтение идёт сервисным клиентом после проверки владения сессией (§16.5), а битая строка истории
- * пропускается: чужой записи урок не падает (§16.13).
+ * История уроков глазами карты: свежие первыми, с id строки. Чтение идёт сервисным клиентом после проверки
+ * владения сессией, а битая строка пропускается: чужой записи урок не падает (§16.5, §16.13).
  */
-export async function loadRoadmap(
+export async function loadRoadmapLessons(
     client: ServiceClient,
     input: RoadmapLoadInput
-): Promise<PlanRoadmap> {
+): Promise<RoadmapHistoryLesson[]> {
     const lessons = await client
         .from("lessons")
-        .select("plan, sessions!inner(user_id)")
+        .select("id, plan, sessions!inner(user_id)")
         .eq("sessions.user_id", input.userId)
         .order("started_at", { ascending: false })
         .limit(ROADMAP_HISTORY_LESSONS);
 
     if (lessons.error !== null) throw lessons.error;
 
-    const pastLessons: RoadmapLesson[] = [];
+    const history: RoadmapHistoryLesson[] = [];
 
     for (const row of lessons.data ?? []) {
         const document = readLessonDocument(row.plan);
@@ -218,7 +241,8 @@ export async function loadRoadmap(
 
         const { plan, state } = document;
 
-        pastLessons.push({
+        history.push({
+            id: row.id,
             rule: plan.rule,
             mastered: state?.rule.mastered === true,
             weakPatterns: state?.weak_patterns ?? [],
@@ -231,6 +255,19 @@ export async function loadRoadmap(
         });
     }
 
+    return history;
+}
+
+/**
+ * Дорожная карта по истории ученика: освоенность правил, слабые паттерны и слова прошлых уроков плюс его
+ * словарь. Чтение идёт сервисным клиентом после проверки владения сессией (§16.5), а битая строка истории
+ * пропускается: чужой записи урок не падает (§16.13).
+ */
+export async function loadRoadmap(
+    client: ServiceClient,
+    input: RoadmapLoadInput
+): Promise<PlanRoadmap> {
+    const pastLessons = await loadRoadmapLessons(client, input);
     const words = await client
         .from("vocabulary")
         .select("term")

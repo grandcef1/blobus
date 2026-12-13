@@ -48,11 +48,12 @@ import {
     toLessonPlanDto,
 } from "../chat/lessonPlan.ts";
 import type { LessonLevel, LessonPlan, PlanLocale } from "../chat/lessonPlan.ts";
-import { loadRoadmap } from "../chat/roadmap.ts";
+import { loadRoadmap, loadRoadmapLessons, nextTopicAfter } from "../chat/roadmap.ts";
 import { AUTO_WORD_STOP_LIST } from "../chat/lessonCatalog.ts";
 import { buildLessonGreeting, buildOpening } from "../chat/greeting.ts";
 import { buildCorrections, patternOf } from "../chat/corrections.ts";
 import {
+    LESSON_REV_COLUMN,
     MONTHLY_TOKEN_BUDGET,
     applyTurn,
     buildLessonState,
@@ -76,6 +77,7 @@ import {
     recordQuizOutcome,
     resolveLessonQuiz,
     rotationAfter,
+    stateRevFilter,
     turnDirectives,
     turnsLeftFor,
     verifyQuizAnswer,
@@ -508,14 +510,18 @@ async function persistLesson(
     state: LessonState
 ): Promise<LessonState> {
     // ARCHITECT: ревизия растёт на каждой записи, а обновление идёт с фильтром по прежней rev: параллельный ход
-    // не находит строку и получает код LESSON_CONFLICT вместо тихой потери (§ ТЗ-30).
+    // не находит строку и получает код LESSON_CONFLICT вместо тихой потери (§ ТЗ-30). Legacy-строка без rev
+    // читается как rev 0, поэтому её фильтр ловит и null, и 0 — первый ход после деплоя старый урок не теряет
+    // (§ ТЗ-31). Запись всегда ставит rev+1, поэтому дальше строка защищена точной ревизией.
     const next: LessonState = { ...state, rev: state.rev + 1 };
-    const updated = await client
+    const base = client
         .from("lessons")
         .update({ plan: { plan, state: next } })
-        .eq("id", lessonId)
-        .eq("plan->state->>rev", String(state.rev))
-        .select("id");
+        .eq("id", lessonId);
+    const filter = stateRevFilter(state.rev);
+    const updated = await (
+        filter.legacy ? base.or(filter.value) : base.eq(LESSON_REV_COLUMN, filter.value)
+    ).select("id");
 
     if (updated.error !== null) throw updated.error;
     if ((updated.data ?? []).length === 0) throw new Error("LESSON_CONFLICT");
@@ -686,6 +692,22 @@ async function recentLessonMemory(
     return { seeds, openings };
 }
 
+/**
+ * Полное число уроков пользователя (по всем сессиям): индекс сцены нового урока берётся отсюда, а не из длины
+ * усечённого списка последних пяти, поэтому сцена не повторяется через несколько занятий (§ ТЗ-31). Счёт идёт
+ * до вставки нового урока, поэтому в число входят только прошлые уроки.
+ */
+async function countUserLessons(client: ServiceClient, userId: string): Promise<number> {
+    const { count, error } = await client
+        .from("lessons")
+        .select("id, sessions!inner(user_id)", { count: "exact", head: true })
+        .eq("sessions.user_id", userId);
+
+    if (error !== null) throw error;
+
+    return count ?? 0;
+}
+
 /** Урок сессии: строка в БД, план карточки цели и состояние движка (null — состояние ещё не собиралось). */
 interface ResolvedLesson {
     readonly id: string;
@@ -840,6 +862,9 @@ export async function startNextLesson(
     // экран не пустой, а сцена первого хода совпадает с записанной. Сцены последних пяти уроков исключаются,
     // поэтому новый урок не тащит сцену прошлого и не повторяет открывающий вопрос.
     const memory = await recentLessonMemory(client, input.userId);
+    // ARCHITECT: индекс сцены — полное число прошлых уроков, а не длина списка последних пяти: сцена двигается с
+    // каждым занятием и не застревает на пяти (§ ТЗ-31). Исключение последних пяти сцен сохраняется.
+    const lessonIndex = await countUserLessons(client, input.userId);
     let scene = buildLessonState({
         level,
         mode,
@@ -847,7 +872,7 @@ export async function startNextLesson(
         plan,
         turnsLeft: 0,
         excludeSeeds: memory.seeds,
-        lessonIndex: memory.seeds.length,
+        lessonIndex,
     });
     let opening = buildOpening({ sceneId: scene.seed, level, locale });
     // ARCHITECT: открытие совпадает с прошлым только если сцены исчерпаны: тогда сцена сдвигается, пока вопрос
@@ -864,7 +889,7 @@ export async function startNextLesson(
             plan,
             turnsLeft: 0,
             excludeSeeds: [...memory.seeds, scene.seed],
-            lessonIndex: memory.seeds.length,
+            lessonIndex,
         });
         opening = buildOpening({ sceneId: scene.seed, level, locale });
     }
@@ -1836,10 +1861,31 @@ export function createChatRouter(options: {
                 dailyRemaining: reserve.data.messages_remaining,
                 budgetLeft: limits.monthlyBudget - tokensMonth,
             });
+            // ARCHITECT: тема следующего урока считается на момент финала: фактическая освоенность текущего урока и
+            // история прошлых занятий, а не обещание карты на старте (§ ТЗ-31). История читается сервисным
+            // клиентом, а текущий урок из неё исключается по id, чтобы закрепление не обещалось дважды.
+            const roadmapHistory = await loadRoadmapLessons(service, {
+                userId,
+                level: placementRow.data.level,
+                mode: modeOf(sessionRow.data.mode),
+                locale: explanationLocale,
+            });
+            const pastLessons = roadmapHistory.filter((item) => item.id !== lesson.id);
+            const nextPlanWithTopic: LessonPlan = {
+                ...nextPlan,
+                nextTopic: nextTopicAfter(
+                    explanationLocale,
+                    placementRow.data.level,
+                    modeOf(sessionRow.data.mode),
+                    nextPlan.rule,
+                    advanced.rule.mastered,
+                    pastLessons
+                ),
+            };
             const nextState = await persistLesson(
                 service,
                 lesson.id,
-                nextPlan,
+                nextPlanWithTopic,
                 closeTask(advanced)
             );
             const wrappedWords = producedWordViews(nextState);
@@ -1945,7 +1991,7 @@ export function createChatRouter(options: {
                 corrections: [],
                 quiz: null,
                 vocabWord: null,
-                plan: toLessonPlanDto(nextPlan, nextState),
+                plan: toLessonPlanDto(nextPlanWithTopic, nextState),
                 cooldownUntil,
                 ...counters,
                 messageId: replyId,

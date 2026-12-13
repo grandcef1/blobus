@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { LESSON_MODES } from "./lessonPlan.ts";
-import { TOPIC_CATALOG, buildRoadmap, trackFor } from "./roadmap.ts";
+import { TOPIC_CATALOG, buildRoadmap, nextTopicAfter, trackFor } from "./roadmap.ts";
 import type { RoadmapLesson } from "./roadmap.ts";
 
 const BASE = { level: "B1", mode: "speaking", locale: "ru" } as const;
@@ -224,6 +224,32 @@ describe("buildRoadmap: слова и паттерны", () => {
 
         expect(roadmap.rule).toBe(TRACK[2]);
         expect(roadmap.nextTopic).toBe(TRACK[2]);
+    });
+});
+// ARCHITECT: тема следующего урока на момент финала: считается по фактической освоенности текущего урока и истории,
+// а не по обещанию карты на старте (§ ТЗ-31).
+describe("nextTopicAfter: тема на момент финала", () => {
+    it("освоенный текущий урок уступает следующей неосвоенной теме", () => {
+        const next = nextTopicAfter("ru", "B1", "speaking", TRACK[0], true, []);
+
+        expect(next).not.toBe(TRACK[0]);
+        expect(next).toBe(TRACK[1]);
+    });
+
+    it("неосвоенный урок не обещает закрепление дважды: тема уходит к следующей неосвоенной", () => {
+        // Прошлый урок — та же тема: закрепление уже шло, второй раз оно в nextTopic не повторяется.
+        const past = [lesson(TRACK[0], false)];
+        const next = nextTopicAfter("ru", "B1", "speaking", TRACK[0], false, past);
+
+        expect(next).not.toBe(TRACK[0]);
+        expect(next).toBe(TRACK[1]);
+    });
+
+    it("дальше по треку пропускает освоенные темы", () => {
+        const past = [lesson(TRACK[1], true), lesson(TRACK[2], true)];
+        const next = nextTopicAfter("ru", "B1", "speaking", TRACK[0], true, past);
+
+        expect(next).toBe(TRACK[3]);
     });
 });
 describe("трек тем", () => {

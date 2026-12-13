@@ -22,6 +22,7 @@ import {
     applyTurn,
     buildLessonState,
     buildStage,
+    bumpTaskAttempts,
     fallbackQuiz,
     fallbackWordCard,
     gapFillTypeFor,
@@ -35,6 +36,7 @@ import {
     quizWordIn,
     readLessonDocument,
     readLessonState,
+    recordQuizOutcome,
     resolveLessonQuiz,
     toWordViews,
     tokensPerTurn,
@@ -218,21 +220,24 @@ describe("расписание слов", () => {
         expect(turnDirectives(state, 1).nextWord).toBeNull();
     });
 
-    it("слово переносится, пока предыдущее не recognized или produced, а в FINAL вводится без гейта", () => {
+    it("слово переносится, пока предыдущее не recognized или produced, а в FINAL и на дедлайне вводится без гейта", () => {
         const words = stateAt(20).words.map((word, index) =>
             index === 0 ? { ...word, status: "introduced" as const } : word
         );
         const blocked = {
             ...stateAt(20),
             stage: "S3" as const,
-            turn_index: 3,
+            turn_index: 1,
             next_word_due: 1,
             words,
         };
 
-        // Предыдущее слово показано, но не освоено: следующее не вводится.
+        // Предыдущее слово показано, но не освоено: до дедлайна слова следующее не вводится.
         expect(turnDirectives(blocked, 20).wordDue).toBe(false);
         expect(turnDirectives(blocked, 20).nextWord).toBeNull();
+
+        // ARCHITECT: дедлайн ввода слова сильнее гейта предыдущего: к крайнему ходу слово вводится (§ ТЗ-29).
+        expect(turnDirectives({ ...blocked, turn_index: 3 }, 20).wordDue).toBe(true);
 
         const recognized = {
             ...blocked,
@@ -593,7 +598,16 @@ describe("fallback сервера", () => {
     });
 
     it("викторина собирается сама: знаменательное слово идёт в сборку, выбор — из банка, без эмодзи", () => {
-        const state = { ...stateAt(20), turn_index: 1 };
+        const base = stateAt(20);
+        const state = {
+            ...base,
+            turn_index: 1,
+            // ARCHITECT: дистракторы выбора — только показанные слова: скрытое слово в вариантах — спойлер
+            // (§ ТЗ-29).
+            words: base.words.map((word, index) =>
+                index === 0 ? word : { ...word, status: "introduced" as const }
+            ),
+        };
         const word = state.words[0];
 
         expect(word).toBeDefined();
@@ -1366,5 +1380,104 @@ describe("сцена хода", () => {
         const ctx = context({ quiz: QUIZ, pendingTask: TASK, corrections: [CORRECTION] });
 
         expect(buildStage(state, ctx)).toEqual(buildStage(state, ctx));
+    });
+});
+
+// ARCHITECT: ТЗ-29 — попытку викторины двигает только оценённый промах, слово узнаётся по верному варианту,
+// а метрики урока двигает ответ через /quiz-answer, а не ход.
+describe("честные попытки и точное распознавание слова", () => {
+    /** Задача-викторина выбора: по ней проверяется счётчик попыток. */
+    const TASK: PendingTask = {
+        kind: "quiz",
+        messageId: "00000000-0000-4000-8000-000000000000",
+        prompt: "Choose the right option",
+        attempts: 0,
+        quizType: "choice",
+    };
+
+    /** Слово урока с нужным статусом: значение и пример не важны для проверок движка. */
+    function lessonWord(word: string, status: LessonWord["status"] = "hidden"): LessonWord {
+        return { word, meaning: `значение ${word}`, example: `I use ${word} today.`, status };
+    }
+
+    it("bumpTaskAttempts двигает только счётчик задачи, а не очередь и фазу", () => {
+        const state = stateAt(12, { pendingTask: TASK, tasks_since_choice: 2 });
+        const bumped = bumpTaskAttempts(state, 1);
+
+        expect(bumped.pendingTask?.attempts).toBe(1);
+        // Свободный текст и служебный вопрос счётчика не двигают: его меняет только эта функция (§ ТЗ-29).
+        expect(bumped.tasks_since_choice).toBe(2);
+        expect(bumped.phase).toBe(state.phase);
+        expect(bumped.pendingTask?.messageId).toBe(TASK.messageId);
+    });
+
+    it("recordQuizOutcome двигает правило, слово и проверки, но не номер хода", () => {
+        const quiz: Quiz = {
+            type: "choice",
+            prompt: "Choose the right option: The ___ is Friday.",
+            options: [
+                { id: "a", text: "deadline" },
+                { id: "b", text: "smooth" },
+            ],
+            answerId: "a",
+        };
+        const words = [lessonWord("deadline", "introduced"), lessonWord("smooth", "hidden")];
+        const state = stateAt(12, { stage: "S5", words, turn_index: 5, checks_done: 0 });
+        const after = recordQuizOutcome(state, quiz, true);
+
+        expect(after.rule.correct_total).toBe(state.rule.correct_total + 1);
+        expect(after.words.find((word) => word.word === "deadline")?.status).toBe("recognized");
+        expect(after.checks_done).toBe(1);
+        // Номер хода и остаток двигает только ход, а не ответ на уже выданную карточку (§ ТЗ-29).
+        expect(after.turn_index).toBe(5);
+        expect(after.turns_left).toBe(state.turns_left);
+    });
+
+    it("quizWordIn для choice берёт слово верного варианта, а не первое попавшееся", () => {
+        const quiz: Quiz = {
+            type: "choice",
+            prompt: "Choose the right option: I ___ home.",
+            options: [
+                { id: "a", text: "go" },
+                { id: "b", text: "went" },
+            ],
+            answerId: "b",
+        };
+
+        // Подпись задания и чужой вариант содержат «go», но узнанным становится слово верного ответа.
+        expect(quizWordIn([lessonWord("go"), lessonWord("went")], quiz)).toBe("went");
+    });
+
+    it("quizWordIn для word-order берёт слово из предложения ответа", () => {
+        const quiz: Quiz = {
+            type: "word-order",
+            prompt: "Put the words in the right order.",
+            words: ["I", "went", "home"],
+            answer: "I went home",
+        };
+
+        expect(quizWordIn([lessonWord("went"), lessonWord("home")], quiz)).toBe("went");
+        expect(quizWordIn([lessonWord("brief")], quiz)).toBeNull();
+    });
+
+    it("выбор fallback не спойлерит скрытое слово: дистракторы — только показанные", () => {
+        const deadline = lessonWord("deadline");
+        const secret = lessonWord("secret");
+        const noOthers = stateAt(20, { words: [deadline, secret] });
+
+        // Показанных слов нет: дистракторов взять негде, поэтому выбора не собираем (§ ТЗ-29).
+        expect(fallbackQuiz(noOthers, deadline, "choice")).toBeNull();
+
+        const smooth = lessonWord("smooth", "introduced");
+        const shown = stateAt(20, { words: [deadline, smooth, secret] });
+        const quiz = fallbackQuiz(shown, deadline, "choice");
+
+        if (quiz?.type !== "choice") throw new Error("ожидался выбор");
+
+        const texts = quiz.options.map((option) => option.text);
+
+        // Дистрактор — показанное слово, а скрытое в вариантах не светится (§ ТЗ-29).
+        expect(texts).toContain("smooth");
+        expect(texts).not.toContain("secret");
     });
 });

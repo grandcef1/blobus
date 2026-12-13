@@ -537,6 +537,49 @@ export function closeTask(state: LessonState): LessonState {
 }
 
 /**
+ * Попытка оценённого промаха: двигается только счётчик попыток задачи. Фаза, очередь и план хода не
+ * меняются — свободный текст попытку не сжигает, а упрощённый повтор остаётся той же задачей (§ ТЗ-29).
+ */
+export function bumpTaskAttempts(state: LessonState, attempts: number): LessonState {
+    if (state.pendingTask === null) return state;
+
+    return { ...state, pendingTask: { ...state.pendingTask, attempts } };
+}
+
+/**
+ * Ответ на викторину через /quiz-answer двигает урок сам: правило считает верный ответ, слово вопроса
+ * становится узнанным, а в S5 растёт счётчик проверок. Номер хода и остаток не меняются — их двигает только
+ * ход, а не ответ на уже выданную карточку (§ ТЗ-29).
+ */
+export function recordQuizOutcome(state: LessonState, quiz: Quiz, correct: boolean): LessonState {
+    const rule = nextRule(state.rule, {
+        message: quizSentenceOf(quiz),
+        previousMessage: null,
+        hasError: false,
+        errorType: null,
+        quizCorrect: correct,
+        introducedWord: null,
+        recognizedWord: null,
+        producedWord: null,
+        pattern: null,
+        quizSentence: null,
+        tokens: 0,
+        turnsLeft: state.turns_left,
+    });
+    const words = withWordStatus(
+        state.words,
+        correct ? quizWordIn(state.words, quiz) : null,
+        "recognized"
+    );
+    const checks_done =
+        state.stage === "S5" && correct
+            ? Math.min(state.checks_done + 1, CHECKS_IN_REVIEW)
+            : state.checks_done;
+
+    return { ...state, rule, words, checks_done };
+}
+
+/**
  * Режим темпа по остатку ходов: A — остаток, R — ещё не введённые слова плюс два хода на правило.
  * NORMAL при A >= R+4, TIGHT при R+1..R+3, FINAL при 1..R, LAST при A = 0.
  */
@@ -756,7 +799,9 @@ export function turnDirectives(
         previousWord === undefined ||
         previousWord.status === "recognized" ||
         previousWord.status === "produced";
-    const progressionGate = pacing === "FINAL" || previousReady;
+    // ARCHITECT: дедлайн ввода слова снимает гейт предыдущего: расписание слов жёсткое (2k), поэтому к своему
+    // крайнему ходу слово вводится, даже если предыдущее ещё не узнано — как обещает комментарий над errorGate.
+    const progressionGate = pacing === "FINAL" || previousReady || turnIndex >= deadline;
     const wordDue =
         !wrap &&
         nextWord !== null &&
@@ -1190,8 +1235,14 @@ export function fallbackQuiz(
     const gap = gapOf(sentence, word.word);
 
     if (effective === "choice") {
+        // ARCHITECT: в дистракторы идут только показанные слова: скрытое слово в вариантах — спойлер, а без
+        // дистракторов викторины лучше не задавать вовсе (§ ТЗ-29).
         const others = state.words
-            .filter((item) => normalizeSentence(item.word) !== normalizeSentence(word.word))
+            .filter(
+                (item) =>
+                    item.status !== "hidden" &&
+                    normalizeSentence(item.word) !== normalizeSentence(word.word)
+            )
             .slice(0, OPTION_IDS.length - 1)
             .map((item) => item.word);
 
@@ -1477,9 +1528,21 @@ export function wordInText(word: string, text: string): boolean {
 export function quizWordIn(words: readonly LessonWord[], quiz: Quiz | null): string | null {
     if (quiz === null) return null;
 
-    const text = JSON.stringify(quiz).toLowerCase();
+    if (quiz.type === "choice") {
+        // ARCHITECT: слово ищется по тексту верного варианта, а не по подстроке JSON: иначе узнанным
+        // становилось слово из подписи задания или чужого варианта (§ ТЗ-29).
+        const candidate = quiz.options.find((option) => option.id === quiz.answerId)?.text ?? null;
 
-    return words.find((word) => text.includes(word.word.toLowerCase()))?.word ?? null;
+        if (candidate === null) return null;
+
+        return (
+            words.find((word) => normalizeSentence(word.word) === normalizeSentence(candidate))
+                ?.word ?? null
+        );
+    }
+
+    // ARCHITECT: у пропуска и сборки слово ответа ищется как отдельное слово в верном ответе (§ ТЗ-29).
+    return words.find((word) => wordInText(word.word, quiz.answer))?.word ?? null;
 }
 /** Контекст хода для сборки сцены: цель и правило урока, реплика ученика и признаки текущего хода. */
 export interface StageContext {

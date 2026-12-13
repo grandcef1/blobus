@@ -185,12 +185,22 @@ export type LessonRuleState = {
     readonly correct_total: number;
     readonly correct_streak: number;
     readonly mastered: boolean;
-    readonly open_error: { readonly type: LessonErrorType; readonly count: number } | null;
+    /** Открытая ошибка: вид, счётчик повторов того же паттерна и сам паттерн (по нему ловится повтор, § ТЗ-30). */
+    readonly open_error: {
+        readonly type: LessonErrorType;
+        readonly count: number;
+        readonly pattern: string | null;
+    } | null;
 };
 
 /** Состояние урока целиком: то, что лежит в lessons.plan.state. */
 export type LessonState = {
     readonly version: 2;
+    /**
+     * Ревизия состояния: растёт на каждой записи, а запись идёт с фильтром по прежней rev. Параллельный ход
+     * получает пустое обновление и конфликт вместо тихой потери (§ ТЗ-30).
+     */
+    readonly rev: number;
     readonly stage: LessonStage;
     readonly turn_index: number;
     readonly turns_left: number;
@@ -328,16 +338,22 @@ const LessonRuleSchema = z.strictObject({
     correct_total: z.number().int().min(0).max(999),
     correct_streak: z.number().int().min(0).max(999),
     mastered: z.boolean(),
+    // ARCHITECT: паттерн открытой ошибки появился вместе с ТЗ-30 и потому с дефолтом: старая строка читается как
+    // «паттерн неизвестен», поэтому прогресс урока не теряется, а спор по повтору просто не закрывается.
     open_error: z
         .strictObject({
             type: z.enum(LESSON_ERROR_TYPES),
             count: z.number().int().min(0).max(99),
+            pattern: z.string().min(1).max(240).nullable().default(null),
         })
         .nullable(),
 });
 
 const LessonStateSchema = z.strictObject({
     version: z.literal(2),
+    // ARCHITECT: ревизия появилась вместе с конфликт-безопасной записью и потому с дефолтом: строка, записанная
+    // до неё, читается как rev 0, поэтому прогресс урока не теряется (§ ТЗ-30).
+    rev: z.number().int().min(0).max(1_000_000).default(0),
     stage: z.enum(LESSON_STAGES),
     turn_index: z.number().int().min(0).max(200),
     turns_left: z.number().int().min(0).max(999),
@@ -466,6 +482,7 @@ export function buildLessonState(input: LessonStateInput): LessonState {
 
     return {
         version: 2,
+        rev: 0,
         stage: "S0",
         turn_index: 0,
         turns_left: input.turnsLeft,
@@ -831,8 +848,12 @@ export function turnDirectives(
             : state.rule.open_error !== null || turnIndex % QUIZ_EVERY_TURNS !== 0);
     const scene = sceneById(state.seed);
     const position = seedPosition(state.seed);
-    // ARCHITECT: вторая повторная ошибка закрывает спор: разбор правила уже был, дальше только факт и задача.
-    const closeArgument = state.rule.open_error !== null && state.rule.open_error.count >= 2;
+    // ARCHITECT: спор закрывает повтор того же паттерна: разбор правила уже был, дальше только факт и задача.
+    // Без паттерна (старая строка или разные ошибки одного вида) спор не закрывается (§ ТЗ-30).
+    const closeArgument =
+        state.rule.open_error !== null &&
+        state.rule.open_error.count >= 2 &&
+        state.rule.open_error.pattern !== null;
 
     return {
         // ARCHITECT: S0 — служебный старт: первый ход урока всегда крючок S1, дальше этап берётся из состояния.
@@ -954,12 +975,18 @@ function nextRule(previous: LessonRuleState, turn: LessonTurnInput): LessonRuleS
     const correct = !turn.hasError && turn.quizCorrect !== false && isNewSentence;
     const total = correct ? Math.min(999, previous.correct_total + 1) : previous.correct_total;
     const streak = correct ? Math.min(999, previous.correct_streak + 1) : 0;
-    const repeated = previous.open_error !== null && previous.open_error.type === turn.errorType;
+    // ARCHITECT: повтор — тот же паттерн ошибки, а не просто тот же вид: спор закрывается только когда
+    // повторяется именно он (§ ТЗ-30).
+    const repeated =
+        previous.open_error !== null &&
+        turn.pattern !== null &&
+        previous.open_error.pattern === turn.pattern;
     const openError =
         turn.hasError && turn.errorType !== null
             ? {
                   type: turn.errorType,
                   count: Math.min(99, repeated ? (previous.open_error?.count ?? 0) + 1 : 1),
+                  pattern: turn.pattern,
               }
             : correct
               ? null
@@ -1688,23 +1715,38 @@ function stageCards(state: LessonState, context: StageContext): StageCard[] {
     return cards.map((card, index) => ({ ...card, active: index === activeAt }));
 }
 
-/** Аннотация последней реплики: спаны правок ищутся последовательно от предыдущего найденного фрагмента. */
+/**
+ * Аннотация последней реплики: у правки с готовой парой start/end берутся её смещения (если они указывают на
+ * сам фрагмент), иначе фрагмент ищется подстрокой. Спаны сортируются по позиции, поэтому порядок карточек
+ * приоритета на них не влияет (§ ТЗ-30).
+ */
 function stageAnnotation(context: StageContext): StageAnnotation | null {
     if (context.corrections.length === 0) return null;
 
     const text = context.studentText;
     const spans: StageAnnotationSpan[] = [];
-    let cursor = 0;
 
     context.corrections.forEach((correction, index) => {
-        const start = text.indexOf(correction.fragment, cursor);
-        const end = start + correction.fragment.length;
+        // ARCHITECT: готовые смещения принимаются только если пара валидна и срез совпадает с фрагментом: иначе
+        // подчёркивание сдвинулось бы на чужой участок реплики (§ ТЗ-30).
+        const given =
+            correction.start !== undefined &&
+            correction.end !== undefined &&
+            0 <= correction.start &&
+            correction.start < correction.end &&
+            correction.end <= text.length &&
+            text.slice(correction.start, correction.end) === correction.fragment
+                ? { start: correction.start, end: correction.end }
+                : null;
+        const start = given === null ? text.indexOf(correction.fragment) : given.start;
+        const end = given === null ? start + correction.fragment.length : given.end;
 
         if (start < 0 || end > text.length) return;
 
         spans.push({ fragment: correction.fragment, correctionId: `c${index}`, start, end });
-        cursor = end;
     });
+
+    spans.sort((left, right) => left.start - right.start);
 
     return { text, spans };
 }

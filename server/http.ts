@@ -16,6 +16,9 @@ export type ErrorCode =
     // месячной грани разное, поэтому и код разный: клиент выбирает строку по коду, а не по догадке.
     | "LESSON_QUOTA"
     | "LESSON_QUOTA_MONTHLY"
+    // ARCHITECT: конфликт параллельной записи состояния урока: строка обновления не нашла прежнюю rev. Отдельный
+    // код нужен клиенту, чтобы перечитать историю, а не показать общую ошибку (§ ТЗ-30).
+    | "LESSON_CONFLICT"
     | "NO_OFFER"
     | "CHAT_COOLDOWN"
     | "INTERNAL";
@@ -46,6 +49,7 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
     LESSON_OPEN: "Lesson is still open",
     LESSON_QUOTA: "Lesson quota exhausted",
     LESSON_QUOTA_MONTHLY: "Monthly lesson quota exhausted",
+    LESSON_CONFLICT: "Lesson state changed concurrently",
     // ARCHITECT: офера закрепления нет: продлевать нечего — урок либо идёт, либо уже закрыт. Отдельный код
     // нужен клиенту, чтобы не предлагать продление без офера.
     NO_OFFER: "No wrap offer",

@@ -243,6 +243,19 @@ describe("buildCorrections", () => {
         ).toEqual([]);
     });
 
+    it("типографский апостроф не даёт ложной правки против прямого", () => {
+        // Прямой и типографский апострофы — одно слово: правка не создаётся ни диффом, ни подсказкой (§ ТЗ-30).
+        expect(
+            buildCorrections("I don’t like tea.", "I don't like tea.", [], "en").fragments
+        ).toEqual([]);
+        expect(
+            fragmentCorrections(
+                [{ fragment: "don’t", rule: "don't", examples: ["don't"], errorType: "form" }],
+                "I don’t like tea"
+            )
+        ).toEqual([]);
+    });
+
     it("перестановка склеивается в один кластер порядка", () => {
         const reordered = buildCorrections("I like green tea", "I green tea like", [], "en");
 

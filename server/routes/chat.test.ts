@@ -364,6 +364,21 @@ async function dbUsage(
     return data ?? { messages_used: 0, tokens_used: 0 };
 }
 
+/** Израсходованные уроки дня: по счётчику видно, вернулся ли резерв урока после сбоя. */
+async function dbLessonsUsed(userId: string): Promise<number> {
+    const { data, error } = await createAdminClient()
+        .from("usage_counters")
+        .select("lessons_used")
+        .eq("user_id", userId)
+        .order("date", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+    if (error !== null) throw error;
+
+    return data?.lessons_used ?? 0;
+}
+
 /** Слова пользователя: авто-слово проверяется на идемпотентность. */
 async function dbVocabulary(userId: string): Promise<readonly string[]> {
     const { data, error } = await createAdminClient()
@@ -476,6 +491,11 @@ async function recognizeIntroduced(sessionId: string): Promise<void> {
             ),
         };
     });
+}
+
+/** Имитация параллельной записи: rev состояния урока растёт без участия проверяемого запроса (§ ТЗ-30). */
+async function bumpLessonRev(sessionId: string): Promise<void> {
+    await setLessonState(sessionId, (state) => ({ ...state, rev: Number(state.rev ?? 0) + 1 }));
 }
 
 /** Дневной лимит сообщений: 0 — исчерпанная квота, для проверки отказа. */
@@ -3493,4 +3513,169 @@ describe("старт нового урока и продление", () => {
             expect(await countLessons(me.sessionId)).toBe(lessonsBefore);
         });
     }, 60_000);
+
+    // ARCHITECT: двойной клик «Новый урок» не сжигает две квоты: проверка открытого урока стоит до резерва,
+    // поэтому второй запрос получает 409 до резерва и второй урок не создаётся (§ ТЗ-30).
+    it("50: двойной POST /lesson — второй 409 и квота урока не тронута", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+
+            await setEntitlements(me.id, { daily_lessons_limit: 5, monthly_lessons_limit: 60 });
+            await setLessonState(me.sessionId, (state) => ({ ...state, closed: true }));
+
+            const lessonsBefore = await countLessons(me.sessionId);
+            const usedBefore = await dbLessonsUsed(me.id);
+            const first = await postJson(
+                app.baseUrl,
+                "/api/chat/lesson",
+                { sessionId: me.sessionId },
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+            const second = await postJson(
+                app.baseUrl,
+                "/api/chat/lesson",
+                { sessionId: me.sessionId },
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+
+            expect(first.status).toBe(201);
+            expect(second.status).toBe(409);
+            expect(errorBody(await second.json()).error.code).toBe("LESSON_OPEN");
+            // Второй запрос отклонён до резерва: урок создан один, квота выросла ровно на один.
+            expect(await countLessons(me.sessionId)).toBe(lessonsBefore + 1);
+            expect(await dbLessonsUsed(me.id)).toBe(usedBefore + 1);
+        });
+    }, 60_000);
+
+    // ARCHITECT: сбой после успешного резерва возвращает квоту урока: урок без строки lessons не съедает урок дня,
+    // поэтому следующий старт проходит (§ ТЗ-30).
+    it("51: сбой после резерва возвращает квоту урока", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+
+            // Дневной кап free (1 урок) израсходован созданием сессии: поднимаем до 2 — на сбой и на успех.
+            await setEntitlements(me.id, { daily_lessons_limit: 2, monthly_lessons_limit: 60 });
+            await setLessonState(me.sessionId, (state) => ({ ...state, closed: true }));
+
+            // Вставка урока падает (шлюз БД отвечает 500) уже после успешного резерва.
+            const outer = globalThis.fetch.bind(globalThis);
+
+            vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+                const url =
+                    typeof input === "string"
+                        ? input
+                        : input instanceof URL
+                          ? input.href
+                          : input.url;
+
+                if (url.includes("/rest/v1/lessons") && (init?.method ?? "GET") === "POST")
+                    return new Response("insert failed", { status: 500 });
+
+                return outer(input, init);
+            });
+
+            const failed = await postJson(
+                app.baseUrl,
+                "/api/chat/lesson",
+                { sessionId: me.sessionId },
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+
+            expect(failed.status).toBe(500);
+
+            // Резерв возвращён: со снятым сбоем старт проходит — второго урока дня хватает.
+            vi.stubGlobal("fetch", outer);
+
+            const created = await postJson(
+                app.baseUrl,
+                "/api/chat/lesson",
+                { sessionId: me.sessionId },
+                mutationHeaders(me.jar, app.baseUrl)
+            );
+
+            expect(created.status).toBe(201);
+        });
+    }, 60_000);
+
+    // ARCHITECT: autoCorrection off выключает правки на сервере: correctedMessage модели игнорируется (§ ТЗ-30).
+    it("52: autoCorrection off гасит правки при correctedMessage от модели", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            const off = await createAdminClient()
+                .from("profiles")
+                .update({ preferences: { autoCorrection: false } })
+                .eq("id", me.id);
+
+            if (off.error !== null) throw off.error;
+
+            openRouterReply = () =>
+                sseResponse([
+                    rawReply(ANSWER_TEXT, {
+                        correctedMessage: "Yesterday I went to the cinema with my friend.",
+                    }),
+                ]);
+
+            const payload = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+
+            // Автокоррекция выключена: правок нет, хотя модель прислала исправленное предложение.
+            expect(payload.corrections).toEqual([]);
+        });
+    }, 30_000);
+
+    // ARCHITECT: параллельная запись состояния не теряется молча: ответ на викторину получает 409 LESSON_CONFLICT,
+    // когда rev урока уже сменился (§ ТЗ-30).
+    it("53: конфликтная запись состояния — 409 LESSON_CONFLICT", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            // Первый ход с ошибкой выдаёт викторину: у задачи есть messageId для ответа.
+            const first = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+            const pending = first.pending;
+
+            if (pending === null) throw new Error("ожидалась задача-викторина");
+
+            // Перед обновлением урока параллельный запрос двигает rev: фильтр по прежней rev не находит строку.
+            const outer = globalThis.fetch.bind(globalThis);
+            let bumped = false;
+
+            vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+                const url =
+                    typeof input === "string"
+                        ? input
+                        : input instanceof URL
+                          ? input.href
+                          : input.url;
+
+                if (
+                    !bumped &&
+                    url.includes("/rest/v1/lessons") &&
+                    (init?.method ?? "GET") === "PATCH"
+                ) {
+                    bumped = true;
+                    await bumpLessonRev(me.sessionId);
+                }
+
+                return outer(input, init);
+            });
+
+            const response = await answerQuiz(app, me.jar, pending.messageId, "b");
+
+            expect(response.status).toBe(409);
+            expect(errorBody(await response.json()).error.code).toBe("LESSON_CONFLICT");
+        });
+    }, 30_000);
+
+    // ARCHITECT: rev состояния растёт на каждом ходу: конфликт-безопасная запись опирается на неё (§ ТЗ-30).
+    it("54: rev состояния урока растёт на ходу", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            const before = await dbLessonState(me.sessionId);
+
+            await (await sendMessage(app, me.jar, me.sessionId)).text();
+
+            const after = await dbLessonState(me.sessionId);
+
+            expect(Number(before?.rev ?? 0)).toBe(0);
+            expect(Number(after?.rev ?? 0)).toBe(1);
+        });
+    }, 30_000);
 });

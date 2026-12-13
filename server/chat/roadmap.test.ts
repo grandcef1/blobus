@@ -128,6 +128,42 @@ describe("buildRoadmap: слова и паттерны", () => {
         expect(roadmap.targetWords).toHaveLength(5);
     });
 
+    it("стоп-слово не становится целевым ни в новом уроке, ни в закреплении", () => {
+        const stopWord = "the";
+        // Новый урок: служебное слово не попадает в целевые, хотя оно есть в истории и словаре.
+        const fresh = buildRoadmap({
+            ...BASE,
+            pastLessons: [
+                lesson(TRACK[0], true, {
+                    words: [
+                        { word: stopWord, status: "introduced" },
+                        { word: "deadline", status: "produced" },
+                    ],
+                }),
+            ],
+            knownWords: [stopWord],
+        });
+        // Закрепление: seen-слова тоже отфильтрованы от служебных.
+        const repeat = buildRoadmap({
+            ...BASE,
+            pastLessons: [
+                lesson(TRACK[0], false, {
+                    words: [
+                        { word: stopWord, status: "introduced" },
+                        { word: "improve", status: "introduced" },
+                    ],
+                }),
+            ],
+        });
+
+        expect(fresh.targetWords).not.toContain(stopWord);
+        expect(fresh.targetWords).toHaveLength(5);
+        expect(repeat.rule).toBe(TRACK[0]);
+        expect(repeat.targetWords).not.toContain(stopWord);
+        expect(repeat.targetWords).toContain("improve");
+        expect(repeat.targetWords).toHaveLength(5);
+    });
+
     it("слабые паттерны последних уроков переходят в новый урок", () => {
         const roadmap = buildRoadmap({
             ...BASE,

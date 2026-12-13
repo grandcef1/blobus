@@ -18,6 +18,7 @@ import type { Correction, Quiz } from "./contract.ts";
 import {
     MAX_LESSON_TURNS,
     MONTHLY_TOKEN_BUDGET,
+    WEAK_PATTERN_LIMIT,
     WORD_LIMITS,
     applyTurn,
     buildLessonState,
@@ -420,7 +421,11 @@ describe("метрики правила", () => {
                 })
             );
 
-        expect(state.rule.open_error).toEqual({ type: "tense", count: 3 });
+        expect(state.rule.open_error).toEqual({
+            type: "tense",
+            count: 3,
+            pattern: "Present Simple",
+        });
         expect(state.stage).toBe("S4");
         expect(state.weak_patterns).toEqual(["Present Simple"]);
 
@@ -435,7 +440,11 @@ describe("метрики правила", () => {
             })
         );
 
-        expect(other.rule.open_error).toEqual({ type: "order", count: 1 });
+        expect(other.rule.open_error).toEqual({
+            type: "order",
+            count: 1,
+            pattern: "word order",
+        });
     });
 });
 
@@ -469,7 +478,10 @@ describe("викторины", () => {
         const broken = {
             ...practice,
             turn_index: 2,
-            rule: { ...practice.rule, open_error: { type: "form" as const, count: 1 } },
+            rule: {
+                ...practice.rule,
+                open_error: { type: "form" as const, count: 1, pattern: "Present Simple" },
+            },
         };
 
         expect(turnDirectives(broken, 18).quizRequired).toBe(true);
@@ -805,7 +817,7 @@ describe("консолидация и терминальное состояни�
         expect(after.goal_announced).toBe(true);
     });
 
-    it("вторая повторная ошибка закрывает спор директивой closeArgument", () => {
+    it("вторая повторная ошибка закрывает спор директивой closeArgument по тому же паттерну", () => {
         const base = stateAt(10, {
             stage: "S3",
             turn_index: 3,
@@ -815,20 +827,61 @@ describe("консолидация и терминальное состояни�
             ...base,
             rule: {
                 ...base.rule,
-                open_error: { type: "form" as const, count: 1 },
+                open_error: { type: "form" as const, count: 1, pattern: "Present Simple" },
             },
         };
         const twice = {
             ...base,
             rule: {
                 ...base.rule,
-                open_error: { type: "form" as const, count: 2 },
+                open_error: { type: "form" as const, count: 2, pattern: "Present Simple" },
             },
         };
 
         expect(turnDirectives(once, 10).closeArgument).toBe(false);
         expect(turnDirectives(twice, 10).closeArgument).toBe(true);
         expect(turnDirectives(base, 10).closeArgument).toBe(false);
+    });
+
+    it("closeArgument срабатывает только по повтору того же паттерна, а не по одному виду ошибки", () => {
+        const base = stateAt(10, { stage: "S3", turn_index: 3 });
+        const sameFirst = applyTurn(
+            base,
+            turn({ message: "he go", hasError: true, errorType: "form", pattern: "Present Simple" })
+        );
+        const sameSecond = applyTurn(
+            sameFirst,
+            turn({
+                message: "she go",
+                hasError: true,
+                errorType: "form",
+                pattern: "Present Simple",
+            })
+        );
+
+        expect(sameSecond.rule.open_error).toEqual({
+            type: "form",
+            count: 2,
+            pattern: "Present Simple",
+        });
+        expect(turnDirectives(sameSecond, 10).closeArgument).toBe(true);
+
+        // Разные паттерны одного вида: повтора нет, счётчик сбрасывается, спор не закрывается.
+        const diffFirst = applyTurn(
+            base,
+            turn({ message: "he go", hasError: true, errorType: "form", pattern: "Present Simple" })
+        );
+        const diffSecond = applyTurn(
+            diffFirst,
+            turn({ message: "she go", hasError: true, errorType: "form", pattern: "третье лицо" })
+        );
+
+        expect(diffSecond.rule.open_error).toEqual({
+            type: "form",
+            count: 1,
+            pattern: "третье лицо",
+        });
+        expect(turnDirectives(diffSecond, 10).closeArgument).toBe(false);
     });
 
     it("итоговый ход отдаёт слова один раз и закрывает урок навсегда", () => {
@@ -923,15 +976,18 @@ describe("целостность состояния и честный счёт �
                 correct_total: 0,
                 correct_streak: 0,
                 mastered: false,
-                open_error: { type: "form", count: 3 },
+                open_error: { type: "form", count: 3, pattern: null },
             },
         });
 
+        // ARCHITECT: паттерн помечается слабым на третьем ПОВТОРЕ того же паттерна (§ ТЗ-30): каждый паттерн
+        // повторяется трижды, поэтому четвёртый вытесняет первый.
         for (const pattern of ["p1", "p2", "p3", "p4"])
-            state = applyTurn(
-                state,
-                turn({ message: "he go", hasError: true, errorType: "form", pattern })
-            );
+            for (let repeat = 0; repeat < WEAK_PATTERN_LIMIT; repeat += 1)
+                state = applyTurn(
+                    state,
+                    turn({ message: "he go", hasError: true, errorType: "form", pattern })
+                );
 
         expect(state.weak_patterns).toEqual(["p2", "p3", "p4"]);
         for (const pattern of state.weak_patterns) expect(pattern.length).toBeLessThanOrEqual(120);
@@ -980,7 +1036,7 @@ describe("целостность состояния и честный счёт �
             turn({ message: "he go", hasError: true, errorType: "form" })
         );
 
-        expect(next.rule.open_error).toEqual({ type: "form", count: 1 });
+        expect(next.rule.open_error).toEqual({ type: "form", count: 1, pattern: null });
         expect(next.rule.correct_streak).toBe(0);
     });
 
@@ -1072,7 +1128,7 @@ describe("промпт", () => {
                 correct_total: 1,
                 correct_streak: 0,
                 mastered: false,
-                open_error: { type: "form", count: 2 },
+                open_error: { type: "form", count: 2, pattern: "Present Simple" },
             },
         });
         const closing = promptFor(turnDirectives(repeated, 10));
@@ -1375,6 +1431,39 @@ describe("сцена хода", () => {
         expect(buildStage(state, context()).annotation).toBeNull();
     });
 
+    it("annotation: спан правки берётся по готовым start/end, порядок приоритета подчёркивание не сдвигает", () => {
+        const state = stateAt(12, { turn_index: 3 });
+        // Порядок карточек: c0 — форма («work»), c1 — лексика («go to»), но лексика стоит в реплике раньше.
+        // Спан берётся по смещениям правки, а спаны сортируются по позиции (§ ТЗ-30).
+        const corrections: Correction[] = [
+            { ...CORRECTION, fragment: "work", errorType: "form", start: 8, end: 12 },
+            { ...CORRECTION, fragment: "go to", errorType: "lexis", start: 2, end: 7 },
+        ];
+        const stage = buildStage(state, context({ studentText: "I go to work now.", corrections }));
+
+        expect(
+            stage.cards.filter((card) => card.kind === "correction").map((card) => card.id)
+        ).toEqual(["c0", "c1"]);
+        expect(stage.annotation?.spans).toEqual([
+            { fragment: "go to", correctionId: "c1", start: 2, end: 7 },
+            { fragment: "work", correctionId: "c0", start: 8, end: 12 },
+        ]);
+    });
+
+    it("annotation: неверная пара смещений отбрасывается — фрагмент ищется подстрокой", () => {
+        const state = stateAt(12, { turn_index: 3 });
+        // Смещения указывают на чужой срез: подчёркивание берётся из поиска фрагмента, а не из пары.
+        const wrong: Correction[] = [{ ...CORRECTION, fragment: "work", start: 0, end: 4 }];
+        const stage = buildStage(
+            state,
+            context({ studentText: "I go to work now.", corrections: wrong })
+        );
+
+        expect(stage.annotation?.spans).toEqual([
+            { fragment: "work", correctionId: "c0", start: 8, end: 12 },
+        ]);
+    });
+
     it("детерминирован: одинаковый вход даёт одинаковый выход", () => {
         const state = stateAt(12, { turn_index: 3 });
         const ctx = context({ quiz: QUIZ, pendingTask: TASK, corrections: [CORRECTION] });
@@ -1479,5 +1568,33 @@ describe("честные попытки и точное распознавани
         // Дистрактор — показанное слово, а скрытое в вариантах не светится (§ ТЗ-29).
         expect(texts).toContain("smooth");
         expect(texts).not.toContain("secret");
+    });
+});
+
+// ARCHITECT: ревизия состояния и паттерн открытой ошибки — поля ТЗ-30: ревизия растёт при записи, а старая
+// строка без них читается с дефолтами, поэтому прогресс урока не теряется.
+describe("ревизия и паттерн открытой ошибки", () => {
+    it("новое состояние несёт rev 0, а старая строка без rev читается как 0", () => {
+        const state = stateAt(20);
+
+        expect(state.rev).toBe(0);
+
+        const legacy: Record<string, unknown> = { ...state };
+
+        delete legacy.rev;
+
+        expect(readLessonState(legacy)?.rev).toBe(0);
+    });
+
+    it("старая открытая ошибка без паттерна читается как pattern null и спор не закрывает", () => {
+        const state = stateAt(20);
+        const legacy: Record<string, unknown> = {
+            ...state,
+            rule: { ...state.rule, open_error: { type: "form", count: 2 } },
+        };
+        const parsed = readLessonState(legacy);
+
+        expect(parsed?.rule.open_error).toEqual({ type: "form", count: 2, pattern: null });
+        expect(turnDirectives(parsed ?? state, 20).closeArgument).toBe(false);
     });
 });

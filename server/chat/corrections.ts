@@ -108,7 +108,9 @@ interface Token {
 /** Слова текста с позициями: пунктуация и пробелы токенами не считаются. */
 function tokenize(text: string): Token[] {
     const tokens: Token[] = [];
-    const pattern = /[A-Za-z0-9']+/g;
+    // ARCHITECT: типографский апостроф (’) — тот же разделитель слова, что и прямой ('): иначе «don’t» резалось
+    // бы на два токена и давало ложную правку против «don't» (§ ТЗ-30).
+    const pattern = /[A-Za-z0-9'’]+/g;
     let match = pattern.exec(text);
 
     while (match !== null) {
@@ -119,9 +121,9 @@ function tokenize(text: string): Token[] {
     return tokens;
 }
 
-/** Сравнение токенов без регистра и апострофов: строчная i и dont/don't значимой правкой не считаются. */
+/** Сравнение токенов без регистра и апострофов: строчная i и dont/don't (в том числе с ’) правкой не считаются. */
 function same(left: string, right: string): boolean {
-    return left.toLowerCase().replace(/'/g, "") === right.toLowerCase().replace(/'/g, "");
+    return left.toLowerCase().replace(/['’]/g, "") === right.toLowerCase().replace(/['’]/g, "");
 }
 
 /** Значимость кластера: регистр, апострофы и пунктуация при том же составе слов не показываются. */

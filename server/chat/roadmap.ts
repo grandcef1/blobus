@@ -2,6 +2,9 @@
 // возвращается на закрепление, слабые паттерны переходят в новый урок, а слова берутся из того, что ученик
 // видел, но не употребил. Ядро чистое (вход — история уроков и словарь), поэтому проверяется без БД (§16.8).
 import { bandWordPool, LESSON_WORD_COUNT, trackFor } from "./lessonPlan.ts";
+// ARCHITECT: стоп-лист служебных слов лежит в каталоге урока: им же фильтруется авто-слово (server/routes/chat.ts),
+// поэтому список один, а целевые слова урока не становятся служебными (§ ТЗ-30).
+import { AUTO_WORD_STOP_LIST } from "./lessonCatalog.ts";
 // ARCHITECT: каталог тем лежит рядом с планом (lessonPlan), а карта переиспользует его трек — зависимость идёт
 // в одну сторону (roadmap → lessonPlan), поэтому цикла модулей нет.
 export { TOPIC_CATALOG, trackFor } from "./lessonPlan.ts";
@@ -127,7 +130,8 @@ function pickWords(
     knownWords: readonly string[],
     repeat: boolean
 ): string[] {
-    const pool = bandWordPool(level);
+    // ARCHITECT: пул очищен от служебных слов: артикль или местоимение целевым словом урока не становится (§ ТЗ-30).
+    const pool = bandWordPool(level).filter((word) => !AUTO_WORD_STOP_LIST.has(word.toLowerCase()));
     const taken = new Set(knownWords.map((word) => word.toLowerCase()));
     const freshPool = pool.filter((word) => !taken.has(word.toLowerCase()));
 
@@ -143,11 +147,15 @@ function pickWords(
     }
 
     // ARCHITECT: закрепление правила идёт по своим словам: сначала те, что ученик видел карточкой, но сам не
-    // употребил, дальше — новые из пула полосы. Пять слов урок получает всегда (§ канон ТЗ-10).
+    // употребил, дальше — новые из пула полосы. Пять слов урок получает всегда (§ канон ТЗ-10). Служебные слова
+    // из истории в целевые не возвращаются (§ ТЗ-30).
     const seen = (past[0]?.words ?? [])
         .filter(
             (item) =>
-                item.status !== "hidden" && item.status !== "produced" && pool.includes(item.word)
+                item.status !== "hidden" &&
+                item.status !== "produced" &&
+                pool.includes(item.word) &&
+                !AUTO_WORD_STOP_LIST.has(item.word.toLowerCase())
         )
         .map((item) => item.word);
     const words = [...seen, ...freshPool.filter((word) => !seen.includes(word))];

@@ -49,6 +49,7 @@ import {
 } from "../chat/lessonPlan.ts";
 import type { LessonLevel, LessonPlan, PlanLocale } from "../chat/lessonPlan.ts";
 import { loadRoadmap } from "../chat/roadmap.ts";
+import { AUTO_WORD_STOP_LIST } from "../chat/lessonCatalog.ts";
 import { buildLessonGreeting, buildOpening } from "../chat/greeting.ts";
 import { buildCorrections, patternOf } from "../chat/corrections.ts";
 import {
@@ -506,14 +507,20 @@ async function persistLesson(
     plan: LessonPlan,
     state: LessonState
 ): Promise<LessonState> {
+    // ARCHITECT: ревизия растёт на каждой записи, а обновление идёт с фильтром по прежней rev: параллельный ход
+    // не находит строку и получает код LESSON_CONFLICT вместо тихой потери (§ ТЗ-30).
+    const next: LessonState = { ...state, rev: state.rev + 1 };
     const updated = await client
         .from("lessons")
-        .update({ plan: { plan, state } })
-        .eq("id", lessonId);
+        .update({ plan: { plan, state: next } })
+        .eq("id", lessonId)
+        .eq("plan->state->>rev", String(state.rev))
+        .select("id");
 
     if (updated.error !== null) throw updated.error;
+    if ((updated.data ?? []).length === 0) throw new Error("LESSON_CONFLICT");
 
-    return state;
+    return next;
 }
 
 /** Строка сообщения-задачи вместе с владельцем сессии: своё окно викторины есть только у своих сессий. */
@@ -715,6 +722,10 @@ async function resolveLesson(
                 locale: input.locale,
             }),
         });
+    // ARCHITECT: стартовое состояние строки урока: его rev нужен конфликт-безопасной записи, а наружу оно уходит
+    // как null — вызывающий пересобирает состояние с исключением сцен прошлых уроков (§ ТЗ-30).
+    const startState = (plan: LessonPlan): LessonState =>
+        buildLessonState({ ...planInput, plan, turnsLeft: 0 });
     const existing = await client
         .from("lessons")
         .select("id, plan")
@@ -731,26 +742,32 @@ async function resolveLesson(
     if (row.success) {
         const document = readLessonDocument(row.data.plan);
 
-        if (document !== null)
+        // ARCHITECT: документ с состоянием отдаётся как есть: запись хода найдёт строку по rev (§ ТЗ-30).
+        if (document !== null && document.state !== null)
             return { id: row.data.id, plan: document.plan, state: document.state };
 
-        const rebuilt = await planWithRoadmap();
+        // ARCHITECT: строка без состояния (старая плоская запись или битый план) переписывается документом
+        // { plan, state }: стартовая ревизия появляется до первого хода, поэтому запись хода её найдёт (§ ТЗ-30).
+        const plan = document?.plan ?? (await planWithRoadmap());
         const written = await client
             .from("lessons")
-            .update({ plan: rebuilt })
+            .update({ plan: { plan, state: startState(plan) } })
             .eq("id", row.data.id);
 
         if (written.error !== null) throw written.error;
 
-        return { id: row.data.id, plan: rebuilt, state: null };
+        return { id: row.data.id, plan, state: null };
     }
 
+    // ARCHITECT: новый урок пишется документом { plan, state }: стартовая ревизия нужна конфликт-безопасной
+    // записи, а первый ход пересоберёт состояние с исключением сцен (§ ТЗ-30).
+    const plan = await planWithRoadmap();
     const created = await client
         .from("lessons")
         .insert({
             session_id: input.sessionId,
             daily_minutes: input.dailyMinutes,
-            plan: await planWithRoadmap(),
+            plan: { plan, state: startState(plan) },
         })
         .select("id, plan")
         .single();
@@ -763,10 +780,12 @@ async function resolveLesson(
 
     const document = readLessonDocument(inserted.data.plan);
 
+    // ARCHITECT: состояние наружу не отдаётся: его пересобирает вызывающий с исключением сцен, поэтому сцена
+    // первого хода не повторяет прошлые уроки.
     return {
         id: inserted.data.id,
-        plan: document?.plan ?? (await planWithRoadmap()),
-        state: document?.state ?? null,
+        plan: document?.plan ?? plan,
+        state: null,
     };
 }
 
@@ -889,106 +908,8 @@ export async function startNextLesson(
     return { lessonId: lesson.data.id, plan };
 }
 
-// ARCHITECT: служебные слова в словарь не попадают: словарь — про значимую лексику, а не про артикли, предлоги и
-// местоимения. Список явный и короткий — это фильтр качества авто-слова, а не полный стоп-лист английского.
-const AUTO_WORD_STOP_LIST = new Set([
-    "a",
-    "an",
-    "the",
-    "and",
-    "or",
-    "but",
-    "if",
-    "of",
-    "to",
-    "in",
-    "on",
-    "at",
-    "by",
-    "for",
-    "with",
-    "from",
-    "is",
-    "are",
-    "was",
-    "were",
-    "be",
-    "been",
-    "being",
-    "am",
-    "do",
-    "does",
-    "did",
-    "have",
-    "has",
-    "had",
-    "will",
-    "would",
-    "can",
-    "could",
-    "should",
-    "shall",
-    "may",
-    "might",
-    "must",
-    "not",
-    "no",
-    "yes",
-    "i",
-    "you",
-    "he",
-    "she",
-    "it",
-    "we",
-    "they",
-    "me",
-    "him",
-    "her",
-    "us",
-    "them",
-    "my",
-    "your",
-    "his",
-    "its",
-    "our",
-    "their",
-    "this",
-    "that",
-    "these",
-    "those",
-    "there",
-    "here",
-    "so",
-    "very",
-    "just",
-    "too",
-    "also",
-    "as",
-    "than",
-    "then",
-    "when",
-    "what",
-    "which",
-    "who",
-    "whom",
-    "how",
-    "why",
-    "where",
-    "all",
-    "any",
-    "some",
-    "one",
-    "two",
-    "more",
-    "most",
-    "much",
-    "many",
-    "get",
-    "got",
-    "go",
-    "going",
-    "went",
-]);
+// ARCHITECT: стоп-лист служебных слов переехал в каталог урока (server/chat/lessonCatalog.ts): им же фильтруются
+// целевые слова дорожной карты, поэтому список один (§ ТЗ-30).
 
 // ARCHITECT: расписание слов ведёт движок урока (next_word_due), поэтому частота карточек больше не считается
 // шагом плана: ход сам знает, пора ли вводить слово (server/chat/lessonState.ts).
@@ -1467,8 +1388,9 @@ export function createChatRouter(options: {
             }
 
             // ARCHITECT: резерв урока до вставки строки lessons: исчерпанный дневной или месячный кап отклоняет
-            // старт кодом LESSON_QUOTA (или LESSON_QUOTA_MONTHLY), а новый урок не создаётся (§16.6). Все дешёвые
-            // проверки стоят выше, поэтому квота не расходуется на заведомо отклонённый запрос.
+            // старт кодом LESSON_QUOTA (или LESSON_QUOTA_MONTHLY), а новый урок не создаётся (§16.6). Проверки
+            // владения сессией и открытого урока стоят выше, поэтому второй параллельный старт получает 409 до
+            // резерва, а квота не расходуется на заведомо отклонённый запрос (§ ТЗ-30).
             const quota = await reserveLesson(service, userId);
 
             if (quota !== null) {
@@ -1476,12 +1398,21 @@ export function createChatRouter(options: {
                 return;
             }
 
-            const started = await startNextLesson(service, {
-                userId: userId,
-                sessionId: session.id,
-                tutor,
-                mode: session.mode,
-            });
+            // ARCHITECT: исключение после успешного резерва возвращает квоту: урок без строки lessons не должен
+            // съедать урок дня (§ ТЗ-30).
+            let started: Awaited<ReturnType<typeof startNextLesson>>;
+
+            try {
+                started = await startNextLesson(service, {
+                    userId: userId,
+                    sessionId: session.id,
+                    tutor,
+                    mode: session.mode,
+                });
+            } catch (error) {
+                await releaseLesson(service, userId).catch(() => undefined);
+                throw error;
+            }
 
             if (started === null) {
                 // ARCHITECT: урок не начался (нет профиля или результата теста) — резерв возвращаем, чтобы
@@ -2169,14 +2100,17 @@ export function createChatRouter(options: {
             // тогда correctedMessage вытаскивается из сырого JSON, и разбор ошибки всё равно строится диффом (§ ТЗ-22).
             const salvaged = cards === null ? salvageCorrectedMessage(extracted.cardsJson) : null;
             const correctedSource = cards?.correctedMessage ?? salvaged;
-            const built = cyrillic
-                ? null
-                : buildCorrections(
-                      message,
-                      correctedSource,
-                      cards?.corrections ?? [],
-                      explanationLocale
-                  );
+            // ARCHITECT: выключенная автокоррекция гасит правки на сервере: correctedMessage модели не доверяем,
+            // поэтому карточек правок, ошибки правила и паттерна нет (§ ТЗ-30).
+            const built =
+                cyrillic || preferences.data.autoCorrection === false
+                    ? null
+                    : buildCorrections(
+                          message,
+                          correctedSource,
+                          cards?.corrections ?? [],
+                          explanationLocale
+                      );
             const fragments = built?.fragments ?? [];
             const corrections = fragments.map((fragment) => ({
                 fragment: fragment.before,
@@ -2336,7 +2270,9 @@ export function createChatRouter(options: {
                 hasError,
                 errorType,
                 quizCorrect,
-                introducedWord: shownWord === null ? null : (quizWord?.word ?? null),
+                // ARCHITECT: статус introduced ставится только за реально показанную карточку: если слово не
+                // доехало до клиента (не добавлено в словарь), счётчик «введено» его не считает (§ ТЗ-30).
+                introducedWord: addedVocabWord && quizWord !== null ? quizWord.word : null,
                 recognizedWord:
                     quizCorrect === true ? quizWordIn(state.words, history.lastQuiz) : null,
                 producedWord: producedWordIn(state.words, message),
@@ -2559,14 +2495,21 @@ export function createChatRouter(options: {
             // модели не пробрасываются, поэтому запрещённая проза не мелькает в потоке (§16.8).
             writeSse(res, "delta", { text: replyText });
             writeSse(res, "done", done);
-        } catch {
+        } catch (error) {
             // ARCHITECT: отказ, обрыв и битый ответ возвращают резерв, а прерванная пара сообщений не
             // сохраняется: клиент повторит отправку и получит новый ответ (§16.9). Причина сбоя наружу не
             // уходит — только код: в потоке он идёт событием, а до начала потока — конвертом ошибки.
             await releaseMessage(service, userId).catch(() => undefined);
 
+            // ARCHITECT: конфликт записи состояния — не сбой сервера: параллельный ход уже двинул урок, поэтому
+            // клиент получает 409 и перечитывает историю, а не общий 500 (§ ТЗ-30).
+            const conflict = error instanceof Error && error.message === "LESSON_CONFLICT";
+
             if (!abort.signal.aborted) {
-                if (res.headersSent) writeSse(res, "error", { code: "INTERNAL" });
+                if (conflict) {
+                    if (res.headersSent) writeSse(res, "error", { code: "LESSON_CONFLICT" });
+                    else res.status(409).json(errorEnvelope("LESSON_CONFLICT", res));
+                } else if (res.headersSent) writeSse(res, "error", { code: "INTERNAL" });
                 else res.status(500).json(errorEnvelope("INTERNAL", res));
             }
         } finally {
@@ -2673,30 +2616,41 @@ export function createChatRouter(options: {
                 result.simplified
             );
 
-            if (result.done) {
-                // ARCHITECT: ответ через endpoint двигает урок сам: правило, слово и счётчик проверок растут
-                // здесь, а задача закрывается тем же вызовом (§ ТЗ-29).
-                await persistLesson(
-                    service,
-                    record.lesson_id,
-                    document.plan,
-                    closeTask(recordQuizOutcome(document.state, quiz, result.correct))
-                );
-                await saveFollowUp(
-                    service,
-                    record.lesson_id,
-                    released,
-                    getTutorById(record.lessons.sessions.tutor_id)?.voiceId ?? null
-                );
-            } else if (document.state.pendingTask !== null)
-                // ARCHITECT: попытка не последняя: растёт только счётчик задачи, её фаза и очередь не двигаются
-                // (§ ТЗ-29).
-                await persistLesson(
-                    service,
-                    record.lesson_id,
-                    document.plan,
-                    bumpTaskAttempts(document.state, result.attempts)
-                );
+            // ARCHITECT: конфликт записи состояния (параллельный ответ) отвечает 409, а не общим 500: клиент
+            // перечитывает историю и видит уже принятый ответ (§ ТЗ-30).
+            try {
+                if (result.done) {
+                    // ARCHITECT: ответ через endpoint двигает урок сам: правило, слово и счётчик проверок растут
+                    // здесь, а задача закрывается тем же вызовом (§ ТЗ-29).
+                    await persistLesson(
+                        service,
+                        record.lesson_id,
+                        document.plan,
+                        closeTask(recordQuizOutcome(document.state, quiz, result.correct))
+                    );
+                    await saveFollowUp(
+                        service,
+                        record.lesson_id,
+                        released,
+                        getTutorById(record.lessons.sessions.tutor_id)?.voiceId ?? null
+                    );
+                } else if (document.state.pendingTask !== null)
+                    // ARCHITECT: попытка не последняя: растёт только счётчик задачи, её фаза и очередь не
+                    // двигаются (§ ТЗ-29).
+                    await persistLesson(
+                        service,
+                        record.lesson_id,
+                        document.plan,
+                        bumpTaskAttempts(document.state, result.attempts)
+                    );
+            } catch (error) {
+                if (error instanceof Error && error.message === "LESSON_CONFLICT") {
+                    res.status(409).json(errorEnvelope("LESSON_CONFLICT", res));
+                    return;
+                }
+
+                throw error;
+            }
 
             const answer: QuizAnswerPayload = {
                 correct: result.correct,

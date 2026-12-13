@@ -53,11 +53,20 @@ function withCurrent(
     return [{ rule, mastered, weakPatterns: [], words: [] }, ...past];
 }
 
-/** Последний урок закрыт, а тема не освоена — она возвращается на закрепление (§ канон ТЗ-10). */
+/**
+ * Тема повторяется, только если прошлый урок её не освоил и она не идёт вторым разом подряд: неосвоенная тема
+ * занимает не больше двух уроков кряду (§ канон ТЗ-27).
+ */
 function repeatsRule(track: readonly string[], past: readonly RoadmapLesson[]): boolean {
     const last = past[0];
+    const before = past[1];
 
-    return last !== undefined && !last.mastered && track.includes(last.rule);
+    return (
+        last !== undefined &&
+        !last.mastered &&
+        track.includes(last.rule) &&
+        (before === undefined || before.rule !== last.rule)
+    );
 }
 
 /** Весь трек пройден: берём самое слабое по паттернам, при равенстве — наименее недавно использованное. */
@@ -96,6 +105,10 @@ function pickRule(track: readonly string[], past: readonly RoadmapLesson[]): str
     if (repeatsRule(track, past)) return last.rule;
 
     const mastered = new Set(past.filter((lesson) => lesson.mastered).map((lesson) => lesson.rule));
+
+    // ARCHITECT: раз тема не повторяется, прошлая тема на этом шаге исключается — повтор не длится дольше двух
+    // уроков, даже если тема ещё не освоена (§ канон ТЗ-27).
+    if (!last.mastered) mastered.add(last.rule);
 
     return track.find((topic) => !mastered.has(topic)) ?? weakestRule(track, past);
 }
@@ -156,9 +169,9 @@ export function buildRoadmap(input: RoadmapInput): PlanRoadmap {
     return {
         rule,
         targetWords: pickWords(input.level, past, input.knownWords ?? [], repeat),
-        // ARCHITECT: тема следующего урока — тот же канон с фактической освоенностью текущего: пока тема не
-        // освоена, следующим будет она же (закрепление), поэтому обещать другую тему нельзя (§ ТЗ-11).
-        nextTopic: pickRule(track, withCurrent(rule, past, false)),
+        // ARCHITECT: тема следующего урока считается как освоенная уже сейчас: ученик не должен слышать обещание
+        // той же темы, которую только что прошёл, — следующий урок идёт по другой теме (§ ТЗ-27).
+        nextTopic: pickRule(track, withCurrent(rule, past, true)),
         weakPatterns: pickWeakPatterns(past),
     };
 }

@@ -16,8 +16,8 @@ import type { LessonWord, PendingTask } from "./lessonState.ts";
 export const MAX_QUIZ_ATTEMPTS = 2;
 /** Сколько сообщений не по сути закрывают открытую задачу. */
 export const MAX_OPEN_ATTEMPTS = 3;
-/** Слов в сообщении, ниже которых ответ считается не по сути. */
-export const MIN_ANSWER_WORDS = 3;
+/** Слов в сообщении, ниже которых ответ считается не по сути: двухсловный ответ уже по сути. */
+export const MIN_ANSWER_WORDS = 2;
 
 // ARCHITECT: состояние викторины лежит в payload сообщения: после перезагрузки ленты видно, что ответ уже дан,
 // и повторное прохождение невозможно (§спец. 9). Битая форма — null, то есть ответа не было.

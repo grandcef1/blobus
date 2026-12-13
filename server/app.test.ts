@@ -511,7 +511,7 @@ function stateOf(row: Record<string, unknown>): LessonState | null {
 }
 
 describe("жизненный цикл урока внутри одного чата", () => {
-    it("продление без cookie сессии отвечает 401", async () => {
+    it("продление удалено: роут отвечает 404 без cookie сессии", async () => {
         const app = await startApiApp();
 
         try {
@@ -523,8 +523,9 @@ describe("жизненный цикл урока внутри одного ча�
                 body: JSON.stringify({ sessionId }),
             });
 
-            expect(response.status).toBe(401);
-            expect((await errorBody(response)).error.code).toBe("UNAUTHORIZED");
+            // Продление удалено из контракта: роута нет, отвечает 404-fallback (§ ТЗ-27).
+            expect(response.status).toBe(404);
+            expect((await errorBody(response)).error.code).toBe("NOT_FOUND");
         } finally {
             await stopApp(app.server);
         }
@@ -552,7 +553,7 @@ describe("жизненный цикл урока внутри одного ча�
         }
     });
 
-    it("продление без офера отвечает 409 NO_OFFER", async () => {
+    it("продление удалено: открытый урок тоже получает 404", async () => {
         const app = await startApiApp();
 
         try {
@@ -565,14 +566,14 @@ describe("жизненный цикл урока внутри одного ча�
                 body: JSON.stringify({ sessionId }),
             });
 
-            expect(response.status).toBe(409);
-            expect((await errorBody(response)).error.code).toBe("NO_OFFER");
+            expect(response.status).toBe(404);
+            expect((await errorBody(response)).error.code).toBe("NOT_FOUND");
         } finally {
             await stopApp(app.server);
         }
     });
 
-    it("продление закрытого урока отвечает 409 LESSON_CLOSED", async () => {
+    it("продление удалено: закрытый урок тоже получает 404", async () => {
         const app = await startApiApp();
 
         try {
@@ -585,14 +586,14 @@ describe("жизненный цикл урока внутри одного ча�
                 body: JSON.stringify({ sessionId }),
             });
 
-            expect(response.status).toBe(409);
-            expect((await errorBody(response)).error.code).toBe("LESSON_CLOSED");
+            expect(response.status).toBe(404);
+            expect((await errorBody(response)).error.code).toBe("NOT_FOUND");
         } finally {
             await stopApp(app.server);
         }
     });
 
-    it("продление по оферу снимает офер и оставляет урок открытым", async () => {
+    it("продление удалено: офер закрепления больше не снимается", async () => {
         const app = await startApiApp();
 
         try {
@@ -604,14 +605,13 @@ describe("жизненный цикл урока внутри одного ча�
                 headers: apiHeaders(app.baseUrl, me.token),
                 body: JSON.stringify({ sessionId }),
             });
-            const body = (await response.json()) as { readonly plan: { readonly closed: boolean } };
             const state = stateOf(lesson);
 
-            expect(response.status).toBe(200);
-            expect(state?.wrap_offer).toBe(false);
+            // Роута нет: состояние урока не меняется, офер остаётся как записан.
+            expect(response.status).toBe(404);
+            expect(state?.wrap_offer).toBe(true);
             expect(state?.closed).toBe(false);
-            expect(state?.stage).toBe("S5");
-            expect(body.plan.closed).toBe(false);
+            expect(state?.stage).toBe("S6");
         } finally {
             await stopApp(app.server);
         }

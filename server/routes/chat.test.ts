@@ -761,8 +761,8 @@ describe("POST /api/chat", () => {
             expect(payload.reply).toBe(ANSWER_TEXT);
             expect(payload.corrections).toHaveLength(1);
             // ARCHITECT: на ходу со значимой ошибкой викторину строит сервер по банку паттернов (past_simple), а
-            // не по карточке модели: карточка модели заменяется, поэтому quiz — серверная викторина (§ ТЗ-10).
-            expect(payload.quiz).toMatchObject({ type: "gap-fill" });
+            // не по карточке модели; пропуск со знаменательным словом он превращает в сборку (§ ТЗ-10, ТЗ-27).
+            expect(payload.quiz).toMatchObject({ type: "word-order" });
             // ARCHITECT: на ходу со значимой ошибкой слово урока не вводится (спец. 5): карточка слова
             // отброшена, хотя модель её прислала, а разбор и викторина остались.
             expect(payload.vocabWord).toBeNull();
@@ -1039,8 +1039,9 @@ describe("POST /api/chat", () => {
                 readonly quiz: unknown;
             };
 
-            // ARCHITECT: значимая ошибка даёт серверную викторину по банку паттернов, карточка модели заменена.
-            expect(errorPayload.quiz).toMatchObject({ type: "gap-fill" });
+            // ARCHITECT: значимая ошибка даёт серверную викторину по банку паттернов; пропуск со знаменательным
+            // словом превращается в сборку, карточка модели заменена (§ ТЗ-10, ТЗ-27).
+            expect(errorPayload.quiz).toMatchObject({ type: "word-order" });
         });
     }, 30_000);
 
@@ -1249,7 +1250,7 @@ describe("POST /api/chat", () => {
             });
         }, 30_000);
 
-        it("при остатке сообщений и живом бюджете S6 — офер закрепления, а не терминал", async () => {
+        it("итог S6 закрывает урок даже при остатке сообщений и живом бюджете", async () => {
             await withApp(async (app) => {
                 const me = await userWithSession(app.baseUrl);
                 await setEntitlements(me.id, {
@@ -1257,10 +1258,12 @@ describe("POST /api/chat", () => {
                     monthly_token_budget: 300_000,
                     tokensMonth: 0,
                 });
-                // ARCHITECT: итог достигнут, но урок ещё ждёт ответа ученика: closed false, wrapOffer false.
+                // ARCHITECT: итог достигнут на последнем ходу цели, но остаток сообщений дня и бюджет ещё живы.
                 await setLessonState(me.sessionId, (state) => ({
                     ...state,
                     stage: "S6",
+                    turn_index: 13,
+                    target_turns: 14,
                     closed: false,
                     wrap_offer: false,
                 }));
@@ -1268,11 +1271,12 @@ describe("POST /api/chat", () => {
                 const done = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
                 const stored = await dbLessonState(me.sessionId);
 
-                expect(done.plan?.closed).toBe(false);
-                expect(done.trace.offer).toBe(true);
-                expect(done.turnsLeft).toBeGreaterThan(0);
-                expect(stored?.closed).toBe(false);
-                expect(stored?.wrap_offer).toBe(true);
+                // Продления больше нет: итоговый ход закрывает урок с первого раза.
+                expect(done.plan?.closed).toBe(true);
+                expect(done.trace.offer).toBe(false);
+                expect(done.turnsLeft).toBe(0);
+                expect(stored?.closed).toBe(true);
+                expect(stored?.wrap_offer).toBe(false);
             });
         }, 30_000);
 
@@ -1550,7 +1554,7 @@ describe("POST /api/chat", () => {
                 expect(body.messages[2]?.content).toBe(ANSWER_TEXT);
                 expect(body.messages[2]?.payload).toMatchObject({ voiceId: "en-US-female" });
                 expect(body.messages[2]?.payload.cards).toMatchObject({
-                    quiz: { type: "gap-fill" },
+                    quiz: { type: "word-order" },
                 });
                 expect(body.messages[2]?.payload.usage).toMatchObject({
                     model: DEFAULT_MODEL_PRIMARY,
@@ -1698,8 +1702,8 @@ describe("POST /api/chat", () => {
                 // ARCHITECT: модельный followUp не откладывается: вторая часть хода серверная (§ ТЗ-9).
                 expect(reply?.held).toBeUndefined();
                 expect(rows.map((row) => row.content)).not.toContain(FOLLOW_UP);
-                // Викторину по ошибке строит сервер (банк паттернов), тип — пропуск (§ ТЗ-10).
-                expect(reply?.cards?.quiz).toMatchObject({ type: "gap-fill" });
+                // Викторину по ошибке строит сервер (банк паттернов); пропуск со знаменательным словом — сборка.
+                expect(reply?.cards?.quiz).toMatchObject({ type: "word-order" });
 
                 const response = await getJson(app.baseUrl, chatHistoryPath(me.sessionId), me.jar);
                 const body = (await response.json()) as {
@@ -2125,7 +2129,7 @@ describe("POST /api/chat", () => {
             });
         }, 30_000);
 
-        it("29.1 итоговый ход пишет сервер: две строки, без модели, счётчики сходятся с блоком", async () => {
+        it("29.1 итоговый ход пишет сервер: мягкое завершение, без модели, счётчики сходятся с блоком", async () => {
             await withApp(async (app) => {
                 const me = await userWithSession(app.baseUrl);
                 // Лимит дня 1: ход сразу итоговый, модель вызываться не должна.
@@ -2135,7 +2139,6 @@ describe("POST /api/chat", () => {
                 const payload = donePayload(
                     parseSse(await (await sendMessage(app, me.jar, me.sessionId)).text())
                 );
-                const plan = payload.plan as { readonly rule: string; readonly nextTopic: string };
                 const reply = payload.reply as string;
                 const words = payload.words as readonly { readonly status: string }[];
                 const usage = payload.usage as { readonly model: string };
@@ -2146,13 +2149,9 @@ describe("POST /api/chat", () => {
                 expect(usage.model).toBe("server");
                 expect(trace.wrap).toBe(true);
 
-                // ARCHITECT: ровно две строки в лимитах — правило урока и следующая тема.
-                const lines = reply.split("\n");
-                expect(lines).toHaveLength(2);
-                for (const line of lines) expect(line.length).toBeLessThan(200);
-                expect(reply).toContain(plan.rule);
-                expect(reply).toContain(plan.nextTopic);
-                expect(plan.nextTopic).not.toBe(plan.rule);
+                // ARCHITECT: финал — одна строка мягкого завершения на языке объяснений, без правила и темы.
+                expect(reply.split("\n")).toHaveLength(1);
+                expect(reply).toBe("Урок завершён. Продолжим завтра");
 
                 // Счётчики шапки совпадают с блоком слов итога.
                 expect(payload.wordsIntroduced).toBe(
@@ -2181,8 +2180,13 @@ describe("POST /api/chat", () => {
                     expect(first.followUp).toBeNull();
                     expect(first.pending).toMatchObject({ kind: "quiz" });
 
-                    // Викторину после ошибки собрал сервер по банку паттернов: верный ответ — «watched».
-                    const answered = await answerQuiz(app, me.jar, first.messageId, "watched");
+                    // ARCHITECT: пропуск со знаменательным словом сервер превратил в сборку — верный ответ целиком.
+                    const answered = await answerQuiz(
+                        app,
+                        me.jar,
+                        first.messageId,
+                        "She watched TV last night"
+                    );
                     const payload = (await answered.json()) as {
                         readonly correct: boolean;
                         readonly released: string | null;
@@ -2254,9 +2258,9 @@ describe("POST /api/chat", () => {
                         readonly released: string | null;
                     };
 
-                    // ARCHITECT: попытки исчерпаны: сервер раскрывает верный ответ банка, а отпускать нечего —
+                    // ARCHITECT: попытки исчерпаны: сервер раскрывает верный ответ сборки, а отпускать нечего —
                     // вторая часть хода серверная (§ ТЗ-9).
-                    expect(last.reveal).toBe("watched");
+                    expect(last.reveal).toBe("She watched TV last night.");
                     expect(last.released).toBeNull();
                 });
             }, 60_000);
@@ -2819,17 +2823,17 @@ describe("модерация чата", () => {
             );
 
             expect((await moderationRow(me.id))?.insult_streak).toBe(1);
-            // Итог остаётся двумя строками правила и следующей темы, без текста паузы.
-            expect(done.reply.split("\n")).toHaveLength(2);
-            expect(done.reply).toContain("Урок завершён:");
+            // Итог — одна строка мягкого завершения, без текста паузы.
+            expect(done.reply.split("\n")).toHaveLength(1);
+            expect(done.reply).toContain("Урок завершён.");
             expect(done.cooldownUntil ?? null).toBeNull();
         });
     }, 30_000);
 
-    it("wrap: третье оскорбление подряд ставит паузу, финал остаётся двумя строками", async () => {
+    it("wrap: третье оскорбление подряд ставит паузу, финал — мягкое завершение", async () => {
         await withApp(async (app) => {
             const me = await userWithSession(app.baseUrl);
-            // Итог достигнут, но ресурсы живы: ход wrap, урок не закрыт, поэтому пауза проверяется раньше 409.
+            // Итог достигнут, но ресурсы живы: ход wrap, поэтому пауза проверяется раньше 409.
             await setLessonState(me.sessionId, (state) => ({
                 ...state,
                 stage: "S6",
@@ -2850,15 +2854,16 @@ describe("модерация чата", () => {
                 await (await sendMessage(app, me.jar, me.sessionId, "и снова идиот")).text()
             );
 
-            expect(done.reply.split("\n")).toHaveLength(2);
-            expect(done.reply).toContain("Урок завершён:");
+            expect(done.reply.split("\n")).toHaveLength(1);
+            expect(done.reply).toContain("Урок завершён.");
             expect(done.cooldownUntil).not.toBeNull();
             expect((await moderationRow(me.id))?.insult_streak).toBe(0);
 
-            // Пауза блокирует следующую отправку существующей проверкой до резерва квоты.
+            // Итог закрыл урок: следующий ход отклоняется терминалом раньше проверки паузы.
             const next = await sendMessage(app, me.jar, me.sessionId, "clean sentence");
-            expect(next.status).toBe(429);
-            expect(errorBody(await next.json()).error.code).toBe("CHAT_COOLDOWN");
+
+            expect(next.status).toBe(409);
+            expect(errorBody(await next.json()).error.code).toBe("LESSON_CLOSED");
         });
     }, 30_000);
 
@@ -3118,17 +3123,9 @@ describe("старт нового урока и продление", () => {
         });
     }, 60_000);
 
-    it("46: POST /lesson/extend снимает офер и открывает урок", async () => {
+    it("46: POST /lesson/extend удалён — 404", async () => {
         await withApp(async (app) => {
             const me = await userWithSession(app.baseUrl);
-
-            // Офер закрепления висит: урок в S6 с остатком ходов.
-            await setLessonState(me.sessionId, (state) => ({
-                ...state,
-                stage: "S6",
-                wrap_offer: true,
-                closed: false,
-            }));
 
             const extended = await postJson(
                 app.baseUrl,
@@ -3137,13 +3134,8 @@ describe("старт нового урока и продление", () => {
                 mutationHeaders(me.jar, app.baseUrl)
             );
 
-            expect(extended.status).toBe(200);
-
-            const state = await dbLessonState(me.sessionId);
-
-            // Продление принято: офер снят, урок снова открыт.
-            expect(state?.wrap_offer).toBe(false);
-            expect(state?.closed).toBe(false);
+            // Продление удалено из контракта: роута нет, отвечает общий обработчик 404.
+            expect(extended.status).toBe(404);
         });
     }, 60_000);
 
@@ -3168,6 +3160,82 @@ describe("старт нового урока и продление", () => {
             // Чужая и несуществующая сессия отвечают одинаково — 404 (§16.4).
             expect(started.status).toBe(404);
             expect(extended.status).toBe(404);
+        });
+    }, 60_000);
+    // ARCHITECT: финал не глухой: ответ на викторину и служебный вопрос получают серверные строки (§ ТЗ-27).
+    it("48: итоговый ход отвечает на викторину, засчитывает слово и закрывает урок", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+
+            // Первый ход несёт викторину (по ошибке в реплике): задача-викторина остаётся открытой.
+            const first = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+
+            expect(first.pending).toMatchObject({ kind: "quiz" });
+
+            // Итог достигнут, задача-викторина ещё открыта; первое слово урока — из викторины, поэтому ответ
+            // засчитывается и слову ставится recognized.
+            await setLessonState(me.sessionId, (state) => {
+                const words = Array.isArray(state.words)
+                    ? (state.words as Record<string, unknown>[])
+                    : [];
+
+                return {
+                    ...state,
+                    stage: "S6",
+                    closed: false,
+                    wrap_offer: false,
+                    words: words.map((word, index) =>
+                        index === 0 ? { ...word, word: "watched", status: "hidden" } : word
+                    ),
+                };
+            });
+
+            const wrap = doneOf(
+                await (
+                    await sendMessage(app, me.jar, me.sessionId, "ok", {
+                        quizAnswer: "She watched TV last night",
+                    })
+                ).text()
+            );
+
+            expect(wrap.reply).toContain("Верно, это засчитано.");
+            expect(wrap.reply).toContain("Урок завершён.");
+
+            const state = await dbLessonState(me.sessionId);
+            const words = (state?.words ?? []) as readonly {
+                readonly word: string;
+                readonly status: string;
+            }[];
+
+            expect(words.find((word) => word.word === "watched")?.status).toBe("recognized");
+            expect(state?.closed).toBe(true);
+
+            // Двойной финал невозможен: урок закрыт, второй ход отклоняется терминалом.
+            const next = await sendMessage(app, me.jar, me.sessionId, "Another sentence here.");
+
+            expect(next.status).toBe(409);
+            expect(errorBody(await next.json()).error.code).toBe("LESSON_CLOSED");
+        });
+    }, 60_000);
+
+    it("48.1 итоговый ход на служебный вопрос говорит про новый урок", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            // Итог достигнут, но ученик задаёт служебный вопрос: финал отвечает строкой про новый урок.
+            await setLessonState(me.sessionId, (state) => ({
+                ...state,
+                stage: "S6",
+                closed: false,
+                wrap_offer: false,
+            }));
+
+            const wrap = doneOf(
+                await (await sendMessage(app, me.jar, me.sessionId, "что дальше")).text()
+            );
+
+            expect(wrap.reply).toContain("Урок завершён.");
+            expect(wrap.reply).toContain("Следующий урок начнётся с новой темы");
+            expect(wrap.reply).toContain("«Новый урок»");
         });
     }, 60_000);
 

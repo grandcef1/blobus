@@ -23,12 +23,12 @@ function lesson(
 }
 
 describe("buildRoadmap", () => {
-    it("пустая история: первая тема трека, первые пять слов, тема — та же тема", () => {
+    it("пустая история: первая тема трека, первые пять слов, следующая тема вперёд", () => {
         const roadmap = buildRoadmap(BASE);
 
         expect(roadmap.rule).toBe(TRACK[0]);
         expect(roadmap.targetWords).toEqual(POOL);
-        expect(roadmap.nextTopic).toBe(TRACK[0]);
+        expect(roadmap.nextTopic).toBe(TRACK[1]);
         expect(roadmap.weakPatterns).toEqual([]);
     });
 
@@ -68,6 +68,28 @@ describe("buildRoadmap", () => {
         });
 
         expect(roadmap.rule).toBe(TRACK[0]);
+    });
+
+    it("неосвоенная тема повторяется не больше раза подряд: A, A, B", () => {
+        const seen: string[] = [];
+        let past: RoadmapLesson[] = [];
+
+        for (let step = 0; step < 3; step += 1) {
+            const roadmap = buildRoadmap({ ...BASE, pastLessons: past });
+
+            seen.push(roadmap.rule);
+            past = [lesson(roadmap.rule, false), ...past];
+        }
+
+        expect(seen).toEqual([TRACK[0], TRACK[0], TRACK[1]]);
+    });
+
+    it("тема следующего урока не равна текущему правилу", () => {
+        for (const mastered of [false, true]) {
+            const roadmap = buildRoadmap({ ...BASE, pastLessons: [lesson(TRACK[0], mastered)] });
+
+            expect(roadmap.nextTopic).not.toBe(roadmap.rule);
+        }
     });
 });
 describe("buildRoadmap: слова и паттерны", () => {
@@ -136,18 +158,18 @@ describe("buildRoadmap: слова и паттерны", () => {
         expect(buildRoadmap(input)).toEqual(buildRoadmap(input));
     });
 
-    it("тема следующего урока повторяет правило, пока оно не освоено", () => {
+    it("тема следующего урока не повторяет текущее правило", () => {
         const roadmap = buildRoadmap({ ...BASE, pastLessons: [lesson(TRACK[0], false)] });
 
         expect(roadmap.rule).toBe(TRACK[0]);
-        expect(roadmap.nextTopic).toBe(TRACK[0]);
+        expect(roadmap.nextTopic).not.toBe(roadmap.rule);
     });
 
-    it("тема следующего урока уходит вперёд после освоения правила", () => {
+    it("тема следующего урока уходит на шаг дальше правила", () => {
         const roadmap = buildRoadmap({ ...BASE, pastLessons: [lesson(TRACK[0], true)] });
 
         expect(roadmap.rule).toBe(TRACK[1]);
-        expect(roadmap.nextTopic).toBe(TRACK[1]);
+        expect(roadmap.nextTopic).toBe(TRACK[2]);
     });
 
     it("освоенный трек обещает самое слабое правило и в теме следующего урока", () => {

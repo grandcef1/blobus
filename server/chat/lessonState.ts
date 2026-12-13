@@ -140,6 +140,11 @@ export const RECENT_CONTEXT_LIMIT = 3;
 export const USED_QUIZ_LIMIT = 12;
 /** Сколько паттернов можно пометить слабыми за урок. */
 export const WEAK_PATTERN_LIMIT = 3;
+// ARCHITECT: ключ паттерна обрезается до схемной длины: длинный rule из истории не ломает чтение состояния,
+// иначе строка jsonb считалась бы битой и урок сбрасывался бы целиком (§16.13).
+export const PATTERN_KEY_MAX = 120;
+/** Слов в реплике, ниже которых она не считается ответом по правилу: «ok» метрики не двигает. */
+export const MIN_RULE_ANSWER_WORDS = 2;
 /** Оценка расхода на ход, пока истории нет. */
 export const TOKENS_PER_TURN_ESTIMATE = 900;
 export const TOKENS_ESTIMATE_FACTOR = 1.2;
@@ -477,8 +482,11 @@ export function buildLessonState(input: LessonStateInput): LessonState {
         level: input.level,
         twist: null,
         // ARCHITECT: стартовые слабые паттерны приходят из дорожной карты: урок возвращает их в проверку с
-        // самого начала, а дальше список растёт как раньше (§ канон ТЗ-10).
-        weak_patterns: [...input.plan.weakPatterns],
+        // самого начала, а дальше список растёт как раньше (§ канон ТЗ-10). Число и длина ключей обрезаются до
+        // схемных: иначе строка состояния читалась бы как битая и урок сбрасывался бы.
+        weak_patterns: input.plan.weakPatterns
+            .slice(0, WEAK_PATTERN_LIMIT)
+            .map((item) => item.slice(0, PATTERN_KEY_MAX)),
         checks_done: 0,
         pattern_counts: {},
         pendingTask: null,
@@ -858,20 +866,43 @@ export interface LessonTurnInput {
     readonly budgetLeft?: number;
 }
 
+/**
+ * Не-ответ: короткая реплика, кириллица или «ok» без значимой ошибки и без ответа викторины. Такой ход правило
+ * не закрепляет и не роняет — метрики честные (§ канон ТЗ-27).
+ */
+function isNonAnswer(turn: LessonTurnInput): boolean {
+    if (turn.hasError || turn.quizCorrect !== null) return false;
+
+    const cyrillic = turn.message.match(/[а-яё]/gi)?.length ?? 0;
+    const latin = turn.message.match(/[a-z]/gi)?.length ?? 0;
+
+    if (cyrillic > latin) return true;
+
+    const words = turn.message.split(/\s+/).filter((part) => /[\p{L}]/u.test(part)).length;
+
+    return words < MIN_RULE_ANSWER_WORDS;
+}
+
 /** Метрики правила после хода: верные в разных предложениях, серия и открытая ошибка. */
 function nextRule(previous: LessonRuleState, turn: LessonTurnInput): LessonRuleState {
+    // ARCHITECT: не-ответ («ok», «не понял», кириллица) правило не закрепляет и не роняет: метрики не двигаются.
+    if (isNonAnswer(turn)) return previous;
+
     // ARCHITECT: верным считается ход без значимой ошибки, без провала викторины и в другом предложении:
-    // повтор той же фразы правило не закрепляет.
+    // повтор той же фразы правило не закрепляет. Счётчики держатся в границах схемы — состояние читаемо.
     const isNewSentence =
         turn.previousMessage === null ||
         normalizeSentence(turn.previousMessage) !== normalizeSentence(turn.message);
     const correct = !turn.hasError && turn.quizCorrect !== false && isNewSentence;
-    const total = correct ? previous.correct_total + 1 : previous.correct_total;
-    const streak = correct ? previous.correct_streak + 1 : 0;
+    const total = correct ? Math.min(999, previous.correct_total + 1) : previous.correct_total;
+    const streak = correct ? Math.min(999, previous.correct_streak + 1) : 0;
     const repeated = previous.open_error !== null && previous.open_error.type === turn.errorType;
     const openError =
         turn.hasError && turn.errorType !== null
-            ? { type: turn.errorType, count: repeated ? (previous.open_error?.count ?? 0) + 1 : 1 }
+            ? {
+                  type: turn.errorType,
+                  count: Math.min(99, repeated ? (previous.open_error?.count ?? 0) + 1 : 1),
+              }
             : correct
               ? null
               : previous.open_error;
@@ -921,9 +952,10 @@ function withPatternCount(
 ): Record<string, number> {
     if (pattern === null) return { ...counts };
 
-    const next = Math.min(99, (counts[pattern] ?? 0) + 1);
+    const key = pattern.slice(0, PATTERN_KEY_MAX);
+    const next = Math.min(99, (counts[key] ?? 0) + 1);
 
-    return { ...counts, [pattern]: next };
+    return { ...counts, [key]: next };
 }
 
 /** Паттерн помечается слабым на третьей повторной ошибке и возвращается в проверку. */
@@ -935,9 +967,12 @@ function withWeakPattern(
     if (pattern === null) return [...patterns];
     if (rule.open_error === null || rule.open_error.count < WEAK_PATTERN_LIMIT)
         return [...patterns];
-    if (patterns.includes(pattern)) return [...patterns];
 
-    return [...patterns, pattern];
+    const key = pattern.slice(0, PATTERN_KEY_MAX);
+
+    if (patterns.includes(key)) return [...patterns];
+
+    return [...patterns, key].slice(-WEAK_PATTERN_LIMIT);
 }
 
 interface StageInput {
@@ -975,6 +1010,10 @@ function nextStage(input: StageInput): LessonStage {
  */
 export function applyTurn(state: LessonState, turn: LessonTurnInput): LessonState {
     const turnIndex = state.turn_index + 1;
+    // ARCHITECT: последний ход по цели или по потолку закрывает урок с первого раза: остаток ходов обнуляется,
+    // поэтому этап уходит в S6 при любом остатке дня и бюджета, а продление больше не нужно (§ канон ТЗ-27).
+    const finalTurn = turnIndex >= state.target_turns || turnIndex >= MAX_LESSON_TURNS;
+    const turnsLeft = finalTurn ? 0 : turn.turnsLeft;
     const rule = nextRule(state.rule, turn);
     const words = withWordStatus(
         withWordStatus(
@@ -1000,31 +1039,21 @@ export function applyTurn(state: LessonState, turn: LessonTurnInput): LessonStat
     const remaining = words.filter((word) => word.status === "hidden").length;
     // ARCHITECT: жёсткий потолок урока задаёт LAST независимо от остатка квоты: дальше только итог.
     const pacing =
-        turnIndex >= MAX_LESSON_TURNS
-            ? "LAST"
-            : pacingFor(turn.turnsLeft, remaining, rule.mastered);
+        turnIndex >= MAX_LESSON_TURNS ? "LAST" : pacingFor(turnsLeft, remaining, rule.mastered);
     // ARCHITECT: этап считается до записи состояния: от него зависят объявление закрепления и признак closed.
     const stage = nextStage({
         previous: state.stage,
         turnIndex,
-        turnsLeft: turn.turnsLeft,
+        turnsLeft,
         rule,
         allIntroduced,
     });
-
-    // ARCHITECT: закрытие наступает только когда у урока действительно кончились ресурсы: сообщения дня или
-    // бюджет плана. Остаток ресурсов в S6 — офер закрепления, а не терминал.
-    const resourcesGone =
-        turn.dailyRemaining === undefined && turn.budgetLeft === undefined
-            ? turn.turnsLeft <= 0
-            : (turn.dailyRemaining ?? Number.POSITIVE_INFINITY) <= 0 ||
-              (turn.budgetLeft ?? Number.POSITIVE_INFINITY) <= 0;
 
     return {
         ...state,
         stage,
         turn_index: turnIndex,
-        turns_left: turn.turnsLeft,
+        turns_left: turnsLeft,
         pacing_mode: pacing,
         rule,
         words,
@@ -1046,25 +1075,10 @@ export function applyTurn(state: LessonState, turn: LessonTurnInput): LessonStat
         // ARCHITECT: закрепление объявляется один раз на входе в S5 с остатком ходов, а итоговый ход S6
         // закрывает урок навсегда — новых ходов сервер после этого не принимает.
         goal_announced:
-            state.goal_announced || (stage === "S5" && state.stage !== "S5" && turn.turnsLeft >= 2),
-        closed: stage === "S6" && resourcesGone,
-        wrap_offer: stage === "S6" && !resourcesGone,
-    };
-}
-
-/**
- * Продление урока: цель сдвигается вперёд, урок возвращается в закрепление S5 и получает новые ходы.
- * Офер снимается — продление принято; о новом входе в S5 репетитор больше не объявляет (goal_announced).
- */
-export function extendLesson(state: LessonState, extra: number): LessonState {
-    return {
-        ...state,
-        target_turns: Math.min(MAX_LESSON_TURNS, state.target_turns + extra),
-        stage: "S5",
+            state.goal_announced || (stage === "S5" && state.stage !== "S5" && turnsLeft >= 2),
+        // ARCHITECT: S6 — терминал: итоговый ход закрывает урок с первого раза, офера продления больше нет.
+        closed: stage === "S6",
         wrap_offer: false,
-        closed: false,
-        goal_announced: true,
-        turns_left: Math.max(1, extra),
     };
 }
 
@@ -1235,8 +1249,13 @@ export function resolveLessonQuiz(
     type: ActivityType,
     fallbackWord: LessonWord | null = null
 ): Quiz | null {
-    if (modelQuiz !== null && modelQuizRejection(state, modelQuiz, fallbackWord) === null)
-        return modelQuiz;
+    if (modelQuiz !== null && modelQuizRejection(state, modelQuiz, fallbackWord) === null) {
+        // ARCHITECT: модельный пропуск со знаменательным словом тоже неоднозначен: нормализуем его до сборки,
+        // а без пропуска в задании — отклоняем и идём в серверный fallback (§ канон ТЗ-27).
+        const normalized = normalizeQuizAmbiguity(modelQuiz);
+
+        if (normalized !== null) return normalized;
+    }
 
     // ARCHITECT: обязательная викторина не исчезает на ранних ходах: если введённых слов ещё нет, берём слово,
     // которое сервер вводит этим ходом (карточка показана выше), поэтому викторина строится из его банка.
@@ -1332,16 +1351,48 @@ function isFreshQuiz(state: LessonState, quiz: Quiz): boolean {
 }
 
 /**
+ * Однозначность пропуска: gap-fill со знаменательным словом угадывается наугад, поэтому сервер превращает его в
+ * сборку предложения, подставляя ответ в первый пропуск. Служебное слово (артикль, be-форма, вспомогательный
+ * глагол) остаётся пропуском — его восстанавливают по правилу (§ канон ТЗ-27). null — пропуска в задании нет:
+ * задание отклоняется, лучше без викторины, чем неоднозначная.
+ */
+export function normalizeQuizAmbiguity(quiz: Quiz): Quiz | null {
+    if (quiz.type !== "gap-fill") return quiz;
+    if (GAP_FILL_FUNCTION_WORDS.has(quiz.answer.toLowerCase())) return quiz;
+    if (!quiz.prompt.includes("___")) return null;
+
+    // ARCHITECT: подпись задания («Fill in the gap:») в сборку не входит — та же граница, что у quizSentenceOf.
+    const sentence = quiz.prompt.replace(/^[^:]*:\s*/, "").replace("___", quiz.answer);
+    const words = sentence.split(/\s+/).slice(0, 12);
+
+    if (words.length < 2) return null;
+
+    return {
+        type: "word-order",
+        prompt: "Put the words in the right order.",
+        words,
+        answer: sentence,
+    };
+}
+
+/**
  * Викторина по паттерну ошибки: берётся только из серверного банка паттернов, а не из предложения модели. Задание
- * того же типа, что просит ход, пока есть; иначе — любое задание ключа. Подпись не должна повторяться в уроке и не
- * быть примером слова урока (§ ТЗ-10). Возврат null — банк пуст или исчерпан: лучше без викторины, чем повтор.
+ * того же типа, что просит ход, пока есть; иначе — любое задание ключа. Пропуск со знаменательным словом до
+ * проверки свежести превращается в сборку, поэтому неоднозначного пропуска из банка не бывает (§ ТЗ-10, ТЗ-27).
+ * Возврат null — банк пуст или исчерпан: лучше без викторины, чем повтор.
  */
 export function patternQuiz(state: LessonState, pattern: string, type: ActivityType): Quiz | null {
     const bank = patternBank(pattern);
     const preferred = bank.filter((task) => task.type === type);
     const rest = bank.filter((task) => task.type !== type);
 
-    return [...preferred, ...rest].find((task) => isFreshQuiz(state, task)) ?? null;
+    for (const task of [...preferred, ...rest]) {
+        const quiz = normalizeQuizAmbiguity(task);
+
+        if (quiz !== null && isFreshQuiz(state, quiz)) return quiz;
+    }
+
+    return null;
 }
 
 /**

@@ -23,6 +23,7 @@ import {
     StageDtoSchema,
     extractCardsFromText,
     resolveCards,
+    salvageCorrectedMessage,
     stripCardsMarker,
     stripFieldLabels,
     stripSentenceEcho,
@@ -57,7 +58,6 @@ import {
     buildStage,
     closeTask,
     correctionTrace,
-    extendLesson,
     fallbackWordCard,
     lessonTurnsLeft,
     nextQuizType,
@@ -105,6 +105,7 @@ import {
     openTask,
     quizTask,
     readQuizState,
+    revealText,
     withAttempt,
 } from "../chat/turnMachine.ts";
 import type { QuizState } from "../chat/turnMachine.ts";
@@ -203,36 +204,51 @@ const CHAT_MAX = 6;
 /** Лимит длины content в схеме messages: ответ модели длиннее быть не может, но обрезка защищает вставку. */
 const MESSAGE_MAX_CHARS = 4000;
 
-// ARCHITECT: детерминированный финал пишет сервер, а не модель: ровно две локализованные строки — правило урока
-// и отличная следующая тема. Тон без лести и без абзацев, поэтому итог не зависит от ответа модели (§ ТЗ-5).
-const WRAP_LINES: Record<
-    ExplanationLocale,
-    { readonly lead: (rule: string) => string; readonly next: (topic: string) => string }
-> = {
-    ru: {
-        lead: (rule) => `Урок завершён: ${rule}.`,
-        next: (topic) => `Следующий урок: ${topic}.`,
-    },
-    en: {
-        lead: (rule) => `Lesson finished: ${rule}.`,
-        next: (topic) => `Next lesson: ${topic}.`,
-    },
-    es: {
-        lead: (rule) => `Lección terminada: ${rule}.`,
-        next: (topic) => `Siguiente lección: ${topic}.`,
-    },
+// ARCHITECT: финал пишет сервер детерминированными строками по локали объяснения (§ ТЗ-27). База — мягкое
+// завершение; при ответе на викторину добавляется её итог, а на служебный вопрос — строка про новый урок.
+const WRAP_FINISH: Record<ExplanationLocale, string> = {
+    ru: "Урок завершён. Продолжим завтра",
+    en: "Lesson finished. We will continue tomorrow.",
+    es: "Lección terminada. Continuaremos mañana.",
 };
 
-/** Текст итогового хода: строка правила и строка следующей темы из плана. */
-function wrapReply(plan: LessonPlan, locale: ExplanationLocale): string {
-    const lines = [WRAP_LINES[locale].lead(plan.rule)];
+const WRAP_QUIZ_CORRECT: Record<ExplanationLocale, string> = {
+    ru: "Верно, это засчитано.",
+    en: "Correct, that counts.",
+    es: "Correcto, cuenta.",
+};
 
-    if (plan.nextTopic !== null) lines.push(WRAP_LINES[locale].next(plan.nextTopic));
+const WRAP_QUIZ_WRONG: Record<ExplanationLocale, (answer: string) => string> = {
+    ru: (answer) => `Не верно. Верный ответ: ${answer}.`,
+    en: (answer) => `Not quite. Correct answer: ${answer}.`,
+    es: (answer) => `No exactamente. Respuesta correcta: ${answer}.`,
+};
+
+const WRAP_META: Record<ExplanationLocale, string> = {
+    ru: "Следующий урок начнётся с новой темы — кнопка «Новый урок».",
+    en: "The next lesson starts with a new topic — use the New lesson button.",
+    es: "La próxima lección empieza con un tema nuevo: botón «Nueva lección».",
+};
+
+/**
+ * Текст итогового хода: мягкое завершение плюс (при наличии) итог ответа на викторину и строка про новый урок
+ * для служебного вопроса. Строки — серверные константы по локали, а не i18n-ключи (§ ТЗ-27).
+ */
+function wrapReply(
+    locale: ExplanationLocale,
+    quizCorrect: boolean | null,
+    correctAnswer: string,
+    meta: boolean
+): string {
+    const lines = [WRAP_FINISH[locale]];
+
+    if (quizCorrect === true) lines.push(WRAP_QUIZ_CORRECT[locale]);
+    else if (quizCorrect === false) lines.push(WRAP_QUIZ_WRONG[locale](correctAnswer));
+
+    if (meta) lines.push(WRAP_META[locale]);
 
     return lines.join("\n");
 }
-/** Сколько ходов добавляет одно продление: не больше шести ходов и не меньше одного. */
-const MAX_EXTEND_TURNS = 6;
 /** Код Postgres «нарушение уникальности»: unique (user_id, lower(term)) гасит повтор слова. */
 const UNIQUE_VIOLATION = "23505";
 /** Текст исключения reserve_message: лимит сообщений на сегодня исчерпан. */
@@ -1181,28 +1197,6 @@ function headerCounters(
     };
 }
 
-/**
- * Спасает correctedMessage из сырого JSON карточек: строгий разбор может отбросить блок целиком (лишнее или
- * неверное поле), но исправленное предложение сервер из него достаёт — иначе разбор ошибки терялся бы (§ ТЗ-22).
- */
-function salvageCorrectedMessage(cardsJson: string | null): string | null {
-    if (cardsJson === null) return null;
-
-    let parsed: unknown;
-
-    try {
-        parsed = JSON.parse(cardsJson);
-    } catch {
-        return null;
-    }
-
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
-
-    const value: unknown = (parsed as Record<string, unknown>).correctedMessage;
-
-    return typeof value === "string" && value.trim() !== "" ? value : null;
-}
-
 export function createChatRouter(options: {
     readonly env: ChatEnv;
     readonly store: RateLimitStore;
@@ -1428,71 +1422,8 @@ export function createChatRouter(options: {
             : null;
     };
 
-    // ARCHITECT: продление урока по оферу закрепления: цель сдвигается вперёд, урок возвращается в S5 и
-    // получает новые ходы. Порядок как у остальных мутаций: лимитер → CSRF → владение → запись (§16.5).
-    router.post(
-        "/lesson/extend",
-        verify,
-        lessonLimiter,
-        validateCsrf,
-        async (req: Request, res: Response) => {
-            const userId = verifiedUserId(res);
-            const parsed = LessonSessionSchema.safeParse(req.body);
-
-            if (!parsed.success) {
-                res.status(400).json(errorEnvelope("BAD_REQUEST", res));
-                return;
-            }
-
-            const service = createServiceClient(env);
-            const session = await ownedSession(service, userId, parsed.data.sessionId);
-
-            if (session === null) {
-                res.status(404).json(errorEnvelope("NOT_FOUND", res));
-                return;
-            }
-
-            const latest = await latestLesson(service, session.id);
-            const document = latest?.document ?? null;
-            const state = document?.state ?? null;
-
-            // ARCHITECT: продлевать нечего без офера: закрытый урок отвечает терминальным кодом, а открытый —
-            // NO_OFFER, чтобы клиент не предлагал продление, которого сервер не сделает.
-            if (latest === null || document === null || state === null || !state.wrap_offer) {
-                res.status(409).json(
-                    errorEnvelope(state?.closed === true ? "LESSON_CLOSED" : "NO_OFFER", res)
-                );
-                return;
-            }
-
-            // ARCHITECT: продление не длиннее остатка дня и не больше шести ходов; квоту сообщения вызов не
-            // расходует — ход уже оплачен, а офер лишь открывает новые ходы урока.
-            const limits = await readEntitlementLimits(service, userId);
-            const messagesLeft = limits.messagesLeft;
-            const budget = messagesLeft === null ? MAX_EXTEND_TURNS : messagesLeft;
-            const next = await persistLesson(
-                service,
-                latest.id,
-                document.plan,
-                extendLesson(state, Math.min(MAX_EXTEND_TURNS, Math.max(0, budget - 1)))
-            );
-            const counters = headerCounters(
-                next,
-                messagesLeft,
-                limits.monthlyBudget - (await readMonthTokens(service, userId))
-            );
-
-            res.status(200).json({
-                plan: toLessonPlanDto(document.plan, next),
-                wordsIntroduced: counters.wordsIntroduced,
-                wordsTotal: counters.wordsTotal,
-                messagesLeft: counters.messagesLeft,
-            });
-        }
-    );
-
-    // ARCHITECT: новый урок внутри той же сессии: он начинается только когда предыдущий закрыт или висит офер
-    // закрепления — иначе перебил бы идущий урок. План ведёт дорожная карта, а в сообщения нового урока
+    // ARCHITECT: новый урок внутри той же сессии: он начинается только когда предыдущий закрыт — иначе перебил
+    // бы идущий урок. План ведёт дорожная карта, а в сообщения нового урока
     // пишутся приветствие и первое задание теми же билдерами, что при создании сессии.
     router.post(
         "/lesson",
@@ -1725,7 +1656,7 @@ export function createChatRouter(options: {
         const limits = await readEntitlementLimits(service, userId);
         // ARCHITECT: незавершённый урок продолжается с сохранённого этапа: состояние берётся из jsonb, поэтому
         // повторного приветствия и второго первого хода не бывает (§спец. 3).
-        let state =
+        const state =
             lesson.state ??
             buildLessonState({
                 level: placementRow.data.level,
@@ -1736,14 +1667,6 @@ export function createChatRouter(options: {
                 excludeSeeds: seeds,
                 lessonIndex: seeds.length,
             });
-
-        // ARCHITECT: сообщение ученика само принимает офер закрепления: пока офер висел, урок продлевается —
-        // иначе достигнутая цель закрывала бы занятие с остатком ходов, и ученик терял бы их.
-        if (state.wrap_offer)
-            state = extendLesson(
-                state,
-                Math.min(MAX_EXTEND_TURNS, Math.max(1, reserve.data.messages_remaining - 1))
-            );
 
         const turnsLeft = turnsLeftFor({
             messagesRemaining: reserve.data.messages_remaining,
@@ -1932,20 +1855,30 @@ export function createChatRouter(options: {
             return;
         }
 
-        // ARCHITECT: итоговый ход обслуживает сервер: модель не вызывается, токенов нет, текст — две
-        // детерминированные строки. Слова уходят блоком, а closed/offer считает applyTurn по тем же ресурсам,
-        // поэтому терминальная логика не меняется (§ ТЗ-5).
+        // ARCHITECT: итоговый ход обслуживает сервер: модель не вызывается, токенов нет, текст — детерминированные
+        // строки по локали. Слова уходят блоком, а closed считает applyTurn: финал закрывает урок с первого раза.
         if (directives.wrap) {
             const replyId = randomUUID();
             const nextPlan = advancePlan(lesson.plan, { studentMessage: message, hasError: false });
+            // ARCHITECT: финал не глухой: если ученик ответил на викторину, её итог засчитывается и попадает в
+            // текст, а служебный вопрос получает строку про новый урок (§ канон ТЗ-27).
+            const pendingBefore = state.pendingTask;
+            const quizCorrectWrap =
+                pendingBefore !== null &&
+                pendingBefore.kind === "quiz" &&
+                parsed.data.quizAnswer !== undefined &&
+                !isMostlyCyrillic(message)
+                    ? verifyQuizAnswer(history.lastQuiz, parsed.data.quizAnswer)
+                    : null;
             const advanced = applyTurn(state, {
                 message,
                 previousMessage: previousMessageOf(history.messages),
                 hasError: false,
                 errorType: null,
-                quizCorrect: null,
+                quizCorrect: quizCorrectWrap,
                 introducedWord: null,
-                recognizedWord: null,
+                recognizedWord:
+                    quizCorrectWrap === true ? quizWordIn(state.words, history.lastQuiz) : null,
                 producedWord: producedWordIn(state.words, message),
                 pattern: null,
                 quizSentence: null,
@@ -1968,9 +1901,14 @@ export function createChatRouter(options: {
                 closeTask(advanced)
             );
             const wrappedWords = producedWordViews(nextState);
-            const replyText = wrapReply(nextPlan, explanationLocale);
+            const replyText = wrapReply(
+                explanationLocale,
+                quizCorrectWrap,
+                revealText(history.lastQuiz),
+                verdict.meta
+            );
             // ARCHITECT: модерация итогового хода считается так же, как обычного: пауза ставится на третьем
-            // оскорблении подряд, а текст ответа остаётся двумя строками финала (§ ТЗ-6, шаг 0).
+            // оскорблении подряд, а текст ответа остаётся серверными строками финала (§ ТЗ-6, шаг 0).
             const cooldownUntil = pauseTurn
                 ? new Date(Date.now() + COOLDOWN_SECONDS * 1000).toISOString()
                 : moderationRow.cooldown_until;
@@ -2565,7 +2503,7 @@ export function createChatRouter(options: {
                 vocabWord: payloadCards.vocabWord,
                 pendingTask: nextState.pendingTask,
                 moderation: paused,
-                wrapKind: nextState.wrap_offer ? "offer" : null,
+                wrapKind: nextState.closed ? "final" : null,
                 revealed: attempt !== null && attempt.reveal !== null,
                 quizCorrect: quizCorrect === true,
                 ruleMastered: !state.rule.mastered && nextState.rule.mastered,

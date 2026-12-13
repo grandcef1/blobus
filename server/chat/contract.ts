@@ -187,8 +187,6 @@ const SUMMARY_PHRASES = [
     /\bto\s+wrap\s+up\b/i,
     /\b(in\s+)?conclusion\b/i,
     /\ball\s+in\s+all\b/i,
-    /\bbasically\b/i,
-    /\bas\s+a\s+result\b/i,
     // Русские подводящие фразы
     /\bзавершая\b/iu,
     /\bподводя\s+итоги?\b/iu,
@@ -221,7 +219,6 @@ const DICTIONARY_ADDITION_PATTERNS = [
 const PERSONALITY_PATTERNS = [
     // Английские личные комментарии
     /\bI('?m| am)\s+(here|happy|pleased|glad)\s+(to|for)\b/i,
-    /\b(that|it)\s+(was|is)\s+(great|good|nice|fun)\b/i,
     /\b(wonderful|amazing|excellent|perfect)\s+(job|work|answer)\b/i,
     /\bkeep\s+(up|going)\s+(the\s+)?(good|great)\s+work\b/i,
     /\bI\s+(really|truly|sincerely)\s+(hope|wish|think)\b/i,
@@ -951,11 +948,12 @@ export function resolveCards(
     };
 }
 
-// ARCHITECT: детерминированные индексы нейтральных строк по локали объяснения
+// ARCHITECT: детерминированные индексы нейтральных строк по локали объяснения: строка берётся на языке ученика,
+// а не на английском (§ ТЗ-27).
 const NEUTRAL_INDEX_BY_LOCALE: Record<"ru" | "en" | "es", number> = {
-    ru: 0, // Первая русская строка в NEUTRAL_LINES
+    ru: 9, // «Скажи, как бы ты выразил это.» — первая русская строка
     en: 0, // Первая английская строка
-    es: 0, // Первая испанская строка
+    es: 6, // «Déjalo ahí para que lo intentes primero.» — первая испанская строка
 };
 
 /**
@@ -1001,8 +999,9 @@ export function sanitizeTutorProse(
     const sanitizedPersonality = afterPersonality !== finalReply;
     finalReply = afterPersonality;
 
-    // Если после очистки основная реплика пуста - подставляем детерминированную нейтральную строку
-    if (finalReply.trim() === "") {
+    // ARCHITECT: пустая после фильтров реплика и заглушка-нейтральная строка заменяются локальной нейтральной
+    // строкой: она звучит на языке объяснений ученика, а не на английском (§ ТЗ-27).
+    if (finalReply.trim() === "" || NEUTRAL_LINES.some((line) => line === finalReply)) {
         const index = NEUTRAL_INDEX_BY_LOCALE[explanationLocale];
         finalReply = NEUTRAL_LINES[index] ?? NEUTRAL_LINES[0];
     }
@@ -1028,4 +1027,38 @@ export function sanitizeTutorProse(
         sanitizedDictionary,
         sanitizedPersonality,
     };
+}
+
+/** Потолок входа спасателя: длинный сырой JSON не сканируется целиком — бэктрекинг невозможен (§16.8). */
+const SALVAGE_MAX_CHARS = 4000;
+/** Ключ исправленного предложения в сыром JSON карточек. */
+const SALVAGE_KEY = '"correctedMessage"';
+/** Значение ключа как JSON-строка: экранирование учитывается, разбор линейный (без катастрофического бэктрекинга). */
+const SALVAGE_VALUE = /^\s*:\s*"((?:[^"\\]|\\.)*)"/;
+
+/**
+ * Спасает correctedMessage из сырого JSON карточек: строгий разбор может отбросить блок целиком (лишнее или
+ * неверное поле), но исправленное предложение сервер из него достаёт — иначе разбор ошибки терялся бы (§ ТЗ-22).
+ * Вход обрезается до 4000 символов, ищется только первое вхождение ключа, поэтому даже большой битый ответ не
+ * тормозит ход (§16.8).
+ */
+export function salvageCorrectedMessage(cardsJson: string | null): string | null {
+    if (cardsJson === null) return null;
+
+    const input = cardsJson.slice(0, SALVAGE_MAX_CHARS);
+    const at = input.indexOf(SALVAGE_KEY);
+
+    if (at < 0) return null;
+
+    const match = SALVAGE_VALUE.exec(input.slice(at + SALVAGE_KEY.length));
+
+    if (match === null || match[1] === undefined) return null;
+
+    try {
+        const value: unknown = JSON.parse(`"${match[1]}"`);
+
+        return typeof value === "string" && value.trim() !== "" ? value : null;
+    } catch {
+        return null;
+    }
 }

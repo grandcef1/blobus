@@ -26,6 +26,7 @@ import {
     fallbackWordCard,
     gapFillTypeFor,
     lessonTurnsLeft,
+    normalizeQuizAmbiguity,
     openTaskText,
     openTaskTranslation,
     pacingFor,
@@ -333,14 +334,14 @@ describe("этапы урока", () => {
         expect(two.checks_done).toBe(2);
         expect(two.stage).toBe("S5");
 
-        // Последний ход с остатком отправляет урок в итог, но урок ещё не закрыт: остаток даёт офер закрепления.
+        // Последний ход с остатком отправляет урок в итог и закрывает его: продления больше нет.
         const last = applyTurn(two, turn({ quizCorrect: true, turnsLeft: 1 }));
 
         expect(last.stage).toBe("S6");
-        expect(last.closed).toBe(false);
-        expect(last.wrap_offer).toBe(true);
+        expect(last.closed).toBe(true);
+        expect(last.wrap_offer).toBe(false);
 
-        // Закрытие — только когда ходы кончились: итоговый ход с нулевым остатком.
+        // Нулевой остаток тоже уводит урок в итог и закрывает его.
         const done = applyTurn(stateAt(20), turn({ turnsLeft: 0 }));
 
         expect(done.stage).toBe("S6");
@@ -799,23 +800,22 @@ describe("консолидация и терминальное состояни�
         expect(readLessonState({ ...wrap })?.closed).toBe(true);
     });
 
-    it("терминал требует нулевых ресурсов: остаток дня и бюджета оставляют офер", () => {
+    it("итог S6 закрывает урок при любом остатке дня и бюджета: продления нет", () => {
         const s6 = stateAt(5, { stage: "S6" });
 
-        // Ресурсы есть — урок не закрыт, ученик получает офер закрепления.
-        const offer = applyTurn(s6, turn({ turnsLeft: 0, dailyRemaining: 3, budgetLeft: 1_000 }));
+        // Ресурсы есть, но итоговый ход всё равно закрывает урок: офера закрепления больше не существует.
+        const wrapped = applyTurn(s6, turn({ turnsLeft: 0, dailyRemaining: 3, budgetLeft: 1_000 }));
 
-        expect(offer.stage).toBe("S6");
-        expect(offer.closed).toBe(false);
-        expect(offer.wrap_offer).toBe(true);
+        expect(wrapped.stage).toBe("S6");
+        expect(wrapped.closed).toBe(true);
+        expect(wrapped.wrap_offer).toBe(false);
 
-        // Исчерпанный бюджет закрывает урок даже при остатке сообщений дня.
+        // Исчерпанный бюджет и кончившиеся сообщения дня закрывают урок тем же итогом.
         const budgetGone = applyTurn(s6, turn({ turnsLeft: 3, dailyRemaining: 3, budgetLeft: 0 }));
 
         expect(budgetGone.closed).toBe(true);
         expect(budgetGone.wrap_offer).toBe(false);
 
-        // Кончились сообщения дня — терминал при живом бюджете.
         const messagesGone = applyTurn(
             s6,
             turn({ turnsLeft: 3, dailyRemaining: 0, budgetLeft: 1_000 })
@@ -850,6 +850,122 @@ describe("документ урока", () => {
         expect(legacy?.state).toBeNull();
         expect(readLessonDocument({ plan: PLAN, extra: 1 })).toBeNull();
         expect(readLessonDocument(null)).toBeNull();
+    });
+});
+
+// ARCHITECT: целостность состояния и честный счёт правила: длинный rule и четвёртый паттерн не сбрасывают урок,
+// а не-ответы метрики не двигают (§ ТЗ-27).
+describe("целостность состояния и честный счёт правила", () => {
+    /** Практика без метрик: счёт правила растёт только от настоящих ответов. */
+    function practice(): LessonState {
+        return stateAt(20, { stage: "S3", turn_index: 3 });
+    }
+
+    it("длинный rule не ломает состояние: ключ счётчика обрезан до 120", () => {
+        const pattern = "x".repeat(200);
+        const next = applyTurn(
+            practice(),
+            turn({ message: "he go", hasError: true, errorType: "form", pattern })
+        );
+        const keys = Object.keys(next.pattern_counts);
+
+        expect(keys).toHaveLength(1);
+        expect(keys[0]?.length).toBe(120);
+        // Строка состояния читается: урок с длинным rule не сбрасывается.
+        expect(readLessonState({ ...next })).not.toBeNull();
+    });
+
+    it("четвёртый слабый паттерн вытесняет первый, список остаётся читаемым", () => {
+        let state = stateAt(20, {
+            stage: "S3",
+            turn_index: 3,
+            rule: {
+                correct_total: 0,
+                correct_streak: 0,
+                mastered: false,
+                open_error: { type: "form", count: 3 },
+            },
+        });
+
+        for (const pattern of ["p1", "p2", "p3", "p4"])
+            state = applyTurn(
+                state,
+                turn({ message: "he go", hasError: true, errorType: "form", pattern })
+            );
+
+        expect(state.weak_patterns).toEqual(["p2", "p3", "p4"]);
+        for (const pattern of state.weak_patterns) expect(pattern.length).toBeLessThanOrEqual(120);
+    });
+
+    it("buildLessonState обрезает стартовые слабые паттерны до трёх по 120 символов", () => {
+        const plan: LessonPlan = {
+            ...PLAN,
+            weakPatterns: ["e".repeat(300), "b", "c", "d", "f"],
+        };
+        const state = buildLessonState({
+            level: "B1",
+            mode: "speaking",
+            locale: "ru",
+            plan,
+            turnsLeft: 20,
+        });
+
+        expect(state.weak_patterns).toHaveLength(3);
+        for (const pattern of state.weak_patterns) expect(pattern.length).toBeLessThanOrEqual(120);
+    });
+
+    it("«не понял» и «ok» без ошибки и викторины метрики не двигают", () => {
+        for (const message of ["не понял", "ok"]) {
+            const next = applyTurn(practice(), turn({ message }));
+
+            expect(next.rule.correct_total).toBe(0);
+            expect(next.rule.correct_streak).toBe(0);
+        }
+    });
+
+    it("двухсловная английская реплика и однословный верный ответ засчитываются", () => {
+        const phrase = applyTurn(practice(), turn({ message: "I like my room" }));
+        const short = applyTurn(practice(), turn({ message: "I cook." }));
+        const answered = applyTurn(practice(), turn({ message: "b", quizCorrect: true }));
+
+        expect(phrase.rule.correct_total).toBe(1);
+        expect(phrase.rule.correct_streak).toBe(1);
+        expect(short.rule.correct_total).toBe(1);
+        expect(answered.rule.correct_total).toBe(1);
+    });
+
+    it("ошибка формы открывает ошибку и обнуляет серию", () => {
+        const next = applyTurn(
+            practice(),
+            turn({ message: "he go", hasError: true, errorType: "form" })
+        );
+
+        expect(next.rule.open_error).toEqual({ type: "form", count: 1 });
+        expect(next.rule.correct_streak).toBe(0);
+    });
+
+    it("последний ход по цели закрывает урок с первого раза", () => {
+        const next = applyTurn(
+            stateAt(1, { stage: "S3", turn_index: 13, target_turns: 14 }),
+            turn({ turnsLeft: 1, dailyRemaining: 5 })
+        );
+
+        expect(next.stage).toBe("S6");
+        expect(next.closed).toBe(true);
+        expect(next.wrap_offer).toBe(false);
+    });
+
+    it("ход до цели урок не завершает", () => {
+        const next = applyTurn(stateAt(9, { stage: "S3", turn_index: 5 }), turn({ turnsLeft: 9 }));
+
+        expect(next.stage).not.toBe("S6");
+        expect(next.closed).toBe(false);
+    });
+
+    it("продление удалено из движка", async () => {
+        const module = await import("./lessonState.ts");
+
+        expect("extendLesson" in module).toBe(false);
     });
 });
 
@@ -925,9 +1041,36 @@ describe("промпт", () => {
         const state = stateAt(20, { turn_index: 1 });
 
         it("берёт задание нужного типа из серверного банка паттерна", () => {
-            expect(patternQuiz(state, "past_simple", "gap-fill")?.type).toBe("gap-fill");
+            expect(patternQuiz(state, "article", "gap-fill")?.type).toBe("gap-fill");
             expect(patternQuiz(state, "past_simple", "choice")?.type).toBe("choice");
             expect(patternQuiz(state, "past_simple", "word-order")?.type).toBe("word-order");
+        });
+
+        it("пропуск со знаменательным словом из банка превращается в сборку предложения", () => {
+            // ARCHITECT: у past_simple пропуск — «watched» (знаменательное слово): сервер отдаёт сборку.
+            expect(patternQuiz(state, "past_simple", "gap-fill")?.type).toBe("word-order");
+            expect(
+                normalizeQuizAmbiguity({
+                    type: "gap-fill",
+                    prompt: "Fill in the gap: She ___ TV last night.",
+                    answer: "watched",
+                })?.type
+            ).toBe("word-order");
+            // Служебное слово остаётся пропуском, а задание без пропуска отклоняется.
+            expect(
+                normalizeQuizAmbiguity({
+                    type: "gap-fill",
+                    prompt: "Fill in the gap: She has ___ cat.",
+                    answer: "a",
+                })?.type
+            ).toBe("gap-fill");
+            expect(
+                normalizeQuizAmbiguity({
+                    type: "gap-fill",
+                    prompt: "No gap here.",
+                    answer: "watched",
+                })
+            ).toBeNull();
         });
 
         it("если задания нужного типа нет — берёт любое задание ключа", () => {

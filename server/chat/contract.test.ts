@@ -10,6 +10,7 @@ import {
     extractCardsFromText,
     safeStreamPrefix,
     NEUTRAL_LINES,
+    salvageCorrectedMessage,
     sanitizeTutorProse,
     stripCodeFences,
     stripFieldLabels,
@@ -165,6 +166,46 @@ describe("authorial prose filters", () => {
                 "Скажи, как бы ты выразил это.",
             ])
         );
+    });
+
+    it("пустая после фильтра проза даёт нейтральную строку на языке объяснений", () => {
+        const ru = sanitizeTutorProse("Choose the correct option.", null, "ru");
+        const es = sanitizeTutorProse("Elige la opción correcta.", null, "es");
+
+        // Русская заглушка и испанская заглушка — на языке ученика, а не первая английская строка.
+        expect(ru.reply).toBe(NEUTRAL_LINES[9]);
+        expect(es.reply).toBe(NEUTRAL_LINES[6]);
+    });
+
+    it("нейтральная проза «As a result…» и «It was good» больше не вырезается", () => {
+        expect(stripSummary("As a result, the verb changes.")).toBe(
+            "As a result, the verb changes."
+        );
+        expect(stripPersonality("It was good.")).toBe("It was good.");
+    });
+});
+
+// ARCHITECT: спасатель correctedMessage читает только первое вхождение ключа и обрезает вход: большой битый ответ
+// не тормозит ход (§16.8).
+describe("salvageCorrectedMessage", () => {
+    it("достаёт исправленное предложение из валидного и из битого блока", () => {
+        expect(salvageCorrectedMessage('{"correctedMessage":"I went home."}')).toBe("I went home.");
+        expect(
+            salvageCorrectedMessage(
+                '{"correctedMessage":"Yesterday I went home.","corrections":"oops"}'
+            )
+        ).toBe("Yesterday I went home.");
+        expect(salvageCorrectedMessage('{"quiz":null}')).toBeNull();
+        expect(salvageCorrectedMessage(null)).toBeNull();
+    });
+
+    it("на входе 10000 символов отрабатывает без катастрофического бэктрекинга", () => {
+        const huge = `{"correctedMessage":"I went home.","pad":"${"a".repeat(10_000)}"}`;
+        const started = Date.now();
+        const salvaged = salvageCorrectedMessage(huge);
+
+        expect(salvaged).toBe("I went home.");
+        expect(Date.now() - started).toBeLessThan(1000);
     });
 });
 

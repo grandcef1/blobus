@@ -9,8 +9,9 @@
 import { z } from "zod";
 
 import type { Quiz } from "./contract.ts";
+import { GAP_FILL_FUNCTION_WORDS } from "./lessonCatalog.ts";
 import { normalizeSentence, verifyQuizAnswer } from "./lessonState.ts";
-import type { LessonWord, PendingTask } from "./lessonState.ts";
+import type { PendingTask } from "./lessonState.ts";
 
 /** Сколько попыток даётся на викторину, прежде чем сервер раскроет ответ. */
 export const MAX_QUIZ_ATTEMPTS = 2;
@@ -60,17 +61,47 @@ export function isOffTopic(text: string): boolean {
     return isMostlyCyrillic(text) || wordCount(text) < MIN_ANSWER_WORDS;
 }
 
-// ARCHITECT: варианты упрощённого повтора берутся из слов урока: так выбор всегда осмысленный, а верный ответ
-// остаётся серверным — клиент его не придумывает (§спец. 3).
-function distractors(words: readonly LessonWord[], correct: string): string[] {
-    return words
-        .map((word) => word.word)
-        .filter((term) => normalizeSentence(term) !== normalizeSentence(correct))
-        .slice(0, 1);
+/** Позиция верного варианта чередуется по счётчику попыток: выбор не решается привычкой нажимать одну
+ * кнопку, а верный ответ остаётся серверным — клиент его не придумывает (§ ТЗ-29). */
+function repeatChoice(prompt: string, correct: string, wrong: string, attempts: number): Quiz {
+    const correctFirst = attempts % 2 === 0;
+
+    return {
+        type: "choice",
+        prompt,
+        options: correctFirst
+            ? [
+                  { id: "a", text: correct },
+                  { id: "b", text: wrong },
+              ]
+            : [
+                  { id: "a", text: wrong },
+                  { id: "b", text: correct },
+              ],
+        answerId: correctFirst ? "a" : "b",
+    };
 }
 
-/** Упрощённый повтор: выбор из двух вариантов. null — упростить нечем, сервер раскроет ответ. */
-export function simplifyQuiz(quiz: Quiz | null, words: readonly LessonWord[]): Quiz | null {
+/** Другое служебное слово для дистрактора: null — в списке нет ни одного отличного от ответа. */
+function otherFunctionWord(answer: string): string | null {
+    const target = normalizeSentence(answer);
+
+    for (const word of GAP_FILL_FUNCTION_WORDS) if (normalizeSentence(word) !== target) return word;
+
+    return null;
+}
+
+/** То же предложение с циклическим сдвигом слов: верный порядок теряется, а слова те же (§ ТЗ-29). */
+function shiftedSentence(sentence: string): string | null {
+    const parts = sentence.split(/\s+/).filter((part) => part !== "");
+
+    if (parts.length < 2) return null;
+
+    return [...parts.slice(1), parts[0]].join(" ");
+}
+
+/** Упрощённый повтор: выбор из двух вариантов. null — упростить нечем, сервер раскроет ответ (§ ТЗ-29). */
+export function simplifyQuiz(quiz: Quiz | null, attempts: number): Quiz | null {
     if (quiz === null) return null;
 
     if (quiz.type === "choice") {
@@ -79,28 +110,26 @@ export function simplifyQuiz(quiz: Quiz | null, words: readonly LessonWord[]): Q
 
         if (correct === undefined || other === undefined) return null;
 
-        // ARCHITECT: верный вариант встаёт вторым: место ответа не подсказывает его выбором по привычке.
-        return {
-            type: "choice",
-            prompt: quiz.prompt,
-            options: [other, correct],
-            answerId: correct.id,
-        };
+        return repeatChoice(quiz.prompt, correct.text, other.text, attempts);
     }
 
-    const wrong = distractors(words, quiz.answer)[0];
+    if (quiz.type === "gap-fill") {
+        // ARCHITECT: дистрактор — другое служебное слово: оба варианта служебные, поэтому выбор проверяет
+        // правило, а не угадывание (§ ТЗ-29).
+        const wrong = otherFunctionWord(quiz.answer);
 
-    if (wrong === undefined) return null;
+        if (wrong === null) return null;
 
-    return {
-        type: "choice",
-        prompt: quiz.prompt,
-        options: [
-            { id: "a", text: wrong },
-            { id: "b", text: quiz.answer },
-        ],
-        answerId: "b",
-    };
+        return repeatChoice(quiz.prompt, quiz.answer, wrong, attempts);
+    }
+
+    // ARCHITECT: дистрактор сборки — то же предложение с циклическим сдвигом слов: верный порядок теряется,
+    // а слова те же, поэтому ответ не подсказывается (§ ТЗ-29).
+    const wrong = shiftedSentence(quiz.answer);
+
+    if (wrong === null) return null;
+
+    return repeatChoice(quiz.prompt, quiz.answer, wrong, attempts);
 }
 
 /** Задача-викторина по карточке: попыток пока ноль, тип берётся из карточки. */
@@ -145,19 +174,27 @@ export interface QuizAttemptResult {
 
 /**
  * Проверка ответа на викторину: сверка идёт с карточкой, сохранённой сервером (§16.2). Пока попытки не
- * исчерпаны, ученик получает упрощённый повтор; после исчерпания сервер раскрывает верный ответ (§спец. 3).
+ * исчерпаны, ученик получает упрощённый повтор; если упростить нечем, повтор без упрощения раскрывает ответ.
+ * После исчерпания попыток сервер раскрывает верный ответ (§спец. 3, § ТЗ-29).
  */
-export function judgeQuiz(
-    quiz: Quiz | null,
-    answer: string,
-    attempts: number,
-    words: readonly LessonWord[]
-): QuizAttemptResult {
+export function judgeQuiz(quiz: Quiz | null, answer: string, attempts: number): QuizAttemptResult {
     const correct = verifyQuizAnswer(quiz, answer) === true;
     const next = Math.min(attempts + 1, 9);
 
     if (correct)
         return { correct: true, attempts: next, simplified: null, reveal: null, done: true };
+
+    const simplified = simplifyQuiz(quiz, attempts);
+
+    // ARCHITECT: повтор без упрощения раскрывает ответ, а не гоняет тот же вопрос второй раз (§ ТЗ-29).
+    if (simplified === null && next < MAX_QUIZ_ATTEMPTS)
+        return {
+            correct: false,
+            attempts: next,
+            simplified: null,
+            reveal: revealText(quiz),
+            done: true,
+        };
 
     if (next >= MAX_QUIZ_ATTEMPTS)
         return {
@@ -171,7 +208,7 @@ export function judgeQuiz(
     return {
         correct: false,
         attempts: next,
-        simplified: simplifyQuiz(quiz, words),
+        simplified,
         reveal: null,
         done: false,
     };

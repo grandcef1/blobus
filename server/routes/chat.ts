@@ -56,6 +56,7 @@ import {
     applyTurn,
     buildLessonState,
     buildStage,
+    bumpTaskAttempts,
     closeTask,
     correctionTrace,
     fallbackWordCard,
@@ -71,6 +72,7 @@ import {
     quizTrace,
     quizWordIn,
     readLessonDocument,
+    recordQuizOutcome,
     resolveLessonQuiz,
     rotationAfter,
     turnDirectives,
@@ -1704,10 +1706,13 @@ export function createChatRouter(options: {
                 cooldownUntil,
             });
 
+            // ARCHITECT: открытая задача старше редиректа: пока она не закрыта, новое задание на редиректе не
+            // выдаётся, иначе карточка редиректа затирала бы незакрытую задачу (§ ТЗ-29).
+            const taskBefore = state.pendingTask;
             const word =
                 state.words.find((item) => item.status !== "hidden") ?? directives.nextWord;
             const quiz =
-                redirectTurn && directives.quizRequired
+                redirectTurn && directives.quizRequired && taskBefore === null
                     ? resolveLessonQuiz(state, null, directives.quizType, word)
                     : null;
             const nextPlan = redirectTurn
@@ -1746,9 +1751,12 @@ export function createChatRouter(options: {
                       service,
                       lesson.id,
                       nextPlan,
-                      quiz === null
-                          ? closeTask(advanced)
-                          : withPendingTask(advanced, quizTask(quiz, replyId))
+                      // ARCHITECT: открытую задачу редирект не затирает: новая задача только когда её нет.
+                      taskBefore !== null
+                          ? advanced
+                          : quiz === null
+                            ? closeTask(advanced)
+                            : withPendingTask(advanced, quizTask(quiz, replyId))
                   )
                 : state;
             const replyText = pauseTurn ? texts.cooldown : texts.redirect;
@@ -2260,12 +2268,7 @@ export function createChatRouter(options: {
                 taskBefore.kind === "quiz" &&
                 quizCorrect !== null &&
                 !cyrillic
-                    ? judgeQuiz(
-                          history.lastQuiz,
-                          parsed.data.quizAnswer ?? "",
-                          taskBefore.attempts,
-                          state.words
-                      )
+                    ? judgeQuiz(history.lastQuiz, parsed.data.quizAnswer ?? "", taskBefore.attempts)
                     : null;
             const quizClosed = attempt !== null && attempt.done;
             // ARCHITECT: открытая задача закрывается сама, если ученик три сообщения подряд отвечает не по сути
@@ -2359,25 +2362,26 @@ export function createChatRouter(options: {
             });
             // ARCHITECT: задача следующего хода: продолжение открытой задачи, викторина из карточки или открытый
             // вопрос второй части. Задача живёт в состоянии, поэтому её переживает перезагрузка страницы (§спец. 1).
-            const nextTask: PendingTask | null = blocked
-                ? taskBefore === null
-                    ? null
-                    : shownQuiz === null
-                      ? withAttempt(taskBefore)
-                      : quizTask(shownQuiz, replyId)
+            // ARCHITECT: свободный текст, кириллица и служебный вопрос попытку не сжигают: счётчик задачи двигает
+            // только оценённый промах, а сама задача остаётся той же (§ ТЗ-29).
+            const persistedState: LessonState = blocked
+                ? shownQuiz !== null
+                    ? withPendingTask(advanced, quizTask(shownQuiz, replyId))
+                    : taskBefore !== null && taskBefore.kind === "open"
+                      ? // ARCHITECT: открытая задача закрывается сама после третьего не-ответа (§спец. 4): её
+                        // счётчик растёт и на свободном тексте — это не попытка викторины.
+                        withPendingTask(advanced, withAttempt(taskBefore))
+                      : attempt !== null && !attempt.done
+                        ? bumpTaskAttempts(advanced, attempt.attempts)
+                        : advanced
                 : shownQuiz !== null
-                  ? quizTask(shownQuiz, replyId)
+                  ? withPendingTask(advanced, quizTask(shownQuiz, replyId))
                   : taskText !== null
                     ? // ARCHITECT: открытая задача сервера живёт в том же сообщении: её id — id реплики, поэтому
                       // ответ на неё закрывает эту же задачу, а промптом идёт рамка без перевода (§ ТЗ-9, ТЗ-18).
-                      openTask(replyId, taskText)
-                    : null;
-            const nextState = await persistLesson(
-                service,
-                lesson.id,
-                nextPlan,
-                nextTask === null ? closeTask(advanced) : withPendingTask(advanced, nextTask)
-            );
+                      withPendingTask(advanced, openTask(replyId, taskText))
+                    : closeTask(advanced);
+            const nextState = await persistLesson(service, lesson.id, nextPlan, persistedState);
             // ARCHITECT: состояние викторины пишется в payload её сообщения: повторное прохождение после ответа
             // невозможно, а после перезагрузки ленты видно, что ответ уже дан (§спец. 9).
             if (attempt !== null && taskBefore !== null && taskPayload !== null)
@@ -2636,13 +2640,17 @@ export function createChatRouter(options: {
                 res.status(400).json(errorEnvelope("BAD_REQUEST", res));
                 return;
             }
+            // ARCHITECT: ответ принимается только на текущую задачу: карточка старой или чужой по задаче
+            // викторины состояние не двигает (§ ТЗ-29).
+            if (
+                document.state.pendingTask === null ||
+                document.state.pendingTask.messageId !== parsed.data.messageId
+            ) {
+                res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+                return;
+            }
 
-            const result = judgeQuiz(
-                quiz,
-                parsed.data.answer,
-                quizState?.attempts ?? 0,
-                document.state.words
-            );
+            const result = judgeQuiz(quiz, parsed.data.answer, quizState?.attempts ?? 0);
             const taskPayload = await readTaskMessage(service, parsed.data.messageId);
             // ARCHITECT: вторая часть хода серверная, поэтому отпускать нечего: released всегда null, а вызов
             // saveFollowUp остаётся no-op (§ ТЗ-9).
@@ -2666,13 +2674,13 @@ export function createChatRouter(options: {
             );
 
             if (result.done) {
-                // ARCHITECT: задача закрыта: следующее задание выдаст очередной ход, а отложенная часть уходит
-                // клиенту и сохраняется сообщением — иначе лента потеряла бы её после перезагрузки (§спец. 3).
+                // ARCHITECT: ответ через endpoint двигает урок сам: правило, слово и счётчик проверок растут
+                // здесь, а задача закрывается тем же вызовом (§ ТЗ-29).
                 await persistLesson(
                     service,
                     record.lesson_id,
                     document.plan,
-                    closeTask(document.state)
+                    closeTask(recordQuizOutcome(document.state, quiz, result.correct))
                 );
                 await saveFollowUp(
                     service,
@@ -2681,15 +2689,13 @@ export function createChatRouter(options: {
                     getTutorById(record.lessons.sessions.tutor_id)?.voiceId ?? null
                 );
             } else if (document.state.pendingTask !== null)
-                // ARCHITECT: попытка не последняя: задача остаётся открытой, а счётчик попыток растёт в состоянии.
+                // ARCHITECT: попытка не последняя: растёт только счётчик задачи, её фаза и очередь не двигаются
+                // (§ ТЗ-29).
                 await persistLesson(
                     service,
                     record.lesson_id,
                     document.plan,
-                    withPendingTask(document.state, {
-                        ...document.state.pendingTask,
-                        attempts: result.attempts,
-                    })
+                    bumpTaskAttempts(document.state, result.attempts)
                 );
 
             const answer: QuizAnswerPayload = {

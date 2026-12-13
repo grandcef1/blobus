@@ -1456,8 +1456,10 @@ describe("POST /api/chat", () => {
                         ...state,
                         stage: "S2",
                         turn_index: 1,
+                        // ARCHITECT: два показанных слова дают материал для выбора: дистракторы берутся только
+                        // из показанных (§ ТЗ-29).
                         words: words.map((word, index) =>
-                            index === 0 ? { ...word, status: "introduced" } : word
+                            index < 2 ? { ...word, status: "introduced" } : word
                         ),
                     };
                 });
@@ -1948,7 +1950,7 @@ describe("POST /api/chat", () => {
                         me.sessionId,
                         "Yesterday I went to the cinema alone.",
                         {
-                            quizAnswer: "b",
+                            quizAnswer: "a",
                         }
                     )
                 ).text();
@@ -2253,7 +2255,7 @@ describe("POST /api/chat", () => {
                     expect(wrong.reveal).toBeNull();
 
                     const last = (await (
-                        await answerQuiz(app, me.jar, first.messageId, "a")
+                        await answerQuiz(app, me.jar, first.messageId, "b")
                     ).json()) as {
                         readonly reveal: string | null;
                         readonly released: string | null;
@@ -2465,11 +2467,11 @@ describe("POST /api/chat", () => {
                     expect(quizMessage?.payload.cards?.quiz?.options).toHaveLength(2);
 
                     // Верный ответ закрывает задачу, а третья попытка по той же карточке отсекается.
-                    const correct = await answerQuiz(app, me.jar, first.messageId, "b");
+                    const correct = await answerQuiz(app, me.jar, first.messageId, "a");
 
                     expect(correct.status).toBe(200);
 
-                    const repeat = await answerQuiz(app, me.jar, first.messageId, "b");
+                    const repeat = await answerQuiz(app, me.jar, first.messageId, "a");
 
                     expect(repeat.status).toBe(400);
                 });
@@ -2575,6 +2577,171 @@ describe("POST /api/chat", () => {
                     );
                 });
             }, 60_000);
+            it("43: ответ викторины принимается только на текущую задачу", async () => {
+                await withApp(async (app) => {
+                    const me = await userWithSession(app.baseUrl);
+                    openRouterReply = () =>
+                        sseResponse([
+                            rawReply(ANSWER_TEXT, { ...VALID_CARDS, followUp: FOLLOW_UP }),
+                        ]);
+
+                    const first = doneOf(
+                        await (await sendMessage(app, me.jar, me.sessionId)).text()
+                    );
+
+                    // ARCHITECT: карточка перестала быть текущей задачей: ответ по её messageId не проходит
+                    // (§ ТЗ-29).
+                    await setLessonState(me.sessionId, (state) => ({
+                        ...state,
+                        pendingTask: {
+                            ...(state.pendingTask as Record<string, unknown>),
+                            messageId: "00000000-0000-4000-8000-0000000000aa",
+                        },
+                    }));
+
+                    expect((await answerQuiz(app, me.jar, first.messageId, "b")).status).toBe(400);
+                });
+            }, 60_000);
+
+            it("44: верный ответ через endpoint двигает правило, слово и проверку", async () => {
+                await withApp(async (app) => {
+                    const me = await userWithSession(app.baseUrl);
+                    openRouterReply = () =>
+                        sseResponse([
+                            rawReply(ANSWER_TEXT, { ...VALID_CARDS, followUp: FOLLOW_UP }),
+                        ]);
+
+                    const first = doneOf(
+                        await (await sendMessage(app, me.jar, me.sessionId)).text()
+                    );
+
+                    // ARCHITECT: в закреплении S5 верный ответ викторины узнаёт слово и закрывает проверку.
+                    await setLessonState(me.sessionId, (state) => {
+                        const words = Array.isArray(state.words)
+                            ? (state.words as readonly Record<string, unknown>[])
+                            : [];
+
+                        return {
+                            ...state,
+                            stage: "S5",
+                            checks_done: 0,
+                            words: words.map((word, index) =>
+                                index === 0
+                                    ? {
+                                          ...word,
+                                          word: "night",
+                                          meaning: "ночь",
+                                          example: "It is night now.",
+                                          status: "introduced",
+                                      }
+                                    : word
+                            ),
+                        };
+                    });
+
+                    const answered = await answerQuiz(
+                        app,
+                        me.jar,
+                        first.messageId,
+                        "She watched TV last night"
+                    );
+
+                    expect(answered.status).toBe(200);
+
+                    const state = await dbLessonState(me.sessionId);
+                    const words = Array.isArray(state?.words)
+                        ? (state.words as readonly Record<string, unknown>[])
+                        : [];
+
+                    expect(words.find((word) => word.word === "night")?.status).toBe("recognized");
+                    expect(state?.checks_done).toBe(1);
+                    // Номер хода ответ на карточку не двигает: его двигает только ход (§ ТЗ-29).
+                    expect(state?.turn_index).toBe(1);
+                });
+            }, 60_000);
+
+            it("45: редирект запретной темы не затирает открытую задачу", async () => {
+                await withApp(async (app) => {
+                    const me = await userWithSession(app.baseUrl);
+                    openRouterReply = () =>
+                        sseResponse([
+                            rawReply(ANSWER_TEXT, { ...VALID_CARDS, followUp: FOLLOW_UP }),
+                        ]);
+
+                    const first = doneOf(
+                        await (await sendMessage(app, me.jar, me.sessionId)).text()
+                    );
+
+                    // ARCHITECT: редирект обслуживает сервер: урок не закрывает и открытую задачу не меняет
+                    // (§ ТЗ-29).
+                    const redirect = doneOf(
+                        await (
+                            await sendMessage(
+                                app,
+                                me.jar,
+                                me.sessionId,
+                                "давай обсудим политику и выборы"
+                            )
+                        ).text()
+                    );
+
+                    expect(redirect.pending?.messageId).toBe(first.messageId);
+
+                    const state = await dbLessonState(me.sessionId);
+                    const task = state?.pendingTask as { readonly messageId?: string } | null;
+
+                    expect(task?.messageId).toBe(first.messageId);
+                });
+            }, 60_000);
+
+            it("46: свободный текст не сжигает попытку, а промах даёт упрощённый повтор", async () => {
+                await withApp(async (app) => {
+                    const me = await userWithSession(app.baseUrl);
+                    openRouterReply = () =>
+                        sseResponse([
+                            rawReply(ANSWER_TEXT, { ...VALID_CARDS, followUp: FOLLOW_UP }),
+                        ]);
+
+                    const first = doneOf(
+                        await (await sendMessage(app, me.jar, me.sessionId)).text()
+                    );
+
+                    // Свободный текст при открытой викторине: ответа на карточку не было.
+                    const free = doneOf(
+                        await (
+                            await sendMessage(
+                                app,
+                                me.jar,
+                                me.sessionId,
+                                "I usually walk to work in the morning."
+                            )
+                        ).text()
+                    );
+
+                    expect(free.pending?.messageId).toBe(first.messageId);
+
+                    const afterFree = await dbLessonState(me.sessionId);
+                    const taskAfterFree = afterFree?.pendingTask as {
+                        readonly attempts?: number;
+                    } | null;
+
+                    // Попытка не сожжена: счётчик остался нулевым (§ ТЗ-29).
+                    expect(taskAfterFree?.attempts).toBe(0);
+
+                    // Следующий промах — решаемый упрощённый повтор, а не раскрытие ответа.
+                    const wrong = (await (
+                        await answerQuiz(app, me.jar, first.messageId, "a")
+                    ).json()) as {
+                        readonly correct: boolean;
+                        readonly quiz: { readonly type: string } | null;
+                        readonly reveal: string | null;
+                    };
+
+                    expect(wrong.correct).toBe(false);
+                    expect(wrong.quiz?.type).toBe("choice");
+                    expect(wrong.reveal).toBeNull();
+                });
+            }, 90_000);
         });
     });
 });

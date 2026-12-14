@@ -14,7 +14,7 @@ import { LessonExercise } from "./LessonExercise";
 
 const progress = { correction: 0.25, quiz: 0.5, word: 0.75, result: 1 };
 export type Phase = keyof typeof progress;
-const tutor = MOCK_BLOBATARS.find((item) => item.id === "lira") ?? MOCK_BLOBATARS[0];
+const tutor = MOCK_BLOBATARS.find((item) => item.id === "nova") ?? MOCK_BLOBATARS[0];
 const annotation = {
     text: "I go to the cinema last Saturday.",
     spans: [{ start: 2, end: 4, fragment: "go", correctionId: "verb" }],

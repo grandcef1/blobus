@@ -20,13 +20,7 @@ import {
 import { AuthAwareCta } from "./AuthAwareCta";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 
-type NavLinkKey =
-    | "nav.features"
-    | "hero.demo"
-    | "nav.howItWorks"
-    | "nav.practice"
-    | "nav.pricing"
-    | "nav.faq";
+type NavLinkKey = "nav.features" | "nav.howItWorks" | "nav.pricing" | "nav.faq";
 
 interface HeaderMobileMenuProps {
     readonly links: readonly { readonly labelKey: NavLinkKey; readonly href: string }[];

@@ -52,17 +52,21 @@
     "modesLabel": "Learning modes",
     "modes": {
       "interview": {
-        "hint": "Interview prep",
+        "label": "Interview prep",
+        "hint": "Describe your experience",
         "badge": "Career"
       },
       "speaking": {
-        "hint": "Speaking practice"
+        "label": "Speaking practice",
+        "hint": "Keep a conversation going"
       },
       "grammar": {
-        "hint": "Grammar"
+        "label": "Grammar",
+        "hint": "Use a rule in context"
       },
       "general": {
-        "hint": "General English"
+        "label": "General English",
+        "hint": "Learn everyday phrases"
       }
     }
   },

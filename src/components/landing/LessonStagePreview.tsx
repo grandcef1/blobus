@@ -82,19 +82,25 @@ export function LessonStagePreview() {
                         <span className="hidden md:inline">{t("demo.restart")}</span>
                     </button>
                 </div>
-                <div aria-hidden="true" className="relative my-1 h-0.5 rounded-full bg-white/10">
-                    <motion.div
-                        animate={{ scaleX: progress[phase] }}
-                        transition={{ duration: reducedMotion ? 0 : 0.25 }}
-                        className="relative h-full origin-left rounded-full bg-white/40"
+                <div aria-hidden="true" className="flex items-center gap-2.5">
+                    <div className="h-0.5 flex-1 rounded-full bg-white/10">
+                        <motion.div
+                            initial={false}
+                            animate={{ width: `${progress[phase] * 100}%` }}
+                            transition={{ duration: reducedMotion ? 0 : 0.25 }}
+                            className="relative h-full rounded-full bg-white/60"
+                        >
+                            <span className="absolute right-0 top-1/2 size-1.5 -translate-y-1/2 translate-x-1/2 rounded-full bg-white shadow-[0_0_6px_#ffffff66]" />
+                        </motion.div>
+                    </div>
+                    <Flag
+                        className={
+                            phase === "result"
+                                ? "size-3.5 fill-white text-white"
+                                : "size-3.5 text-white/50"
+                        }
+                        strokeWidth={1.75}
                     />
-                    <motion.div
-                        className="absolute top-0"
-                        animate={{ left: `${progress[phase] * 100}%` }}
-                        transition={{ duration: reducedMotion ? 0 : 0.25 }}
-                    >
-                        <Flag className="size-3 -translate-x-1/2 -translate-y-1/2 bg-[#0b0b0d] text-white/60" />
-                    </motion.div>
                 </div>
             </div>
             <div className="grid items-center px-1 pb-1 pt-4 sm:px-4 sm:pt-6 lg:min-h-128 lg:grid-cols-3 lg:py-5">

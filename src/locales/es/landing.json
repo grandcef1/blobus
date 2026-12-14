@@ -52,17 +52,21 @@
     "modesLabel": "Modos de estudio",
     "modes": {
       "interview": {
-        "hint": "Entrevistas",
+        "label": "Entrevistas",
+        "hint": "Habla de tu experiencia",
         "badge": "Carrera"
       },
       "speaking": {
-        "hint": "Práctica oral"
+        "label": "Práctica oral",
+        "hint": "Mantén una conversación"
       },
       "grammar": {
-        "hint": "Gramática"
+        "label": "Gramática",
+        "hint": "Aplica una regla en contexto"
       },
       "general": {
-        "hint": "Inglés general"
+        "label": "Inglés general",
+        "hint": "Aprende frases cotidianas"
       }
     }
   },

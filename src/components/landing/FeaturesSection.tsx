@@ -290,25 +290,25 @@ function ProgressSteps() {
 const MODES = [
     {
         id: "interview",
-        label: "Interview Prep",
+        labelKey: "features.modes.interview.label",
         hintKey: "features.modes.interview.hint",
         badgeKey: "features.modes.interview.badge",
     },
     {
         id: "speaking",
-        label: "Speaking Practice",
+        labelKey: "features.modes.speaking.label",
         hintKey: "features.modes.speaking.hint",
         badgeKey: null,
     },
     {
         id: "grammar",
-        label: "Grammar Focus",
+        labelKey: "features.modes.grammar.label",
         hintKey: "features.modes.grammar.hint",
         badgeKey: null,
     },
     {
         id: "general",
-        label: "General English",
+        labelKey: "features.modes.general.label",
         hintKey: "features.modes.general.hint",
         badgeKey: null,
     },
@@ -337,9 +337,9 @@ function ModeTile({ mode, index }: ModeTileProps) {
                     : "border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]"
             }`}
         >
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
                 <span className="text-sm font-semibold leading-snug text-[#f0f0f5]">
-                    {mode.label}
+                    {t(mode.labelKey)}
                 </span>
                 {mode.badgeKey && (
                     <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-1">

@@ -1,8 +1,9 @@
 {
   "nav": {
-    "features": "Funciones",
-    "howItWorks": "Cómo funciona",
-    "pricing": "Precios",
+    "features": "A tu ritmo",
+    "howItWorks": "Cómo es una clase",
+    "practice": "Práctica",
+    "pricing": "Planes",
     "faq": "FAQ"
   },
   "hero": {

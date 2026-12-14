@@ -28,6 +28,7 @@ export function LessonPractice() {
     const example = topics[selected];
     return (
         <section
+            id="practice"
             className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8"
             aria-labelledby="practice-title"
         >

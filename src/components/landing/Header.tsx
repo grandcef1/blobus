@@ -12,7 +12,9 @@ import { LanguageSwitcher } from "./LanguageSwitcher";
 // что react-refresh запрещает экспортировать не-компоненты из .tsx; мобильное меню получает её пропсом.
 const NAV_LINKS = [
     { labelKey: "nav.features", href: "#features" },
+    { labelKey: "hero.demo", href: "#lesson" },
     { labelKey: "nav.howItWorks", href: "#how-it-works" },
+    { labelKey: "nav.practice", href: "#practice" },
     { labelKey: "nav.pricing", href: "#pricing" },
     { labelKey: "nav.faq", href: "#faq" },
 ] as const;
@@ -49,7 +51,7 @@ export function Header() {
                 {/* ARCHITECT: десктопная навигация — скрыта на мобильных, видна с md */}
                 <nav
                     aria-label={tCommon('a11y.mainNav')}
-                    className="hidden items-center gap-8 md:flex"
+                    className="hidden items-center gap-5 whitespace-nowrap lg:flex xl:gap-8"
                 >
                     {NAV_LINKS.map((link) => (
                         <a
@@ -63,7 +65,7 @@ export function Header() {
                 </nav>
 
                 {/* ARCHITECT: кнопки справа — видны только на десктопе */}
-                <div className="hidden items-center gap-3 md:flex">
+                <div className="hidden items-center gap-3 lg:flex">
                     {/* ARCHITECT: переключатель языка живёт в шапке рядом с CTA; разделитель —
                         тот же тонкий светлый штрих, что и границы хедера. */}
                     <LanguageSwitcher placement="down" compact />

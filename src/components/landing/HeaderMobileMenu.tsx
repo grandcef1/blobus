@@ -20,7 +20,13 @@ import {
 import { AuthAwareCta } from "./AuthAwareCta";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 
-type NavLinkKey = "nav.features" | "nav.howItWorks" | "nav.pricing" | "nav.faq";
+type NavLinkKey =
+    | "nav.features"
+    | "hero.demo"
+    | "nav.howItWorks"
+    | "nav.practice"
+    | "nav.pricing"
+    | "nav.faq";
 
 interface HeaderMobileMenuProps {
     readonly links: readonly { readonly labelKey: NavLinkKey; readonly href: string }[];
@@ -39,12 +45,12 @@ export function HeaderMobileMenu({ links, onLogin, onGetStarted }: HeaderMobileM
                     variant="ghost"
                     size="icon"
                     aria-label={tCommon("a11y.openMenu")}
-                    className="text-[#f0f0f5] hover:bg-white/10 hover:text-white md:hidden"
+                    className="text-[#f0f0f5] hover:bg-white/10 hover:text-white lg:hidden"
                 >
                     <Menu aria-hidden="true" />
                 </Button>
             </SheetTrigger>
-            <SheetContent side="right" className="w-72 sm:w-72">
+            <SheetContent side="right" className="w-72 overflow-y-auto sm:w-72">
                 <SheetHeader>
                     <SheetTitle>Blobus</SheetTitle>
                     <SheetDescription>{tCommon("a11y.siteNav")}</SheetDescription>
@@ -65,7 +71,7 @@ export function HeaderMobileMenu({ links, onLogin, onGetStarted }: HeaderMobileM
                 </nav>
 
                 {/* ARCHITECT: на мобильных полный переключатель стоит под навигацией и
-                    раскрывается вниз внутри панели Sheet (у SheetContent нет overflow-обрезки). */}
+                    раскрывается вниз внутри прокручиваемой панели Sheet. */}
                 <div className="px-4">
                     <LanguageSwitcher placement="down" />
                 </div>

@@ -1,7 +1,8 @@
 {
   "nav": {
-    "features": "Возможности",
-    "howItWorks": "Как работает",
+    "features": "В своём ритме",
+    "howItWorks": "Как проходит урок",
+    "practice": "Практика",
     "pricing": "Тарифы",
     "faq": "FAQ"
   },

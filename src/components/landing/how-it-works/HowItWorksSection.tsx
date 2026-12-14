@@ -49,7 +49,7 @@ export function HowItWorksSection() {
     const { t } = useTranslation("landing");
 
     return (
-        <section id="how-it-works" className="relative w-full bg-black py-24 md:py-32">
+        <section id="how-it-works" className="relative w-full bg-black py-14 md:py-20">
             <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
                 {/* ARCHITECT: отступ уменьшен для более плотной и премиальной композиции */}
                 <motion.header
@@ -82,7 +82,7 @@ export function HowItWorksSection() {
                             <motion.div
                                 key={step.number}
                                 variants={itemVariants}
-                                className="group relative flex flex-col gap-8 py-10 md:flex-row md:items-center md:gap-16 md:py-16"
+                                className="group relative flex flex-col gap-8 py-6 md:flex-row md:items-center md:gap-16 md:py-8"
                             >
                                 {!isLast && (
                                     <div
@@ -111,7 +111,8 @@ export function HowItWorksSection() {
                                         <div
                                             className="absolute inset-0 transition-opacity duration-700 group-hover:opacity-100 opacity-0 pointer-events-none"
                                             style={{
-                                                background: "radial-gradient(circle at center, rgba(240, 240, 245, 0.08) 0%, transparent 70%)",
+                                                background:
+                                                    "radial-gradient(circle at center, rgba(240, 240, 245, 0.08) 0%, transparent 70%)",
                                                 filter: "blur(24px)",
                                             }}
                                             aria-hidden="true"

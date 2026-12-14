@@ -6,31 +6,23 @@
     "faq": "FAQ"
   },
   "hero": {
-    "badge": "Una forma nueva de aprender inglés",
-    "titleLine1": "Aprende inglés con",
+    "titleLine1": "Inglés con",
     "titleLine2": "un tutor de IA",
-    "subtitle": "Clases personalizadas y práctica real con un tutor de IA. Conversación, gramática y entrevistas, en un diálogo adaptado a tu nivel.",
+    "subtitle": "Habla desde la primera clase. Aprende con tus propias frases.",
+    "demo": "Ver ejemplo",
     "benefits": {
-      "trial": "7 días gratis",
-      "noCard": "Sin tarjeta",
-      "cancel": "Cancela cuando quieras"
-    },
-    "demo": {
-      "title": "Lección de ejemplo",
-      "description": "Así se ve una clase: una respuesta, una corrección y vocabulario nuevo.",
-      "next": "Siguiente",
-      "start": "Empezar gratis"
+      "note": "Empieza gratis · Sin tarjeta"
     }
   },
   "cta": {
     "continueLearning": "Continuar aprendiendo"
   },
   "features": {
-    "title": "Todo lo que necesitas para hablar inglés con soltura",
-    "subtitle": "Un tutor de IA personal que se adapta a tus objetivos",
+    "title": "Inglés a tu ritmo",
+    "subtitle": "Elige con quién estudiar y qué practicar.",
     "cards": {
       "personalization": {
-        "title": "Pensado para ti",
+        "title": "Tu tutor",
         "description": "Elige un tutor cuyo carácter y voz te encajen"
       },
       "assessment": {
@@ -42,8 +34,8 @@
         "description": "De la gramática a la entrevista: cambia cuando quieras"
       },
       "chat": {
-        "title": "Conversación real con IA",
-        "description": "Corrección inmediata y la regla explicada"
+        "title": "Un sábado de cine",
+        "description": "Clase de ejemplo"
       }
     },
     "assessment": {
@@ -59,67 +51,70 @@
     },
     "modesLabel": "Modos de estudio",
     "modes": {
-      "interview": { "hint": "Entrevistas", "badge": "Popular" },
-      "speaking": { "hint": "Práctica oral" },
-      "grammar": { "hint": "Gramática" },
-      "general": { "hint": "Inglés general" }
-    },
-    "chat": {
-      "listen": "Escuchar",
-      "translate": "Traducir",
-      "caption": "Reproducción de voz y traducción"
-    }
-  },
-  "howItWorks": {
-    "title": "Cómo funciona Blobus",
-    "subtitle": "Tres pasos desde el registro hasta hablar con confianza",
-    "steps": {
-      "goal": {
-        "title": "Enfoque en tu objetivo",
-        "description": "Elige un itinerario: práctica oral, entrevistas o gramática. La IA adapta el escenario y la dificultad a tu tarea en segundos."
+      "interview": {
+        "hint": "Entrevistas",
+        "badge": "Carrera"
       },
-      "dialogue": {
-        "title": "Diálogo natural",
-        "description": "Habla o escribe. La IA mantiene el contexto, corrige con suavidad en tiempo real y se comporta como un mentor real."
+      "speaking": {
+        "hint": "Práctica oral"
       },
-      "growth": {
-        "title": "Progreso visible",
-        "description": "Recibe un análisis detallado después de cada sesión y un panel personal que sigue tu avance y trabaja tus errores."
+      "grammar": {
+        "hint": "Gramática"
+      },
+      "general": {
+        "hint": "Inglés general"
       }
     }
   },
+  "howItWorks": {
+    "title": "Cómo es una clase",
+    "steps": {
+      "goal": {
+        "title": "Elige un tema",
+        "description": "Cuéntale al tutor qué te interesa y recibirás una actividad de tu nivel."
+      },
+      "dialogue": {
+        "title": "Responde a tu manera",
+        "description": "Habla o escribe. Revisa una corrección de tu propia frase y vuelve a intentarlo."
+      },
+      "growth": {
+        "title": "Repasa lo aprendido",
+        "description": "Al final, revisa las correcciones y las palabras nuevas. Decide qué practicar."
+      }
+    },
+    "subtitle": "De tu primera respuesta a la práctica autónoma."
+  },
   "pricing": {
-    "title": "Precios simples y honestos",
-    "subtitle": "Empieza gratis y pasa a Pro cuando quieras",
+    "title": "Planes",
+    "subtitle": "Ambos planes incluyen todos los modos, elección de tutor y memoria entre clases.",
     "month": "Mes",
     "year": "Año",
-    "discount": "−20%",
-    "popular": "Mejor precio",
+    "discount": "−{{percent}}%",
     "perMonth": "/mes",
-    "perYear": "/año",
-    "yearlyHint": "{{price}}/mes con pago anual",
+    "yearlyHint": "Pago anual de {{price}}",
     "features": {
-      "lessons": "Clases con un tutor de IA",
-      "lessonsLimit": "1 nueva al día",
-      "lessonsLimitPro": "10 al día",
-      "modes": "Todos los modos de estudio",
-      "memory": "Personalización y memoria",
-      "voice": "Voz premium de IA"
+      "monthly": "Clases al mes",
+      "daily": "Clases al día",
+      "messages": "Mensajes al día",
+      "voice": "Voz del tutor",
+      "standard": "Estándar",
+      "premium": "Prémium"
     },
     "plans": {
       "free": {
         "name": "Blobus Free",
-        "description": "Para probar la plataforma y practicar con regularidad",
-        "cta": "Empezar gratis",
-        "ctaSecondary": "Gratis para siempre"
+        "description": "Crea un hábito diario con un tema y tiempo para revisar tus errores.",
+        "billing": "Sin tarjeta",
+        "cta": "Empezar gratis"
       },
       "pro": {
         "name": "Blobus Pro",
-        "description": "Para practicar a diario: 10 clases y 300 mensajes al día",
-        "cta": "Prueba 7 días gratis",
-        "ctaSecondary": "Para cuentas nuevas · sin tarjeta"
+        "description": "{{ratio}} veces más clases al mes. Conversación por la mañana y práctica de entrevistas por la noche.",
+        "billing": "Pago mensual",
+        "cta": "Crear cuenta"
       }
-    }
+    },
+    "manage": "Gestionar plan"
   },
   "faq": {
     "title": "Preguntas frecuentes",
@@ -128,45 +123,104 @@
     "asks": "{{name}} pregunta",
     "support": {
       "title": "¿Te quedan dudas?",
-      "text": "¿No encuentras la respuesta? Escríbenos y te ayudamos personalmente.",
+      "text": "Escríbenos si necesitas ayuda con tu cuenta o una clase.",
       "cta": "Escribir a soporte"
     },
     "items": {
       "different": {
-        "question": "¿En qué se diferencia Blobus de otras aplicaciones?",
-        "short": "Una IA adaptativa que se ajusta a tu nivel y tus objetivos en tiempo real.",
-        "full": "Blobus funciona de forma distinta a las aplicaciones habituales de idiomas, donde todo el mundo hace las mismas lecciones estáticas. En lugar de ejercicios de rellenar huecos, mantienes un diálogo real y vivo con una IA que entiende el contexto, el argot y los matices culturales, y corrige los errores con suavidad mientras hablas.\n\nNuestro algoritmo analiza tu forma de aprender, tu ritmo y tus puntos débiles en tiempo real, y ajusta la dificultad y los temas a tus objetivos. Da igual si preparas una entrevista en una empresa tecnológica o aprendes el idioma para viajar: obtienes el efecto de un tutor personal disponible 24/7, que nunca se cansa y te ayuda a superar el miedo a hablar."
+        "question": "¿En qué se diferencia Blobus de un chat con IA?",
+        "short": "Tú pones la conversación. Tu tutor prepara la clase, las correcciones y la práctica.",
+        "full": "Lo más aburrido de estudiar con un chat es tener que explicarle cada vez cómo enseñarte. Blobus se encarga de eso. Elige un tutor con voz y personalidad propias, fija tu objetivo y empieza a hablar.\\n\\n¿Confundes los tiempos? Tu tutor señala el fragmento exacto y te propone otro ejercicio. ¿Te cuesta el orden de las palabras? Vuelve a formar una pregunta. Blobus distingue incluso entre reconocer una palabra y usarla por tu cuenta.\\n\\nEso nos encanta de Blobus. Tú te concentras en conversar y el tutor se ocupa de la clase, el repaso y el vocabulario."
+      },
+      "corrections": {
+        "question": "¿Cómo se corrigen los errores?",
+        "full": "El tutor destaca un fragmento de tu frase y explica cómo corregirlo. Después puedes practicar la regla en un ejercicio.",
+        "short": "Tu propia frase se convierte en el ejemplo."
+      },
+      "free": {
+        "question": "¿Puedo estudiar gratis?",
+        "full": "Sí. Puedes practicar cada día con Free sin tarjeta. Se aplican límites diarios y mensuales.",
+        "short": "Practica a diario sin tarjeta."
       },
       "modes": {
-        "question": "¿Qué modos de estudio hay?",
-        "short": "Conversación cotidiana, práctica oral, gramática y preparación de entrevistas.",
-        "full": "Cuatro modos: General English para el día a día, Conversation Practice para hablar, Grammar para profundizar en las reglas e Interview Prep para entrevistas técnicas y de comportamiento en inglés."
+        "question": "¿Qué modalidad elijo?",
+        "full": "Elige inglés general para viajar o conversación para hablar en el día a día. También puedes estudiar gramática o preparar una entrevista.",
+        "short": "Elige inglés general para viajar o conversación para hablar en el día a día."
       },
       "plans": {
-        "question": "¿Cuál es la diferencia entre Free y Pro?",
-        "short": "Free incluye 1 clase y 20 mensajes al día; Pro incluye 10 clases y 300 mensajes al día.",
-        "full": "Free incluye 1 clase nueva al día y 20 mensajes con el tutor al día. Todos los modos, la personalización y la memoria están disponibles en ambos planes, y las respuestas se pueden escuchar con el botón Escuchar. Pro sube los límites a 10 clases y 300 mensajes al día y añade la voz premium de IA. Los primeros 7 días de Pro son gratis y sin tarjeta."
+        "question": "¿En qué se diferencian Free y Pro?",
+        "full": "Ambos planes incluyen todos los modos. Pro ofrece más clases al día y al mes, más mensajes al día y voz prémium. Consulta los límites en los planes.",
+        "short": "Pro ofrece más clases, más mensajes y una voz prémium."
       },
       "cancel": {
         "question": "¿Cómo cancelo Pro?",
-        "short": "Cancela en la sección Suscripción; el acceso dura hasta el final del periodo pagado.",
-        "full": "La suscripción se cancela en la sección Suscripción con el botón Cancelar. Sin condiciones ocultas ni llamadas a soporte. Las funciones Pro siguen disponibles hasta el final del periodo pagado y después la cuenta pasa a Free automáticamente."
+        "full": "La suscripción se cancela en la sección Suscripción con el botón Cancelar. Sin condiciones ocultas ni llamadas a soporte. Las funciones Pro siguen disponibles hasta el final del periodo pagado y después la cuenta pasa a Free automáticamente.",
+        "short": "La suscripción se cancela en la sección Suscripción con el botón Cancelar."
       },
       "languages": {
-        "question": "¿Puedo estudiar otros idiomas?",
-        "short": "Sí: la IA admite español, francés, alemán y más idiomas.",
-        "full": "Sí. Nuestra IA admite español, francés, alemán, italiano y otros idiomas. El inglés es el foco principal, con más modos y funciones, pero puedes cambiar a cualquier idioma disponible en los ajustes del perfil."
+        "question": "¿Qué idioma voy a practicar?",
+        "full": "Practicas inglés. Si no entiendes una frase, abre la traducción del mensaje del tutor.",
+        "short": "Practicas inglés."
       },
       "support": {
-        "question": "¿Qué hago si algo no funciona?",
-        "short": "Escribe a soporte con el botón Ayuda y te respondemos en 24 horas.",
-        "full": "Si tienes un problema técnico, escribe a soporte con el botón Ayuda de la aplicación. Respondemos en un plazo de 24 horas en días laborables y resolvemos cada caso personalmente."
+        "question": "¿Cómo puedo obtener ayuda?",
+        "full": "Abre el centro de ayuda desde esta sección. Describe qué ocurrió y en qué paso.",
+        "short": "Abre el centro de ayuda desde esta sección."
       },
       "privacy": {
-        "question": "¿Están seguros mis datos y mis conversaciones?",
-        "short": "Sí: no guardamos ni compartimos tus grabaciones de voz con terceros.",
-        "full": "La privacidad es lo primero. Los datos de voz se procesan en tiempo real y no se guardan en nuestros servidores. Tu historial de texto se almacena cifrado, se usa solo para tu progreso y nunca sale de la plataforma."
+        "question": "¿Dónde puedo consultar el tratamiento de datos?",
+        "full": "Encontrarás la política de privacidad en la sección legal al pie de página.",
+        "short": "Consulta la política de privacidad."
       }
+    }
+  },
+  "demo": {
+    "restart": "Reiniciar",
+    "line": {
+      "correction": "Let’s talk about last Saturday.",
+      "quiz": "Which form fits here?",
+      "word": "Which screening did you go to?",
+      "result": "Let’s review the past tense."
+    },
+    "translation": {
+      "correction": "El sábado pasado fuiste al cine. Usa el pasado.",
+      "quiz": "¿Qué forma del verbo encaja?",
+      "word": "¿Qué sesión elegiste?",
+      "result": "Repasemos el pasado."
+    },
+    "title": {
+      "correction": "Corrección",
+      "quiz": "Elige la respuesta",
+      "word": "Nueva palabra",
+      "result": "Resumen"
+    },
+    "why": "Last Saturday indica el pasado. El pasado de go es went.",
+    "ok": "Entendido",
+    "next": "Continuar",
+    "meaning": "sesión",
+    "finish": "Ver resumen",
+    "review": "Un error frecuente fue usar el presente en lugar del pasado. Recuerda go → went y see → saw.",
+    "pattern": "El pasado",
+    "practice": "Practica. ¿Adónde fuiste ayer y qué viste?"
+  },
+  "practice": {
+    "title": "Del error a la práctica",
+    "subtitle": "El tutor elige un ejercicio según el tipo de error. Explora tres ejemplos.",
+    "sentence": "Ejemplo de corrección",
+    "labels": {
+      "tense": "Tiempo verbal",
+      "form": "Forma de la palabra",
+      "order": "Orden de palabras"
+    },
+    "tasks": {
+      "tense": "Elegir respuesta",
+      "form": "Completar el hueco",
+      "order": "Formar una frase"
+    },
+    "notes": {
+      "tense": "Last night indica el pasado. Practica eligiendo el verbo adecuado en otra frase.",
+      "form": "Con she en presente simple, watch lleva -es. En otra frase tendrás que escribir la forma que falta.",
+      "order": "En esta pregunta did va antes de you. Practica ordenando las palabras de otra pregunta."
     }
   }
 }

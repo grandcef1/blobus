@@ -6,31 +6,23 @@
     "faq": "FAQ"
   },
   "hero": {
-    "badge": "A new way to learn English",
-    "titleLine1": "Learn English with",
+    "titleLine1": "English with",
     "titleLine2": "an AI tutor",
-    "subtitle": "One-to-one lessons and live practice with an AI tutor. Conversation, grammar and interview prep — in a dialogue tuned to your level.",
+    "subtitle": "Start speaking in your first lesson. Learn from your own sentences.",
+    "demo": "Try a lesson",
     "benefits": {
-      "trial": "7 days free",
-      "noCard": "No card required",
-      "cancel": "Cancel anytime"
-    },
-    "demo": {
-      "title": "Sample lesson",
-      "description": "This is what a session looks like: an answer, a correction and new vocabulary.",
-      "next": "Next",
-      "start": "Start free"
+      "note": "Free to start · No card needed"
     }
   },
   "cta": {
     "continueLearning": "Continue learning"
   },
   "features": {
-    "title": "Everything you need for fluent English",
-    "subtitle": "A personal AI tutor that adapts to your goals",
+    "title": "English at your pace",
+    "subtitle": "Choose a tutor and decide what to practise.",
     "cards": {
       "personalization": {
-        "title": "Built around you",
+        "title": "Your tutor",
         "description": "Pick a tutor whose character and voice fit you"
       },
       "assessment": {
@@ -42,8 +34,8 @@
         "description": "From grammar to interview prep — switch whenever you want"
       },
       "chat": {
-        "title": "Live conversation with AI",
-        "description": "Instant error correction with the rule explained"
+        "title": "Weekend at the movies",
+        "description": "Sample lesson"
       }
     },
     "assessment": {
@@ -59,67 +51,70 @@
     },
     "modesLabel": "Learning modes",
     "modes": {
-      "interview": { "hint": "Interview prep", "badge": "Popular" },
-      "speaking": { "hint": "Speaking practice" },
-      "grammar": { "hint": "Grammar" },
-      "general": { "hint": "General English" }
-    },
-    "chat": {
-      "listen": "Play",
-      "translate": "Translate",
-      "caption": "Voice playback and translation"
-    }
-  },
-  "howItWorks": {
-    "title": "How Blobus works",
-    "subtitle": "Three steps from signing up to speaking with confidence",
-    "steps": {
-      "goal": {
-        "title": "Focus on a goal",
-        "description": "Choose a track: speaking practice, interview prep or grammar. The AI adapts the scenario and the difficulty to your task in seconds."
+      "interview": {
+        "hint": "Interview prep",
+        "badge": "Career"
       },
-      "dialogue": {
-        "title": "A natural dialogue",
-        "description": "Talk or type. The AI keeps the context, corrects mistakes gently in real time and behaves like a living mentor."
+      "speaking": {
+        "hint": "Speaking practice"
       },
-      "growth": {
-        "title": "Visible growth",
-        "description": "Get a detailed review after every session, plus a personal dashboard that tracks progress and works through your mistakes."
+      "grammar": {
+        "hint": "Grammar"
+      },
+      "general": {
+        "hint": "General English"
       }
     }
   },
+  "howItWorks": {
+    "title": "How lessons work",
+    "steps": {
+      "goal": {
+        "title": "Pick a topic",
+        "description": "Tell your tutor what interests you and get a task at your level."
+      },
+      "dialogue": {
+        "title": "Use your own words",
+        "description": "Speak or type. Review a correction from your own sentence and try again."
+      },
+      "growth": {
+        "title": "Review what mattered",
+        "description": "Review corrections and new words at the end of the lesson. Decide what to practise next."
+      }
+    },
+    "subtitle": "From your first answer to independent practice."
+  },
   "pricing": {
-    "title": "Simple, honest pricing",
-    "subtitle": "Start free, move to Pro when you're ready",
+    "title": "Plans",
+    "subtitle": "Both plans include all lesson modes, tutor choice and memory across lessons.",
     "month": "Monthly",
     "year": "Yearly",
-    "discount": "−20%",
-    "popular": "Best value",
+    "discount": "−{{percent}}%",
     "perMonth": "/mo",
-    "perYear": "/yr",
-    "yearlyHint": "{{price}}/mo billed yearly",
+    "yearlyHint": "Billed at {{price}} per year",
     "features": {
-      "lessons": "Lessons with an AI tutor",
-      "lessonsLimit": "1 new a day",
-      "lessonsLimitPro": "10 a day",
-      "modes": "All learning modes",
-      "memory": "Personalisation and memory",
-      "voice": "Premium AI voice"
+      "monthly": "Lessons per month",
+      "daily": "Lessons per day",
+      "messages": "Messages per day",
+      "voice": "Tutor voice",
+      "standard": "Standard",
+      "premium": "Premium"
     },
     "plans": {
       "free": {
         "name": "Blobus Free",
-        "description": "For trying the platform and practising regularly",
-        "cta": "Start free",
-        "ctaSecondary": "Free forever"
+        "description": "Build a daily habit with one topic and time to review mistakes.",
+        "billing": "No card required",
+        "cta": "Start free"
       },
       "pro": {
         "name": "Blobus Pro",
-        "description": "For daily practice: 10 lessons and 300 messages a day",
-        "cta": "Try 7 days free",
-        "ctaSecondary": "For new accounts · no card required"
+        "description": "{{ratio}}× the monthly lessons. Practise conversation in the morning and prep for an interview at night.",
+        "billing": "Billed monthly",
+        "cta": "Create an account"
       }
-    }
+    },
+    "manage": "Manage plan"
   },
   "faq": {
     "title": "Frequently asked questions",
@@ -128,45 +123,104 @@
     "asks": "{{name}} asks",
     "support": {
       "title": "Still have questions?",
-      "text": "Didn't find your answer? Write to us and we'll personally help you sort it out.",
+      "text": "Contact us about a lesson or your account.",
       "cta": "Contact support"
     },
     "items": {
       "different": {
-        "question": "How is Blobus different from other apps?",
-        "short": "An adaptive AI that adjusts to your level and goals in real time.",
-        "full": "Blobus works differently from ordinary language apps, where every learner goes through the same static lessons. Instead of gap-fill drills you hold a real, living dialogue with an AI that understands context, slang and cultural nuance, and corrects mistakes gently while you speak.\n\nOur algorithm reads your learning style, pace and weak spots in real time and adjusts difficulty and topics to your personal goals. Whether you are preparing for an interview at a tech company or learning the language for travel, you get the effect of a personal tutor who is available 24/7, never gets tired and helps you get past the fear of speaking."
+        "question": "How is Blobus different from an AI chat?",
+        "short": "You bring the conversation. Your tutor brings a lesson plan, feedback and practice.",
+        "full": "Writing instructions for a chat every time you want to practise gets old. Blobus takes care of the teaching. Pick a tutor with a distinct voice and personality, set a goal and start talking.\\n\\nMix up tenses? Your tutor highlights the exact words and gives you a new exercise. Struggle with word order? Rebuild a question. Blobus even tracks the difference between recognising a word and using it yourself.\\n\\nThat is what we love about Blobus. You get to focus on the conversation while your tutor handles the lesson, review and vocabulary."
+      },
+      "corrections": {
+        "question": "How does feedback work?",
+        "full": "The tutor highlights part of your sentence and shows how to correct it. A follow-up exercise lets you practise the rule.",
+        "short": "Your own sentence becomes the example."
+      },
+      "free": {
+        "question": "Can I study for free?",
+        "full": "Yes. You can practise daily on Free without a card. Daily and monthly limits apply.",
+        "short": "Practise every day without adding a card."
       },
       "modes": {
-        "question": "Which learning modes are available?",
-        "short": "Everyday conversation, speaking practice, grammar and interview prep.",
-        "full": "Four modes: General English for everyday communication, Conversation Practice for speaking, Grammar for a deeper look at the rules, and Interview Prep for technical and behavioural interviews in English."
+        "question": "Which mode should I pick?",
+        "full": "Choose general English for travel or conversation for everyday speaking. You can also focus on grammar or prepare for an interview.",
+        "short": "Choose general English for travel or conversation for everyday speaking."
       },
       "plans": {
-        "question": "What is the difference between Free and Pro?",
-        "short": "Free gives you 1 lesson and 20 messages a day; Pro gives you 10 lessons and 300 messages a day.",
-        "full": "Free includes 1 new lesson a day and 20 messages with the tutor a day. All modes, personalisation and memory are available on both plans, and answers can be played with the Listen button. Pro raises the limits to 10 lessons and 300 messages a day and adds the premium AI voice. The first 7 days of Pro are free and need no card."
+        "question": "How do Free and Pro differ?",
+        "full": "Both plans include all lesson modes. Pro includes more lessons per day and month, more messages per day and a premium voice. See the plans for the limits.",
+        "short": "Pro adds more lessons, more messages and a premium voice."
       },
       "cancel": {
         "question": "How do I cancel Pro?",
-        "short": "Cancel in the Subscription section; access lasts until the paid period ends.",
-        "full": "You can cancel in the Subscription section with the Cancel button. No hidden conditions and no calls to support. Pro features stay available until the end of the paid period, after which the account moves to Free automatically."
+        "full": "You can cancel in the Subscription section with the Cancel button. No hidden conditions and no calls to support. Pro features stay available until the end of the paid period, after which the account moves to Free automatically.",
+        "short": "You can cancel in the Subscription section with the Cancel button."
       },
       "languages": {
-        "question": "Can I learn other languages?",
-        "short": "Yes — the AI supports Spanish, French, German and more.",
-        "full": "Yes. Our AI supports Spanish, French, German, Italian and other languages. English is the main focus with the widest set of modes and features, but you can switch to any available language in your profile settings."
+        "question": "What language do I practise?",
+        "full": "You practise English. If a sentence is unclear, open the translation of your tutor’s message.",
+        "short": "You practise English."
       },
       "support": {
-        "question": "What if something doesn't work?",
-        "short": "Write to support with the Help button and we'll reply within 24 hours.",
-        "full": "If you run into a technical problem, write to support with the Help button in the app. We reply within 24 hours on business days and handle every case personally."
+        "question": "How do I get help?",
+        "full": "Open the help centre from this section. Describe what happened and which step you were on.",
+        "short": "Open the help centre from this section."
       },
       "privacy": {
-        "question": "Are my data and conversations safe?",
-        "short": "Yes — we never store or share your voice recordings with third parties.",
-        "full": "Privacy comes first. Voice data is processed in real time and is not stored on our servers. Your text history is kept encrypted, used only for your progress and never leaves the platform."
+        "question": "Where can I read about data processing?",
+        "full": "Find the privacy policy in the legal section at the bottom of this page.",
+        "short": "See our privacy policy for details."
       }
+    }
+  },
+  "demo": {
+    "restart": "Restart",
+    "line": {
+      "correction": "Let’s talk about last Saturday.",
+      "quiz": "Which form fits here?",
+      "word": "Which screening did you go to?",
+      "result": "Let’s review the past tense."
+    },
+    "translation": {
+      "correction": "Use the past tense for last Saturday.",
+      "quiz": "Think about when it happened.",
+      "word": "A useful word for a trip to the cinema.",
+      "result": "A quick review of the past tense."
+    },
+    "title": {
+      "correction": "Correction",
+      "quiz": "Choose an answer",
+      "word": "New word",
+      "result": "Lesson recap"
+    },
+    "why": "Last Saturday means the past. The past of go is went.",
+    "ok": "Got it",
+    "next": "Continue",
+    "meaning": "showing of a film",
+    "finish": "View recap",
+    "review": "A common slip was using the present for past events. Remember go → went and see → saw.",
+    "pattern": "Past tense",
+    "practice": "Practise it. Where did you go yesterday and what did you see?"
+  },
+  "practice": {
+    "title": "From feedback to practice",
+    "subtitle": "The tutor uses the kind of mistake you made to pick an exercise. Explore three examples.",
+    "sentence": "Example correction",
+    "labels": {
+      "tense": "Verb tense",
+      "form": "Word form",
+      "order": "Word order"
+    },
+    "tasks": {
+      "tense": "Multiple choice",
+      "form": "Fill the gap",
+      "order": "Build a sentence"
+    },
+    "notes": {
+      "tense": "Last night calls for a past tense. Practise by choosing the right verb in a new sentence.",
+      "form": "With she in the present simple, watch takes -es. Fill in the missing form in another example.",
+      "order": "In this question, did comes before you. Put the words of a different question in order to practise."
     }
   }
 }

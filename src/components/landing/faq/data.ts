@@ -5,6 +5,8 @@
 
 export type FaqItemId =
     | "different"
+    | "corrections"
+    | "free"
     | "modes"
     | "plans"
     | "cancel"
@@ -33,6 +35,20 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
         shortKey: "faq.items.different.short",
         fullKey: "faq.items.different.full",
         featured: true,
+    },
+    {
+        id: 8,
+        userName: "Maria",
+        questionKey: "faq.items.corrections.question",
+        shortKey: "faq.items.corrections.short",
+        fullKey: "faq.items.corrections.full",
+    },
+    {
+        id: 9,
+        userName: "Alex",
+        questionKey: "faq.items.free.question",
+        shortKey: "faq.items.free.short",
+        fullKey: "faq.items.free.full",
     },
     {
         id: 2,

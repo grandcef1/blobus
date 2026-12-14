@@ -136,7 +136,7 @@ function ReplyLines({ text }: { readonly text: string }) {
                     key={index}
                     className={
                         index === 0
-                            ? "text-base leading-relaxed text-[#f0f0f5]/90 md:text-lg"
+                            ? "text-pretty text-base font-medium leading-relaxed tracking-tight text-[#f0f0f5]/90 md:text-lg"
                             : "mt-2 text-sm leading-relaxed text-[#f0f0f5]/60 md:text-base"
                     }
                 >
@@ -161,7 +161,7 @@ function TutorTask({
     if (task === null) return null;
 
     return (
-        <div className="mt-3 border-t border-white/5 pt-3 text-sm leading-relaxed text-[#f0f0f5]/80 md:text-base">
+        <div className="mt-2 text-pretty text-sm leading-relaxed text-[#f0f0f5]/75 md:text-base">
             <p>{task}</p>
             {taskTranslation !== null && <TranslateToggle text={taskTranslation} />}
         </div>
@@ -435,7 +435,7 @@ export function LessonStage({
                 >
                     {/* ARCHITECT: содержимое центрируется через my-auto: когда места мало, оно прижимается к
                         верху и прокручивается, а не наезжает на полосу (§ ТЗ-18). */}
-                    <div className="my-auto flex w-full flex-col items-center">
+                    <div className="my-auto flex w-full flex-col items-center py-2">
                         {/* ARCHITECT: одна ось центра персонажа и реплики: без карточек и с карточками персонаж
                             стоит по центру колонки сцены, а колонка карточек встаёт справа (§ ТЗ-16). */}
                         {/* ARCHITECT: значения дублируют SIZES из tokens, произвольные dvh неизбежны
@@ -453,18 +453,21 @@ export function LessonStage({
                                 pose={pose}
                                 reducedMotion={reducedMotion}
                                 visible={visible}
-                                className="aspect-square h-full"
+                                className="aspect-square h-[112%] max-w-full self-center"
                             />
                         </div>
 
-                        <div aria-live="polite" className="mt-4 w-full max-w-prose text-left">
+                        <div
+                            aria-live="polite"
+                            className="mt-5 w-full max-w-prose text-left lg:mt-6"
+                        >
                             <ReplyLines text={tutorLine} />
                             <TutorTask task={task} taskTranslation={taskTranslation} />
                         </div>
 
                         {/* ARCHITECT: фраза ученика под репликой, над колонкой карточек; источник — серверная
                             аннотация, клиент текст не реконструирует. */}
-                        <div className="mt-3 w-full max-w-prose">
+                        <div className="mt-1 w-full max-w-prose">
                             <StudentAnnotation
                                 annotation={stage.annotation}
                                 onFocusCorrection={setFocusedCorrectionId}

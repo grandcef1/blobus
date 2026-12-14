@@ -266,7 +266,10 @@ Example:
 - Write tests only when asked.
 - Focus on critical flows (auth, payments, core features).
 - Vitest and React Testing Library.
-- Headless Playwright screenshot checks of the lesson stage are allowed as a separate npm script, outside the mandatory gate chain. No interactive browser use.
+- scripts/gates.ps1 defines the complete gate sequence, including both headless Playwright stage runs. No interactive browser use.
+- For environment setup, agent skills or documentation alone, verify installed versions, validate edited files and review the diff. No application gates are needed for these tasks unless explicitly requested or required before a commit.
+- Follow AGENTS.md for verification scope. Default to checks covering changed behavior and affected consumers. Reserve the full chain for local commits, releases, explicit requests or changes whose impact cannot be bounded reliably. Reuse a successful run for the same unchanged tree and environment.
+- Knip, dependency-cruiser and Lighthouse CI are optional diagnostics for dead code, import boundaries and page performance respectively. Run only the relevant diagnostic when needed. Keep reports local.
 
 
 10. RESPONSIVE DESIGN
@@ -299,40 +302,12 @@ Mobile requirements:
 - Adding features, dependencies or pages that were not requested.
 
 
-12. SIGNS OF AI-GENERATED DESIGN (FORBIDDEN)
+12. DESIGN REVIEW
 
-Before presenting any UI, check it against this list and remove every match.
-
-Visual:
-- Emoji and smiley faces anywhere: headings, buttons, toasts, empty states, statuses, placeholders, alt text, aria-label, comments, mock data, file and section titles.
-- Gradient text, gradient buttons or borders, purple-blue and pink-purple gradients.
-- Glow, neon shadows, colored blurred spots, blur orbs.
-- Glassmorphism on ordinary content cards (chrome and onboarding exceptions in 3.5).
-- Cards inside cards, each with its own border, shadow and radius.
-- A row of three identical cards: icon in a colored circle, title, description.
-- Colored left stripe on cards, colored badges on every element, bright status fills.
-- Hero or welcome block on a working screen, decorative illustrations.
-- Decorative animation: pulse, float, bounce, cascade of everything, hover scale.
-- Oversized radii on everything.
-- Fake asymmetry: random offsets, rotations, random animation delays.
-
-Spacing and layout:
-- Oversized padding and gaps, huge vertical voids.
-- Arbitrary spacing values (13px, 18px, 22px).
-- Centered everything.
-- Different padding, radius or border for the same kind of element.
-- Wrapper divs without a function.
-
-Text:
-- Exclamation marks, motivational and marketing tone, stock phrases (see section 4).
-- Long explanations where a word is enough.
-- Identical empty states with illustration and button.
-- Template mock data.
-
-Code:
-- Decorative or obvious comments.
-- Inline styles, magic numbers, duplicated styles.
-- div instead of button, nav, section, h1-h3. Missing labels, aria and focus.
+Apply sections 3, 4, 7, 8, 10 and 11 to changed UI, including their stage and chrome exceptions.
+- No emoji anywhere, including comments, mock data, alt text and ARIA labels.
+- Avoid nested bordered cards, repeated icon-circle card grids, colored left stripes and excessive badges.
+- Keep hero banners and decorative illustrations off working screens. Use semantic elements over clickable divs.
 
 
 13. DESIGN IDENTITY
@@ -346,37 +321,17 @@ Instead of imitating "uniqueness" with effects, build identity from consistency 
 - Text sounds like a person who respects the reader's time.
 
 
-14. AI OUTPUT REQUIREMENTS
+14. CHANGE REPORTS AND CONTEXT
 
-When generating code, always:
-- Mark each file as [CREATE], [UPDATE] or [DELETE].
-- Provide complete, copy-paste ready files. Never use placeholders such as "// ... rest of code".
-- Include all imports, types and interfaces.
-- Briefly state why this approach was chosen.
-- Check TypeScript compatibility and Tailwind class conflicts.
-- Ensure accessibility.
-- Note performance concerns when optimization is needed later.
-- List what was removed, replaced and kept, and ask questions if information is missing instead of inventing it.
+- For local edits, report [CREATE], [UPDATE] or [DELETE] paths, rationale, behavior changes, verification and outstanding risks in Russian per AGENTS.md. Print complete files only when requested. Deliver complete implementations with no placeholders.
+- Read rules from HEAD once per revision. Load relevant contract sections on demand. Prefer targeted searches, diffs and failure excerpts over full files and repeated logs. Never omit required counters or failures.
+- Answer read-only questions without launching a build unless verification requires one.
 
 
-15. CODE REVIEW CHECKLIST
+15. CODE REVIEW
 
-Answer yes or no for every item before presenting code. If any answer is no, fix it first.
-- No emoji in code, text, mock data or aria attributes.
-- No gradients, glow, decorative animation, blur on ordinary cards.
-- Spacing follows the Tailwind scale and the limits in section 3.3.
-- Colors, radii and borders come from project tokens.
-- No TypeScript errors, no any.
-- No inline styles, !important, console.log, unrequested dependencies.
-- Components are under 150 lines, one per file, named exports.
-- Every interaction has feedback: loading, error, success.
-- Loading, empty and error states exist. Focus-visible is present.
-- Mobile responsive.
-- Accessibility: ARIA, keyboard navigation, contrast, prefers-reduced-motion.
-- SEO: semantic HTML, meta tags.
-- Performance: lazy loading and memoization where needed.
-- Security: no exposed secrets, validated input.
-- The design is minimal and consistent, with none of the signs from section 12.
+Review the diff once against the applicable sections before delivery. Check imports, TypeScript, shared data, Tailwind conflicts and interaction states. For UI include accessibility, responsive layout, SEO and performance. Apply section 16 at affected trust boundaries.
+Fix issues within scope. Report blockers and missing requirements without guessing. A passing gate does not establish untested behavior.
 
 
 16. BACKEND, SECURITY AND AI OPERATIONS

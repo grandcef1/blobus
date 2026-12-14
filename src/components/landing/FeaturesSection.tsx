@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
-import { motion, useAnimationFrame, useMotionValue } from "framer-motion";
+import {
+    motion,
+    useAnimationFrame,
+    useMotionValue,
+    useReducedMotion,
+    useInView,
+} from "framer-motion";
 import type { MotionValue, Variants } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { MOCK_BLOBATARS } from "@/api/mocks/blobatars";
-import { ChatPreview } from "@/components/landing/ChatPreview";
+import { LessonStagePreview } from "./LessonStagePreview";
 import { MiniBlobatar } from "@/components/landing/MiniBlobatar";
 
 // ARCHITECT: заголовки карточек — ключи словаря landing: текст живёт в src/locales, здесь остаётся
@@ -32,13 +38,6 @@ const FEATURES = [
         span: "md:col-span-1",
         delay: 0.3,
     },
-    {
-        id: "chat",
-        titleKey: "features.cards.chat.title",
-        descriptionKey: "features.cards.chat.description",
-        span: "md:col-span-2",
-        delay: 0.4,
-    },
 ] as const;
 
 type FeatureId = (typeof FEATURES)[number]["id"];
@@ -49,7 +48,6 @@ interface FeatureCardProps {
     description?: string;
     className?: string;
     delay: number;
-    clip?: boolean;
 }
 
 const containerVariants: Variants = {
@@ -68,24 +66,14 @@ const cardVariants: Variants = {
     },
 };
 
-function FeatureCard({
-    title,
-    children,
-    description,
-    className,
-    delay,
-    clip,
-}: FeatureCardProps) {
+function FeatureCard({ title, children, description, className, delay }: FeatureCardProps) {
     return (
         <motion.div
             variants={cardVariants}
             transition={{ delay }}
             className={`group h-full rounded-3xl ${className ?? ""}`}
         >
-            <motion.div
-                className={`h-full rounded-3xl bg-white/[0.02] backdrop-blur-xl border border-white/5 transition-all duration-500 group-hover:bg-white/[0.04] group-hover:border-white/15 group-hover:shadow-[0_0_40px_rgba(255,255,255,0.03)] group-hover:scale-[1.01] ${clip ? "overflow-hidden" : ""}`}
-                whileTap={{ scale: 0.99 }}
-            >
+            <motion.div className="h-full rounded-3xl border border-white/5 bg-white/[0.02] transition-colors duration-300 group-hover:border-white/15 group-hover:bg-white/[0.04]">
                 <div className="flex h-full flex-col p-6 md:p-8">
                     <h3 className="text-lg font-semibold text-[#f0f0f5] mb-4 md:text-xl">
                         {title}
@@ -107,9 +95,11 @@ const MARQUEE_SPEED_PX_PER_SEC = 50;
 function usePingPongX(
     viewportRef: RefObject<HTMLDivElement | null>,
     trackRef: RefObject<HTMLDivElement | null>,
-    speedPxPerSec: number,
+    speedPxPerSec: number
 ): MotionValue<number> {
     const xMotion = useMotionValue(0);
+    const reduced = useReducedMotion();
+    const visible = useInView(viewportRef);
     const [distance, setDistance] = useState(0);
 
     useEffect(() => {
@@ -130,7 +120,8 @@ function usePingPongX(
     }, [viewportRef, trackRef]);
 
     useAnimationFrame((t) => {
-        if (distance <= 0) {
+        if (!visible) return;
+        if (reduced || distance <= 0) {
             xMotion.set(0);
             return;
         }
@@ -149,15 +140,14 @@ function BlobatarMarquee() {
     const xMotion = usePingPongX(viewportRef, trackRef, MARQUEE_SPEED_PX_PER_SEC);
 
     return (
-        <div ref={viewportRef} className="relative w-full overflow-hidden py-2">
-            <motion.div
-                ref={trackRef}
-                className="flex w-max shrink-0 gap-8"
-                style={{ x: xMotion }}
-            >
+        <div
+            ref={viewportRef}
+            className="relative w-full overflow-hidden py-2 motion-reduce:overflow-x-auto motion-reduce:[&_[aria-hidden=true]]:hidden"
+        >
+            <motion.div ref={trackRef} className="flex w-max shrink-0 gap-8" style={{ x: xMotion }}>
                 {/* ARCHITECT: лента строится из общего мока персонажей: порядок и подписи
                     совпадают с шагом выбора, второй набор traits удалён. */}
-                {[0, 1, 2].map((copy) =>
+                {[0, 1].map((copy) =>
                     MOCK_BLOBATARS.map((blobatar, index) => (
                         <div
                             key={`${blobatar.id}-${copy}-${index}`}
@@ -169,7 +159,7 @@ function BlobatarMarquee() {
                                 {blobatar.name}
                             </span>
                         </div>
-                    )),
+                    ))
                 )}
             </motion.div>
         </div>
@@ -199,7 +189,10 @@ function StepNode({ index }: StepNodeProps) {
     return (
         <motion.div
             className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2"
-            initial={{ backgroundColor: "rgba(255,255,255,0.08)", borderColor: "rgba(255,255,255,0.2)" }}
+            initial={{
+                backgroundColor: "rgba(255,255,255,0.08)",
+                borderColor: "rgba(255,255,255,0.2)",
+            }}
             whileInView={{ backgroundColor: "#f0f0f5", borderColor: "#f0f0f5" }}
             viewport={{ once: true, amount: 0.3 }}
             transition={{ duration: 0.3, delay }}
@@ -273,7 +266,10 @@ function ProgressSteps() {
                 {STEPS.map((step, index) => {
                     const isLast = index === STEPS.length - 1;
                     return (
-                        <li key={step.labelKey} className={`flex gap-3.5 ${isLast ? "" : "flex-1"}`}>
+                        <li
+                            key={step.labelKey}
+                            className={`flex gap-3.5 ${isLast ? "" : "flex-1"}`}
+                        >
                             <div className="flex flex-col items-center">
                                 <StepNode index={index} />
                                 {!isLast && <StepSegment index={index} />}
@@ -286,9 +282,7 @@ function ProgressSteps() {
                     );
                 })}
             </ol>
-            <p className="mt-6 text-sm text-[#f0f0f5]/60">
-                {t("features.assessment.note")}
-            </p>
+            <p className="mt-6 text-sm text-[#f0f0f5]/60">{t("features.assessment.note")}</p>
         </div>
     );
 }
@@ -350,7 +344,7 @@ function ModeTile({ mode, index }: ModeTileProps) {
                 {mode.badgeKey && (
                     <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-1">
                         <span
-                            className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#f0f0f5]"
+                            className="h-1.5 w-1.5 rounded-full bg-[#f0f0f5]"
                             aria-hidden="true"
                         />
                         <span className="whitespace-nowrap text-[9px] font-medium text-[#f0f0f5]">
@@ -373,7 +367,10 @@ function ModeShowcase() {
     const { t } = useTranslation("landing");
 
     return (
-        <ul aria-label={t("features.modesLabel")} className="grid h-full grid-cols-1 gap-3 sm:grid-cols-2">
+        <ul
+            aria-label={t("features.modesLabel")}
+            className="grid h-full grid-cols-1 gap-3 sm:grid-cols-2"
+        >
             {MODES.map((mode, index) => (
                 <ModeTile key={mode.id} mode={mode} index={index} />
             ))}
@@ -389,8 +386,6 @@ function FeatureContent({ id }: { id: FeatureId }) {
             return <ProgressSteps />;
         case "modes":
             return <ModeShowcase />;
-        case "chat":
-            return <ChatPreview />;
     }
 }
 
@@ -398,7 +393,7 @@ export function FeaturesSection() {
     const { t } = useTranslation("landing");
 
     return (
-        <section id="features" className="relative w-full overflow-hidden bg-black py-24">
+        <section id="features" className="relative w-full overflow-hidden bg-black py-14 md:py-20">
             <div
                 className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-white/[0.03] via-black to-black"
                 aria-hidden="true"
@@ -433,17 +428,17 @@ export function FeaturesSection() {
                             title={t(feature.titleKey)}
                             delay={feature.delay}
                             className={feature.span}
-                            clip={feature.id === "chat"}
                             description={
-                                feature.id === "assessment"
-                                    ? undefined
-                                    : t(feature.descriptionKey)
+                                feature.id === "assessment" ? undefined : t(feature.descriptionKey)
                             }
                         >
                             <FeatureContent id={feature.id} />
                         </FeatureCard>
                     ))}
                 </motion.div>
+                <div className="mt-6">
+                    <LessonStagePreview />
+                </div>
             </div>
         </section>
     );

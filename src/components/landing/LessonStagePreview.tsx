@@ -1,15 +1,13 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { motion, useInView, useReducedMotion } from "framer-motion";
-import { Flag, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { MOCK_BLOBATARS } from "@/api/mocks/blobatars";
 import { StudentAnnotation } from "@/components/lesson-stage/StudentAnnotation";
 import { TranslateToggle } from "@/components/lesson-stage/TranslateToggle";
 import { TutorPresence } from "@/components/lesson-stage/TutorPresence";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { resolveStagePose, type TransientState } from "@/lib/lesson-stage/pose";
-import { CHROME_RADIUS, CHROME_SURFACE } from "@/lib/chrome";
-import { cn } from "@/lib/utils";
 import { LessonExercise } from "./LessonExercise";
 
 const progress = { correction: 0.25, quiz: 0.5, word: 0.75, result: 1 };
@@ -63,15 +61,14 @@ export function LessonStagePreview() {
             id="lesson"
             tabIndex={-1}
             aria-label={t("features.cards.chat.description")}
-            className="isolate rounded-3xl border border-white/10 bg-black p-3 focus:outline-none md:col-span-2 md:p-5"
+            className="isolate bg-black pt-5 focus:outline-none md:pt-10"
         >
-            <div className={cn(CHROME_SURFACE, CHROME_RADIUS.strip, "px-4 pt-2 pb-3")}>
+            <div className="px-1 sm:px-4">
                 <div className="flex items-center gap-3 text-sm">
                     <span className="shrink-0 font-medium">{tutor.name}</span>
-                    <h3 className="min-w-0 flex-1 truncate border-l border-white/10 pl-3 text-white/75">
+                    <h3 className="min-w-0 flex-1 truncate text-white/60">
                         {t("features.cards.chat.title")}
                     </h3>
-                    <span className="hidden text-xs text-white/55 sm:block">Past Simple</span>
                     <button
                         type="button"
                         onClick={() => move("correction")}
@@ -82,24 +79,15 @@ export function LessonStagePreview() {
                         <span className="hidden md:inline">{t("demo.restart")}</span>
                     </button>
                 </div>
-                <div aria-hidden="true" className="flex items-center gap-2.5">
-                    <div className="h-0.5 flex-1 rounded-full bg-white/10">
-                        <motion.div
-                            initial={false}
-                            animate={{ width: `${progress[phase] * 100}%` }}
-                            transition={{ duration: reducedMotion ? 0 : 0.25 }}
-                            className="relative h-full rounded-full bg-white/60"
-                        >
-                            <span className="absolute right-0 top-1/2 size-1.5 -translate-y-1/2 translate-x-1/2 rounded-full bg-white shadow-[0_0_6px_#ffffff66]" />
-                        </motion.div>
-                    </div>
-                    <Flag
-                        className={
-                            phase === "result"
-                                ? "size-3.5 fill-white text-white"
-                                : "size-3.5 text-white/50"
-                        }
-                        strokeWidth={1.75}
+                <div
+                    aria-hidden="true"
+                    className="mt-2 h-0.5 overflow-hidden rounded-full bg-white/5"
+                >
+                    <motion.div
+                        initial={false}
+                        animate={{ scaleX: progress[phase] }}
+                        transition={{ duration: reducedMotion ? 0 : 0.25 }}
+                        className="h-full origin-left rounded-full bg-white/20"
                     />
                 </div>
             </div>
@@ -137,8 +125,16 @@ export function LessonStagePreview() {
                     tabIndex={-1}
                     aria-label={t(`demo.title.${phase}`)}
                     role="group"
-                    className="scroll-mt-24 pt-2 outline-none focus-visible:border-white/40 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0"
+                    className="relative scroll-mt-24 pt-5 outline-none focus-visible:ring-1 focus-visible:ring-white/40 lg:pl-6 lg:pt-0"
                 >
+                    <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 left-0 hidden w-px bg-white/10 lg:block [mask-image:linear-gradient(to_bottom,transparent,black_15%,black_85%,transparent)]"
+                    />
+                    <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-white/10 lg:hidden [mask-image:linear-gradient(to_right,transparent,black_15%,black_85%,transparent)]"
+                    />
                     <LessonExercise key={phase} phase={phase} move={move} react={react} />
                 </div>
             </div>

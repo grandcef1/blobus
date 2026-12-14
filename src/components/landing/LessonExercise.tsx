@@ -18,7 +18,7 @@ const question = {
 const action =
     "inline-flex min-h-11 items-center rounded-xl px-2 text-sm text-white/65 transition-colors hover:text-white focus-visible:ring-2 active:bg-white/5";
 
-const card = "w-full rounded-2xl border border-white/5 bg-white/[0.02] p-4 lg:p-5";
+const card = "w-full px-2 py-3 text-center lg:text-left";
 export function LessonExercise({ phase, move, react }: LessonExerciseProps) {
     const { t } = useTranslation("landing");
     const [solved, setSolved] = useState(false);

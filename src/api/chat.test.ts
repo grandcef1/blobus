@@ -254,6 +254,26 @@ describe("streamChatReply", () => {
         await expect(wrongUsage).rejects.toThrow("CHAT_STREAM_FAILED");
     });
 
+    it("передаёт код конфликта из SSE error в ApiError", async () => {
+        await expect(
+            readReply([frame("error", { code: "LESSON_CONFLICT" })])
+        ).rejects.toMatchObject({
+            name: "ApiError",
+            statusCode: 500,
+            message: "CHAT_STREAM_FAILED",
+            code: "LESSON_CONFLICT",
+        });
+    });
+
+    it("сохраняет CHAT_STREAM_FAILED для SSE error без кода", async () => {
+        await expect(readReply([frame("error", {})])).rejects.toMatchObject({
+            name: "ApiError",
+            statusCode: 500,
+            message: "CHAT_STREAM_FAILED",
+            code: undefined,
+        });
+    });
+
     it("2.5 поток без done и кадр error — обрыв", async () => {
         await expect(readReply([frame("delta", { text: "Half an answer" })])).rejects.toThrow(
             "CHAT_STREAM_FAILED"

@@ -10,6 +10,7 @@ export default defineConfig({
     testDir: "./scripts",
     testMatch: "visual-stage.mjs",
     fullyParallel: false,
+    workers: 1,
     retries: 0,
     timeout: 30_000,
     reporter: [["list"]],

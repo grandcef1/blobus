@@ -1046,7 +1046,11 @@ export async function streamChatReply(
                 continue;
             }
 
-            if (frame.event === "error") throw streamFailure();
+            if (frame.event === "error") {
+                const code = asRecord(parseJson(frame.data))?.code;
+                if (typeof code !== "string" || !code) throw streamFailure();
+                throw new ApiError(500, STREAM_FAILED, { code });
+            }
         }
     }
 

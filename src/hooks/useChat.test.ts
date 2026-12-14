@@ -1,6 +1,6 @@
 // ARCHITECT: useChat — единственное место, где живёт незавершённый ответ: тесты держат контракт «обрыв не
 // сохраняется», повтор без дубля реплики, лимит, 401 через общий useAuthExpiry и мок-ветку. Сеть мокается:
-// streamChatReply подменяется, поэтому SSE здесь не поднимается (его разбор проверяет src/api/chat.test.ts).
+// в сценариях конфликта SSE подменяется fetch, чтобы проверить путь кода ошибки до хука.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
@@ -160,6 +160,7 @@ afterEach(() => {
     fetchSessionByIdMock.mockReset();
     toastErrorMock.mockReset();
     navigateMock.mockReset();
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.resetModules();
     vi.restoreAllMocks();
@@ -518,6 +519,57 @@ describe("useChat", () => {
         expect(toastErrorMock).not.toHaveBeenCalled();
         expect(realOf(result.current).error).toBeNull();
     });
+
+    it.each(["done", "error"] as const)(
+        "SSE: после конфликта один повтор с кадром %s",
+        async (event) => {
+            vi.stubEnv("VITE_USE_MOCKS", "false");
+            const { useChat } = await loadHook();
+            const chat = await vi.importActual<typeof import("@/api/chat")>("@/api/chat");
+            streamChatReplyMock.mockImplementation(chat.streamChatReply);
+
+            const conflict = 'event: error\ndata: {"code":"LESSON_CONFLICT"}\n\n';
+            const frames = [
+                conflict,
+                event === "done" ? `event: done\ndata: ${JSON.stringify(REPLY)}\n\n` : conflict,
+            ];
+            const postChat = vi.fn(
+                () =>
+                    new Response(frames.shift(), {
+                        headers: { "Content-Type": "text/event-stream" },
+                    })
+            );
+            vi.stubGlobal("fetch", async (url: string) => {
+                if (url.endsWith("/auth/csrf")) return new Response();
+                if (!url.endsWith("/chat")) throw new Error("Неожиданный запрос");
+                return postChat();
+            });
+
+            const { result } = renderHook(() => useChat(SESSION_ID), { wrapper: Wrapper });
+            await waitFor(() => expect(realOf(result.current).isLoading).toBe(false));
+            const historyCalls = fetchChatHistoryMock.mock.calls.length;
+            act(() => {
+                realOf(result.current).send("Yesterday I went home.");
+            });
+
+            if (event === "done") {
+                await waitFor(() =>
+                    expect(realOf(result.current).messages.slice(-1)[0]?.content).toBe(REPLY.reply)
+                );
+                expect(realOf(result.current).error).toBeNull();
+                expect(toastErrorMock).not.toHaveBeenCalled();
+            } else {
+                await waitFor(() => expect(realOf(result.current).error).toBe("stream"));
+                expect(toastErrorMock).toHaveBeenCalledTimes(1);
+                expect(toastErrorMock).toHaveBeenCalledWith("feed.error");
+            }
+            expect(postChat).toHaveBeenCalledTimes(2);
+            expect(fetchChatHistoryMock).toHaveBeenCalledTimes(historyCalls + 1);
+            const reload = fetchChatHistoryMock.mock.invocationCallOrder[historyCalls];
+            expect(reload).toBeGreaterThan(postChat.mock.invocationCallOrder[0]);
+            expect(reload).toBeLessThan(postChat.mock.invocationCallOrder[1]);
+        }
+    );
 
     it("2.2 real: повторный конфликт даёт ошибку потока без цикла", async () => {
         vi.stubEnv("VITE_USE_MOCKS", "false");

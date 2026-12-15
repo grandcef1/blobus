@@ -482,7 +482,7 @@ export function LessonStage({
     }
 
     return (
-        <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 py-1 md:px-6 md:py-0 md:pt-[94px] lg:gap-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pt-1 md:px-6 md:pt-[94px]">
             {/* ARCHITECT: на desktop верхний отступ = кромка полосы 8 + её высота 78 + зазор 8 = 94: полоса
                 вынесена из потока (fixed), и сцена начинается сразу под ней. На mobile отступ прежний (py-4),
                 потому что полоса стоит в контенте и задаёт высоту сама. */}
@@ -599,7 +599,7 @@ export function LessonStage({
                 )}
             </div>
             {!terminal && (
-                <div className="mx-auto w-full max-w-3xl shrink-0">
+                <div className="mx-auto w-full max-w-3xl shrink-0 rounded-2xl border border-white/5 bg-[#101012]/80 px-3 py-1.5 backdrop-blur-md empty:hidden">
                     <StudentAnnotation
                         annotation={
                             (studentText && stage.annotation?.text !== studentText

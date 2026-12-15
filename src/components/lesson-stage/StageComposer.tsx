@@ -13,7 +13,7 @@ export interface StageComposerProps {
 export function StageComposer({ disabled, onSend }: StageComposerProps) {
     return (
         <div className="shrink-0 px-3 pb-[env(safe-area-inset-bottom)] md:px-6">
-            <div className="mx-auto max-w-3xl py-3 md:py-4">
+            <div className="mx-auto max-w-3xl py-2">
                 <div className="rounded-2xl border border-white/5 bg-white/[0.02] transition-colors focus-within:border-white/15">
                     <ChatInput variant="stage" disabled={disabled} onSend={onSend} />
                 </div>

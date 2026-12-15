@@ -81,7 +81,7 @@ export function ChatInput({ disabled = false, onSend, variant = "chat" }: ChatIn
             <div
                 className={cn(
                     "mx-auto max-w-3xl",
-                    variant === "stage" ? "py-1.5 md:py-2" : "py-3 md:py-4"
+                    variant === "stage" ? "py-0.5" : "py-3 md:py-4"
                 )}
             >
                 {isRecording ? (

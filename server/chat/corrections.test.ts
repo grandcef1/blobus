@@ -196,6 +196,22 @@ describe("buildCorrections", () => {
         expect(SOURCE.slice(found[0]?.start ?? 0, found[0]?.end ?? 0)).toBe("I go to");
     });
 
+    it("выделяет пропущенные части в коротком представлении ученика", () => {
+        const source = "My name German. I f Belarus";
+        const result = buildCorrections(source, "My name is German. I am from Belarus.", [], "en");
+
+        expect(result.reason).toBe("diff");
+        expect(result.fragments).toHaveLength(2);
+        expect(result.fragments.map(({ before }) => before)).toEqual([
+            "name German",
+            "I f Belarus",
+        ]);
+        expect(result.fragments.map(({ after }) => after)).toEqual([
+            "name is German",
+            "I am from Belarus",
+        ]);
+    });
+
     it("выводит order и tense без подсказки модели", () => {
         const order = buildCorrections("I like tea", "I tea like", [], "en").fragments;
         const tense = buildCorrections("I go yesterday", "I was go yesterday", [], "en").fragments;
@@ -276,6 +292,36 @@ describe("buildCorrections", () => {
         expect(result.fragments[0]?.before).toBe("I go to");
         expect(result.fragments[0]?.errorType).toBe("tense");
         expect(result.fragments[0]?.rule).toBe("x");
+    });
+
+    it("без модели исправляет только два однозначных пропуска, локализуя правило", () => {
+        const source = "My name German. I from Belarus.";
+        for (const locale of ["ru", "en", "es"] as const) {
+            const result = buildCorrections(source, "", [], locale);
+            expect(result.reason).toBe("hints");
+            expect(result.fragments.map(({ before }) => before)).toEqual([
+                "My name German",
+                "I from Belarus.",
+            ]);
+            expect(result.fragments.map(({ after }) => after)).toEqual([
+                "My name is German",
+                "I am from Belarus",
+            ]);
+            expect(result.fragments.every(({ rule }) => rule === RULE_TEXTS.form[locale])).toBe(
+                true
+            );
+        }
+    });
+
+    it("без модели не угадывает похожие конструкции и не interprets I f", () => {
+        for (const source of [
+            "My name is German.",
+            "My name means German.",
+            "I came from Belarus.",
+            "I f Belarus.",
+        ]) {
+            expect(buildCorrections(source, null, [], "en").fragments).toEqual([]);
+        }
     });
 
     it("guard минимальной правки: переписанное предложение недоверенно — правит путь подсказок", () => {

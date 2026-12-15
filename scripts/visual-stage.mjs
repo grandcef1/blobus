@@ -79,23 +79,16 @@ for (const state of STATES) {
 
         await page.waitForTimeout(300);
 
-        // ARCHITECT: в thinking волна расходится и гаснет циклом 1.8 s, поэтому один замер может попасть в зону
-        // низкой opacity и дать флейк. Шесть замеров за 0.75 s (окно шире низкой зоны) гарантируют попадание в
-        // яркую фазу: проверяем максимум, а не единственное значение (§ ТЗ-16).
+        const thinkingWaves = page.getByTestId("thinking-waves");
+        await expect(thinkingWaves).toHaveCount(state.name === "thinking" ? 1 : 0);
         if (state.name === "thinking") {
-            const samples = [];
-
-            for (let index = 0; index < 6; index += 1) {
-                samples.push(
-                    await wave
-                        .first()
-                        .evaluate((node) => Number(window.getComputedStyle(node).opacity))
-                );
-
-                if (index < 5) await page.waitForTimeout(150);
-            }
-
-            expect(Math.max(...samples), "волна в thinking не видна").toBeGreaterThan(0.05);
+            await expect(thinkingWaves).toBeVisible();
+            const line = thinkingWaves.locator("path").first();
+            const before = await line.getAttribute("d");
+            expect(
+                await line.evaluate((node) => Number(getComputedStyle(node).strokeOpacity))
+            ).toBeGreaterThan(0.05);
+            await expect.poll(() => line.getAttribute("d")).not.toBe(before);
 
             // ARCHITECT: прищур — состояние, а не качели: глаза сжаты по Y (d < 0.9) и стоят на месте.
             // Две пробы через 300 ms: сжатие обязано быть тем же самым, а не качаться.
@@ -620,9 +613,16 @@ test("сводка урока", async ({ page }, testInfo) => {
     await expect(page.getByText("Урок завершён. Продолжим завтра")).toBeVisible();
     await expect(page.getByRole("link", { name: "К словам" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Закрепить" })).toHaveCount(0);
-    // Флажок прогресса на полосе вместо линии.
-    await expect(page.getByRole("progressbar")).toBeVisible();
-    await expect(page.getByTestId("stage-progress-flag")).toBeVisible();
+    const progress = page.getByRole("progressbar");
+    const dot = progress.getByTestId("stage-progress-dot");
+    const flag = progress.getByTestId("stage-progress-flag");
+    await expect(progress).toBeVisible();
+    await expect(progress).toHaveAttribute("aria-valuenow", "100");
+    await expect(dot).toBeVisible();
+    await expect(flag).toBeVisible();
+    const dotBox = await dot.boundingBox();
+    const flagBox = await flag.boundingBox();
+    expect(dotBox.x + dotBox.width).toBeLessThan(flagBox.x);
 
     await page.screenshot({
         path: `.visual/${testInfo.project.name}-final.png`,
@@ -657,10 +657,7 @@ test("аватары истории", async ({ page }, testInfo) => {
     expect(consoleErrors).toEqual([]);
 });
 
-// ARCHITECT: единый хром (§ ТЗ-19): полоса сцены, остров сайдбара и мобильная шапка — одна матовая
-// поверхность, поэтому computed backgroundColor у всех одинакова (rgb(11, 11, 13)) и палитра не дрейфует
-// от подложки. Кадр хрома сохраняется отдельно.
-test("единый хром: полоса, сайдбар и мобильная шапка одной палитры", async ({ page }, testInfo) => {
+test("чёрная шапка сцены и матовый хром навигации", async ({ page }, testInfo) => {
     const consoleErrors = collectErrors(page);
 
     await useMockUser(page);
@@ -690,9 +687,11 @@ test("единый хром: полоса, сайдбар и мобильная 
 
     expect(stripColor).not.toBeNull();
     expect(chromeColor).not.toBeNull();
-    // Архитектурный инвариант: хром матовый, near-black вне палитры подложки.
-    expect({ ...stripColor, raw: null }).toEqual({ r: 11, g: 11, b: 13, a: 255, raw: null });
-    expect(stripColor).toEqual(chromeColor);
+    expect({ ...stripColor, raw: null }).toEqual({ r: 0, g: 0, b: 0, a: 255, raw: null });
+    expect({ ...chromeColor, raw: null }).toEqual({ r: 11, g: 11, b: 13, a: 255, raw: null });
+    await expect(strip).toHaveCSS("border-top-width", "0px");
+    await expect(strip).toHaveCSS("border-radius", "0px");
+    await expect(strip.getByTestId("stage-history-button")).toBeVisible();
 
     await page.screenshot({ path: `.visual/${testInfo.project.name}-chrome.png`, fullPage: true });
 

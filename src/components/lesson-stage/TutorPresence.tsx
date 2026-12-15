@@ -2,8 +2,9 @@
 // tutorVisuals. Позицию и масштаб ведёт внешний слой, дыхание — внутренний: два трансформа на
 // одном элементе запрещены (§7.3). Персонаж приходит из каталога пропсом, данные не копируются.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
+import { palette, traits } from "blobatar";
 import { Blobatar } from "@blobatar/react";
 import { useGaze } from "@blobatar/react/gaze";
 
@@ -12,6 +13,7 @@ import type { PoseOutput } from "@/lib/lesson-stage/pose";
 import { BREATHING, DURATIONS, EASE, REACTIONS } from "@/lib/lesson-stage/tokens";
 import { resolveTutorVisuals } from "@/lib/lesson-stage/tutorVisuals";
 import { PresenceWave } from "@/components/lesson-stage/PresenceWave";
+import { ThinkingWaves } from "@/components/lesson-stage/ThinkingWaves";
 import { cn } from "@/lib/utils";
 
 export interface TutorPresenceProps {
@@ -59,6 +61,10 @@ export function TutorPresence({
 
     const visuals = resolveTutorVisuals({ pose, reducedMotion });
     const animate = visuals.animate;
+    const bodyColor = useMemo(() => {
+        const sample = traits(tutor.name, true, { ...tutor.traits });
+        return palette(sample.num("hue", 0, 360), true, sample("tone")).head ?? "currentColor";
+    }, [tutor.name, tutor.traits]);
     const running = visible && !tabHidden;
     const breathing = visuals.breathing && running;
     const ringsStatic = visuals.rings === "static" || !running;
@@ -127,7 +133,14 @@ export function TutorPresence({
                     : { duration: DURATIONS.sceneTransition / 1000, ease: EASE.sceneShift }
             }
         >
-            <PresenceWave mode={pose.rings} isStatic={ringsStatic} tutor={tutor} />
+            <PresenceWave
+                mode={pose.state === "thinking" ? "off" : pose.rings}
+                isStatic={ringsStatic}
+                tutor={tutor}
+            />
+            {pose.state === "thinking" && (
+                <ThinkingWaves active={running} reducedMotion={reducedMotion} color={bodyColor} />
+            )}
             <motion.div
                 data-testid="reaction-layer"
                 className="relative size-full"

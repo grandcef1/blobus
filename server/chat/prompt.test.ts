@@ -147,6 +147,8 @@ describe("согласованность промпта и движка", () => 
         expect(ready).toContain("Ход обязан нести викторину типа");
         expect(ready).toContain("обязательно употреби");
         expect(ready).toContain("examples[0]");
+        expect(ready).not.toContain(lesson.frame);
+        expect(ready).not.toContain(lesson.example);
         expect(ready).not.toContain("явным вопросом в прозе");
     });
 

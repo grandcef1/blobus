@@ -511,8 +511,43 @@ export function buildCorrections(
 ): CorrectionResult {
     const corrected = correctedMessage?.trim() ?? "";
 
-    if (corrected === "")
-        return { fragments: fragmentCorrections(hints, message), reason: "hints" };
+    if (corrected === "") {
+        const hinted = fragmentCorrections(hints, message);
+        if (hinted.length > 0) return { fragments: hinted, reason: "hints" };
+
+        // Narrow fallback for two unambiguous omitted forms. Never infer the truncated “I f” token.
+        const fragments: CorrectionFragment[] = [];
+        const name = /\b(My name) ([A-Z][a-z]+)([.!?])(?=\s|$)/g;
+        const origin = /\b(I) from ([A-Z][a-z]+)([.!?])?(?=\s|$)/g;
+        for (const match of message.matchAll(name)) {
+            const start = match.index;
+            const before = `${match[1]} ${match[2]}`;
+            fragments.push({
+                before,
+                after: `${match[1]} is ${match[2]}`,
+                rule: RULE_TEXTS.form[locale],
+                errorType: "form",
+                start,
+                end: start + before.length,
+            });
+        }
+        for (const match of message.matchAll(origin)) {
+            const start = match.index;
+            const before = `${match[1]} from ${match[2]}${match[3] ?? ""}`;
+            fragments.push({
+                before,
+                after: `${match[1]} am from ${match[2]}`,
+                rule: RULE_TEXTS.form[locale],
+                errorType: "form",
+                start,
+                end: start + before.length,
+            });
+        }
+        return {
+            fragments: fragments.sort((a, b) => a.start - b.start).slice(0, MAX_CORRECTIONS),
+            reason: "hints",
+        };
+    }
 
     const beforeTokens = tokenize(message);
     const afterTokens = tokenize(corrected);

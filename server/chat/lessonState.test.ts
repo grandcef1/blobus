@@ -11,7 +11,6 @@ import {
     pickSeed,
     quizBank,
 } from "./lessonCatalog.ts";
-import { BASIC_ACTIVITIES } from "./lessonActivities.ts";
 import { buildLessonPlan } from "./lessonPlan.ts";
 import type { LessonPlan } from "./lessonPlan.ts";
 import { buildSystemPrompt } from "./prompt.ts";
@@ -1224,21 +1223,52 @@ describe("промпт", () => {
 // ARCHITECT: открытую задачу хода пишет сервер по режиму урока: рамка и её перевод зависят от режима и уровня
 // (§ ТЗ-9).
 describe("открытая задача по режиму", () => {
-    it("рамка зависит от режима: interview не берёт рамки general", () => {
-        const state = stateAt(20);
+    it("на собеседовании и в общем уроке ученик решает разные задачи", () => {
+        const state = stateAt(20, { seed: "cooking-show", level: "A1" });
         const interview = turnDirectives({ ...state, mode: "interview" }, 20).frame;
         const general = turnDirectives({ ...state, mode: "general" }, 20).frame;
 
-        expect(BASIC_ACTIVITIES.interview.some(({ frame }) => interview.endsWith(frame[0]))).toBe(
-            true
+        expect(interview).toBe(
+            "At a job interview, describe how you can choose a dish for the cooking show. I can ___."
         );
-        expect(interview).toContain("This is a job interview.");
-        expect(BASIC_ACTIVITIES.general.some(({ frame }) => general.endsWith(frame[0]))).toBe(true);
-        expect(general).not.toContain("This is a job interview.");
-        expect(BASIC_ACTIVITIES.general.some(({ frame }) => interview.endsWith(frame[0]))).toBe(
-            false
+        expect(general).toBe(
+            "Tell your team your plan to choose a dish for the cooking show. I want to ___."
         );
         expect(interview).not.toBe(general);
+    });
+
+    it("от выбора блюда до подачи развивает кулинарное шоу", () => {
+        const state = stateAt(20, { seed: "cooking-show", mode: "general", level: "A1" });
+        const start = turnDirectives({ ...state, turn_index: 2 }, 20);
+        const middle = turnDirectives({ ...state, turn_index: 8 }, 20);
+        const end = turnDirectives({ ...state, turn_index: 14 }, 20);
+
+        expect(start.frame).toContain("choose a dish for the cooking show");
+        expect(start.example).toContain("make tomato soup");
+        expect(middle.frame).toContain("empty plate");
+        expect(middle.example).toContain("add a spoonful of rice");
+        expect(end.frame).toContain("show the judges");
+        expect(end.example).toContain("serve the sauce on the side");
+    });
+
+    it("использует уже показанное слово, если оно подходит к эпизоду", () => {
+        const state = stateAt(20, {
+            seed: "newsroom",
+            mode: "speaking",
+            level: "A2",
+            locale: "es",
+            turn_index: 8,
+        });
+        const deadline = { word: "deadline", meaning: "fecha límite", example: "" };
+        const frameWithStatus = (status: "introduced" | "hidden") =>
+            turnDirectives(
+                { ...state, words: [{ ...deadline, status }, ...state.words.slice(1)] },
+                20
+            );
+
+        expect(frameWithStatus("introduced").frame).toContain("Use “deadline”.");
+        expect(frameWithStatus("introduced").frameTranslation).toContain("Usa «deadline».");
+        expect(frameWithStatus("hidden").frame).not.toContain("Use “deadline”.");
     });
 
     it("связывает задания с эпизодами всех сцен и сохраняет образец и перевод", () => {

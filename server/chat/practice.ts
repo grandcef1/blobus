@@ -1,4 +1,4 @@
-import type { LessonState } from "./lessonState.ts";
+import type { LessonState, PendingTask } from "./lessonState.ts";
 import type { RuleLocale } from "./corrections.ts";
 
 // Ключ выбирает проверенный сервером паттерн. В счётчики не попадает произвольная формулировка модели.
@@ -107,12 +107,7 @@ export function patternLabel(key: string, locale: RuleLocale): string {
 }
 
 // От применения в карточке к самостоятельной речи, без второго вызова модели.
-export function afterQuiz(
-    state: LessonState,
-    pattern: string | null,
-    word: string | null,
-    reveal: string | null
-) {
+export function quizContinuation(state: LessonState, pattern: string | null, word: string | null) {
     const exercise = entry(pattern ?? "");
     const prompts =
         exercise?.slice(1) ??
@@ -131,8 +126,17 @@ export function afterQuiz(
     const translate = state.level === "A1" || state.level === "A2";
     return {
         prompt,
-        task: reveal === null ? prompt : `Correct answer: ${reveal}\n${prompt}`,
         taskTranslation:
             !translate || state.locale === "en" ? null : prompts[state.locale === "ru" ? 1 : 2]!,
+    };
+}
+
+export function revealContinuation(
+    next: NonNullable<PendingTask["continuation"]>,
+    answer: string | null
+) {
+    return {
+        ...next,
+        task: answer === null ? next.prompt : `Correct answer: ${answer}\n${next.prompt}`,
     };
 }

@@ -404,6 +404,39 @@ export function stripFieldLabels(text: string): string {
     return cleaned === "" ? text : cleaned;
 }
 
+// Вопросы, команды и заполненные образцы принадлежат заданию, а не реакции.
+// Сравниваем по предложениям: одна рамка может включать сцену, инструкцию и пропуск.
+const EXTRA_INSTRUCTION =
+    /^(?:(?:now|please|next|теперь|давай|ahora)[,:]?\s+)*(?:let['’]s|tell me|ask|say|name|describe|give me|write|complete|fill|try|repeat|imagine|pick|choose|make (?:a|your)|составь|назови|расскажи|выбери|заполни|ответь|повтори|опиши|escribe|dime|completa|elige|cuéntame|vamos a)(?=\s|[.,!:]|$)/iu;
+const ANSWER_GAP = /_{2,}/;
+const REACTION_BREAK = /(?<=[.!?…])\s+|[\r\n]+/u;
+
+export function tutorReaction(text: string, frames: readonly string[], example: string): string {
+    const parts = frames.flatMap((frame) => frame.split(REACTION_BREAK));
+    const echoes = new Set([...parts, example].map(normalizeSentence).filter(Boolean));
+    const stems = parts
+        .filter((part) => ANSWER_GAP.test(part))
+        .map((part) => normalizeSentence(part.split(ANSWER_GAP)[0] ?? ""))
+        .filter((stem) => stem.split(" ").length >= 2);
+    return text
+        .split(REACTION_BREAK)
+        .map((part) => part.trim())
+        .filter((part) => {
+            if (
+                !part ||
+                /[?？¿]/u.test(part) ||
+                ANSWER_GAP.test(part) ||
+                EXTRA_INSTRUCTION.test(part)
+            )
+                return false;
+            const key = normalizeSentence(part);
+            if (!key || echoes.has(key) || stems.some((stem) => key.startsWith(stem + " ")))
+                return false;
+            return true;
+        })
+        .join(" ");
+}
+
 /**
  * Вырезает из прозы эхо открытой задачи сервера: подпись берётся из самого предложения, а не из карточки.
  * Пустой результат не отдаётся: тогда возвращается исходный текст (§16.8).

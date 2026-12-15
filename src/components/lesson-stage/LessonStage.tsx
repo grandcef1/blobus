@@ -328,7 +328,12 @@ export function LessonStage({
 
     // ARCHITECT: очередь карточек решает видимость колонки: пустая очередь убирает колонку сцены. Пока идёт
     // удержание верного ответа, колонка ещё нужна — карточка задания на экране.
-    const hasCards = firstPendingSection(cards, dismissedKeys) !== null || quizHold;
+    const pendingSection = firstPendingSection(cards, dismissedKeys);
+    const hasCards = pendingSection !== null || quizHold;
+    const showExercise =
+        !terminal && !quizHold && pendingSection?.kind === "quiz" && focusedCorrectionId === null;
+    const visibleTask = quizHold || terminal ? null : showExercise ? t("quiz.invitation") : task;
+    const visibleTranslation = visibleTask === task ? taskTranslation : null;
     // ARCHITECT: в финале колонка нужна и без карточки: под карточкой итога живёт панель действий конца урока.
     const columnVisible = hasCards || terminal;
     // ARCHITECT: финал мягкий: урока больше не продлевают, поэтому панель предлагает новый урок, слова и смену
@@ -387,13 +392,13 @@ export function LessonStage({
                 {tutorLine !== "" && (
                     <div aria-live="polite" className="w-full max-w-prose text-left">
                         <ReplyLines text={tutorLine} />
-                        <TutorTask task={task} taskTranslation={taskTranslation} />
+                        <TutorTask task={visibleTask} taskTranslation={visibleTranslation} />
                     </div>
                 )}
 
-                {tutorLine === "" && task !== null && (
+                {tutorLine === "" && visibleTask !== null && (
                     <div aria-live="polite" className="w-full max-w-prose text-left">
-                        <TutorTask task={task} taskTranslation={taskTranslation} />
+                        <TutorTask task={visibleTask} taskTranslation={visibleTranslation} />
                     </div>
                 )}
 
@@ -462,7 +467,7 @@ export function LessonStage({
                             className="mt-5 w-full max-w-prose text-left lg:mt-6"
                         >
                             <ReplyLines text={tutorLine} />
-                            <TutorTask task={task} taskTranslation={taskTranslation} />
+                            <TutorTask task={visibleTask} taskTranslation={visibleTranslation} />
                         </div>
 
                         {/* ARCHITECT: фраза ученика под репликой, над колонкой карточек; источник — серверная

@@ -161,6 +161,7 @@
     "messagesRemaining": "mensajes restantes"
   },
   "quiz": {
+    "invitation": "Prueba el ejercicio.",
     "title": "Tarea",
     "optionsLabel": "Opciones de respuesta",
     "incorrect": "Incorrecto. Inténtalo de nuevo.",

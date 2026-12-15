@@ -99,6 +99,8 @@ export type PendingTask = {
     readonly attempts: number;
     /** Тип викторины: у открытой задачи его нет. */
     readonly quizType: ActivityType | null;
+    /** Продолжение живёт только на сервере до решения упражнения. */
+    readonly continuation?: { readonly prompt: string; readonly taskTranslation: string | null };
 };
 
 // ARCHITECT: тип алиасом, а не интерфейсом: неявную индексную подпись получают только объектные типы, поэтому
@@ -110,6 +112,12 @@ export const PendingTaskSchema = z.strictObject({
     prompt: z.string().max(300),
     attempts: z.number().int().min(0).max(9),
     quizType: z.enum(ACTIVITY_TYPES).nullable(),
+    continuation: z
+        .strictObject({
+            prompt: z.string().min(1).max(300),
+            taskTranslation: z.string().min(1).max(300).nullable(),
+        })
+        .optional(),
 });
 
 /** Выбор обязателен не реже каждого третьего задания (§спец. 8). */
@@ -868,6 +876,7 @@ export function turnDirectives(
         level: state.level,
         locale: state.locale,
         turnIndex,
+        shownWords: state.words.filter(({ status }) => status !== "hidden").map(({ word }) => word),
         patterns: state.rule.mastered
             ? []
             : [state.rule.open_error?.pattern ?? "", ...state.weak_patterns],

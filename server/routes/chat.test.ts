@@ -840,6 +840,31 @@ describe("POST /api/chat", () => {
         });
     }, 30_000);
 
+    it("один ход — одна задача: убирает посторонний вопрос до SSE, истории и словаря", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            const word = await firstHiddenWord(me.sessionId);
+            openRouterReply = () =>
+                sseResponse([
+                    rawReply(
+                        `You used the right tense. What does a neighbour do every day? What about ${word}?`,
+                        CLEAN_CARDS
+                    ),
+                ]);
+            const response = await (
+                await sendMessage(app, me.jar, me.sessionId, "I cooked dinner.")
+            ).text();
+            const done = doneOf(response);
+            expect(done.reply).toBe("You used the right tense.");
+            expect(done.task).toBeTruthy();
+            expect(response).not.toContain("neighbour");
+            expect(await dbVocabulary(me.id)).toHaveLength(0);
+            expect((await dbMessages(me.sessionId)).map((row) => row.content)).toContain(
+                done.reply
+            );
+        });
+    }, 60_000);
+
     it("9: битый JSON карточек — ответ сохраняется без карточек", async () => {
         await withApp(async (app) => {
             const me = await userWithSession(app.baseUrl);
@@ -1495,7 +1520,7 @@ describe("POST /api/chat", () => {
             });
         }, 30_000);
 
-        it("инструкция задания в прозе модели остаётся прозой: карточку даёт сервер", async () => {
+        it("лишняя инструкция модели удаляется, остаётся только задание сервера", async () => {
             await withApp(async (app) => {
                 const me = await userWithSession(app.baseUrl);
 
@@ -1506,11 +1531,10 @@ describe("POST /api/chat", () => {
 
                 const done = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
 
-                // ARCHITECT: отдельного фильтра инструкций больше нет: проза модели проходит только общие фильтры,
-                // карточки из неё не собираются, а открытую задачу несёт серверная строка (§ ТЗ-9).
                 expect(done.quiz).toBeNull();
-                expect(done.reply).toContain(ANSWER_TEXT);
-                expect(done.reply).toContain("Fill in the missing word.");
+                expect(done.reply).toBe(ANSWER_TEXT);
+                expect(done.reply).not.toContain("Fill in the missing word.");
+                expect(done.task).toBeTruthy();
                 expect(done.pending).toMatchObject({ kind: "open" });
             });
         }, 30_000);
@@ -2325,6 +2349,19 @@ describe("POST /api/chat", () => {
                         readonly reveal: string | null;
                     };
 
+                    const pending = (await dbLessonState(me.sessionId))?.pendingTask;
+                    expect(pending).toMatchObject({
+                        attempts: 1,
+                        continuation: { prompt: "Tell me one thing you did yesterday." },
+                    });
+                    const beforeSolve = await getJson(
+                        app.baseUrl,
+                        chatHistoryPath(me.sessionId),
+                        me.jar
+                    );
+                    const visible = await beforeSolve.text();
+                    expect(visible).not.toContain("continuation");
+                    expect(visible).not.toContain("Tell me one thing you did yesterday.");
                     expect(wrong.correct).toBe(false);
                     // ARCHITECT: упрощённый повтор — выбор из двух вариантов (§спец. 3).
                     expect(wrong.quiz?.type).toBe("choice");

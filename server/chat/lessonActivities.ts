@@ -1,550 +1,683 @@
 import type { LessonLevel, LessonMode, PlanLocale } from "./lessonPlan.ts";
 
 type Localized = readonly [en: string, ru: string, es: string];
-type SceneBeats = readonly [opening: Localized, change: Localized, resolution: Localized];
+type SceneBeat = readonly [en: string, ru: string, es: string, exampleAction: string];
+type SceneBeats = readonly [opening: SceneBeat, change: SceneBeat, resolution: SceneBeat];
 
 const LOCALE_INDEX = { en: 0, ru: 1, es: 2 } as const;
 const TURNS_PER_BEAT = 6;
 
+// The goal is something the learner can accomplish in the scene. The sample
+// action is one possible way to do it, leaving the learner free to choose another.
 const SCENE_BEATS: Readonly<Record<string, SceneBeats>> & { readonly airport: SceneBeats } = {
     airport: [
-        ["You are at the airport.", "Вы в аэропорту.", "Estás en el aeropuerto."],
-        ["Your flight is late.", "Ваш рейс задержали.", "Tu vuelo lleva retraso."],
         [
-            "Your gate is open now.",
-            "Ваш выход на посадку открыт.",
-            "Tu puerta de embarque ya está abierta.",
+            "get your boarding pass",
+            "получить посадочный талон",
+            "conseguir tu tarjeta de embarque",
+            "show my passport at the desk",
+        ],
+        [
+            "find out why the flight is late",
+            "узнать причину задержки рейса",
+            "averiguar por qué se retrasa el vuelo",
+            "ask someone at the gate",
+        ],
+        [
+            "get to the gate on time",
+            "вовремя добраться до выхода на посадку",
+            "llegar a tiempo a la puerta de embarque",
+            "take the lift downstairs",
         ],
     ],
     "call-centre": [
         [
-            "A customer calls for help.",
-            "Клиент звонит и просит помочь.",
-            "Un cliente llama para pedir ayuda.",
+            "find out what went wrong with the order",
+            "выяснить, что случилось с заказом",
+            "averiguar qué pasó con el pedido",
+            "ask for the order number",
         ],
-        ["The customer calls again.", "Клиент снова звонит.", "El cliente vuelve a llamar."],
-        ["You have one more minute.", "У вас осталась одна минута.", "Te queda un minuto."],
+        [
+            "help a customer who has called twice",
+            "помочь клиенту, который звонит уже второй раз",
+            "ayudar a un cliente que ya ha llamado dos veces",
+            "check where the parcel is",
+        ],
+        [
+            "agree on a solution before the call ends",
+            "найти решение до конца звонка",
+            "acordar una solución antes de terminar la llamada",
+            "offer to send a new parcel",
+        ],
     ],
     "rush-cafe": [
-        ["The café is full.", "В кафе нет свободных мест.", "La cafetería está llena."],
-        ["A table is free now.", "Освободился столик.", "Ya hay una mesa libre."],
-        ["Your order is ready.", "Ваш заказ готов.", "Tu pedido está listo."],
+        [
+            "order a drink in a busy café",
+            "заказать напиток в переполненном кафе",
+            "pedir una bebida en una cafetería llena",
+            "order at the counter",
+        ],
+        [
+            "make room for your group at the table",
+            "рассадить всю компанию за столиком",
+            "hacer sitio para tu grupo en la mesa",
+            "ask for another chair",
+        ],
+        [
+            "pick up your order before you leave",
+            "забрать заказ перед уходом",
+            "recoger tu pedido antes de salir",
+            "check the name on the cup",
+        ],
     ],
     stadium: [
-        ["The match has just started.", "Матч только начался.", "El partido acaba de empezar."],
         [
-            "Both teams have one point.",
-            "У обеих команд по одному очку.",
-            "Los dos equipos tienen un punto.",
+            "find your seat before the match starts",
+            "найти своё место до начала матча",
+            "encontrar tu asiento antes de que empiece el partido",
+            "ask which row we are in",
         ],
-        ["The match is over.", "Матч закончился.", "El partido ha terminado."],
+        [
+            "help your team when the score is tied",
+            "поддержать свою команду при равном счёте",
+            "animar a tu equipo cuando el marcador está empatado",
+            "start a chant",
+        ],
+        [
+            "meet your friends after the match",
+            "встретиться с друзьями после матча",
+            "encontrarte con tus amigos después del partido",
+            "wait by the main gate",
+        ],
     ],
     "moving-day": [
-        ["Your boxes are outside.", "Ваши коробки на улице.", "Tus cajas están fuera."],
-        ["One box is too heavy.", "Одну коробку не поднять.", "Una caja pesa demasiado."],
-        ["The boxes are all inside.", "Все коробки уже внутри.", "Todas las cajas están dentro."],
+        [
+            "get the boxes into your new flat",
+            "занести коробки в новую квартиру",
+            "llevar las cajas al piso nuevo",
+            "carry the small boxes first",
+        ],
+        [
+            "move the heaviest box",
+            "перенести самую тяжёлую коробку",
+            "mover la caja más pesada",
+            "ask a neighbour for help",
+        ],
+        [
+            "find what you need for your first night",
+            "найти всё нужное на первую ночь",
+            "encontrar lo que necesitas para la primera noche",
+            "unpack a blanket",
+        ],
     ],
     "space-station": [
         [
-            "You are on a space station.",
-            "Вы на космической станции.",
-            "Estás en una estación espacial.",
+            "get the station ready for the next crew",
+            "подготовить станцию к прибытию нового экипажа",
+            "preparar la estación para la próxima tripulación",
+            "check that the food is ready",
         ],
-        ["You lose the radio signal.", "Связь по радио пропадает.", "Pierdes la señal de radio."],
-        ["A new team arrives.", "Прибывает новая команда.", "Llega un nuevo equipo."],
+        [
+            "get back in touch when the radio goes silent",
+            "восстановить связь, когда рация замолчит",
+            "recuperar el contacto si deja de funcionar la radio",
+            "try the other radio",
+        ],
+        [
+            "show the new crew how the station works",
+            "показать новому экипажу, как устроена станция",
+            "mostrar a la nueva tripulación cómo funciona la estación",
+            "show them where to find the tools",
+        ],
     ],
     museum: [
-        ["You are in a museum.", "Вы в музее.", "Estás en un museo."],
-        ["One room is closed.", "Один зал закрыт.", "Una sala está cerrada."],
-        ["The museum closes soon.", "Музей скоро закроется.", "El museo cierra pronto."],
+        [
+            "find a work of art worth showing a friend",
+            "найти экспонат, который стоит показать другу",
+            "encontrar una obra que merezca la pena mostrarle a un amigo",
+            "look at the paintings near the stairs",
+        ],
+        [
+            "find another exhibit while the room is closed",
+            "найти другой экспонат, пока зал закрыт",
+            "encontrar otra pieza mientras la sala está cerrada",
+            "ask the guide what is upstairs",
+        ],
+        [
+            "see one last exhibit before closing time",
+            "успеть посмотреть ещё один экспонат до закрытия",
+            "ver una última pieza antes del cierre",
+            "visit the dinosaur room",
+        ],
     ],
     "cooking-show": [
-        ["You are on a cooking show.", "Вы на кулинарном шоу.", "Estás en un programa de cocina."],
-        ["Your plate is still empty.", "Ваша тарелка пока пуста.", "Tu plato aún está vacío."],
         [
-            "The judges are ready to eat.",
-            "Судьи готовы попробовать блюдо.",
-            "El jurado está listo para probar la comida.",
+            "choose a dish for the cooking show",
+            "выбрать блюдо для кулинарного шоу",
+            "elegir un plato para el concurso de cocina",
+            "make tomato soup",
+        ],
+        [
+            "get something onto the empty plate in time",
+            "успеть выложить блюдо на пустую тарелку",
+            "poner algo en el plato vacío a tiempo",
+            "add a spoonful of rice",
+        ],
+        [
+            "show the judges what makes your dish special",
+            "показать судьям, чем примечательно ваше блюдо",
+            "mostrar al jurado qué hace especial tu plato",
+            "serve the sauce on the side",
         ],
     ],
     "tail-job": [
         [
-            "Two cars stop at the light.",
-            "Две машины остановились у светофора.",
-            "Dos coches se paran en el semáforo.",
+            "tell which car stopped at the lights",
+            "объяснить, какая машина остановилась у светофора",
+            "indicar qué coche se paró en el semáforo",
+            "describe the blue car",
         ],
         [
-            "One car turns left.",
-            "Одна машина поворачивает налево.",
-            "Un coche gira a la izquierda.",
+            "report which car turned left",
+            "сообщить, какая машина повернула налево",
+            "avisar de qué coche giró a la izquierda",
+            "say where the blue car went",
         ],
         [
-            "The street is quiet again.",
-            "На улице снова тихо.",
-            "La calle vuelve a estar tranquila.",
+            "give your partner a clear report on what happened",
+            "понятно рассказать напарнику, что произошло",
+            "contarle a tu compañero con claridad qué pasó",
+            "repeat the street name",
         ],
     ],
     "zoo-webcam": [
         [
-            "You are watching the zoo camera.",
-            "Вы смотрите трансляцию из зоопарка.",
-            "Estás viendo la cámara del zoo.",
+            "show the keeper what the animal is doing on camera",
+            "показать смотрителю, что животное делает в кадре",
+            "mostrarle al cuidador qué hace el animal en cámara",
+            "point out the bear near the tree",
         ],
-        ["The animal is out of sight.", "Животное пропало из кадра.", "El animal ya no se ve."],
         [
-            "The animal is back on screen.",
-            "Животное снова в кадре.",
-            "El animal vuelve a aparecer en la pantalla.",
+            "find the animal when it goes out of sight",
+            "найти животное, когда оно пропадёт из кадра",
+            "encontrar al animal cuando deje de verse",
+            "check the camera by the water",
+        ],
+        [
+            "record what the animal does when it comes back",
+            "записать, что животное делает, вернувшись в кадр",
+            "anotar qué hace el animal cuando vuelve a verse",
+            "note that the bear is eating",
         ],
     ],
     festival: [
         [
-            "You are at a music festival.",
-            "Вы на музыкальном фестивале.",
-            "Estás en un festival de música.",
+            "find the right stage at the music festival",
+            "найти нужную сцену на музыкальном фестивале",
+            "encontrar el escenario correcto en el festival de música",
+            "check the map by the entrance",
         ],
-        ["The singer is late.", "Певец опаздывает.", "El cantante llega tarde."],
-        ["The music starts.", "Начинает играть музыка.", "Empieza la música."],
+        [
+            "find out when the singer will arrive",
+            "выяснить, когда приедет певец",
+            "averiguar cuándo llegará el cantante",
+            "ask someone at the information desk",
+        ],
+        [
+            "help your friends find you when the music starts",
+            "помочь друзьям найти вас, когда заиграет музыка",
+            "ayudar a tus amigos a encontrarte cuando empiece la música",
+            "send a message with my location",
+        ],
     ],
     "broken-call": [
-        ["You are on a video call.", "Вы на видеозвонке.", "Estás en una videollamada."],
         [
-            "You cannot hear the other person.",
-            "Вы не слышите собеседника.",
-            "No oyes a la otra persona.",
+            "make sure everyone can join the video call",
+            "проверить, все ли могут подключиться к видеозвонку",
+            "asegurarte de que todos puedan unirse a la videollamada",
+            "send the link again",
         ],
         [
-            "You can hear each other again.",
-            "Вы снова слышите друг друга.",
-            "Ya podéis oíros de nuevo.",
+            "recover the part you missed when the sound dropped",
+            "узнать, что вы пропустили, когда пропал звук",
+            "enterarte de lo que te perdiste cuando se cortó el sonido",
+            "ask them to repeat the last sentence",
+        ],
+        [
+            "make sure you understood the plan after the call",
+            "убедиться, что вы верно поняли план после звонка",
+            "asegurarte de que entendiste el plan después de la llamada",
+            "send a short summary",
         ],
     ],
     "film-set": [
         [
-            "A team is making a film.",
-            "Команда снимает фильм.",
-            "Un equipo está rodando una película.",
+            "get the next shot ready on the film set",
+            "подготовить следующую сцену к съёмке",
+            "preparar el siguiente plano del rodaje",
+            "move the camera closer",
         ],
-        ["A light goes out.", "Одна из ламп гаснет.", "Se apaga una luz."],
         [
-            "The team is ready again.",
-            "Команда снова готова снимать.",
-            "El equipo está listo para rodar otra vez.",
+            "finish the shot after a light goes out",
+            "закончить съёмку, когда погаснет одна из ламп",
+            "terminar el plano cuando se apague una luz",
+            "move a lamp closer to the actor",
+        ],
+        [
+            "check that the last line was recorded clearly",
+            "проверить, хорошо ли записалась последняя реплика",
+            "comprobar que la última frase se grabó con claridad",
+            "listen to the last take",
         ],
     ],
     "holiday-post": [
-        ["You are at the post office.", "Вы на почте.", "Estás en la oficina de correos."],
         [
-            "You cannot find your parcel.",
-            "Вы не можете найти свою посылку.",
-            "No encuentras tu paquete.",
+            "collect a parcel at the post office",
+            "забрать посылку на почте",
+            "recoger un paquete en correos",
+            "show the delivery notice",
         ],
         [
-            "The clerk brings a parcel.",
-            "Сотрудник приносит посылку.",
-            "El empleado trae un paquete.",
+            "help the clerk find your missing parcel",
+            "помочь сотруднику найти вашу посылку",
+            "ayudar al empleado a encontrar tu paquete",
+            "give the clerk the tracking number",
+        ],
+        [
+            "check that the parcel is yours",
+            "убедиться, что посылка ваша",
+            "comprobar que el paquete es tuyo",
+            "read the name on the label",
         ],
     ],
     "mountain-hut": [
-        ["You are at a mountain hut.", "Вы в горной хижине.", "Estás en un refugio de montaña."],
-        ["You cannot see the path.", "Тропы не видно.", "No puedes ver el sendero."],
-        ["You find a map.", "Вы находите карту.", "Encuentras un mapa."],
-    ],
-    newsroom: [
-        ["You work at a newspaper.", "Вы работаете в газете.", "Trabajas en un periódico."],
         [
-            "Your story is due soon.",
-            "Статью скоро сдавать.",
-            "Pronto tienes que entregar tu artículo.",
+            "get ready to leave the mountain hut",
+            "подготовиться к выходу из горной хижины",
+            "prepararte para salir del refugio de montaña",
+            "fill my water bottle",
         ],
         [
-            "Your story is on the page.",
-            "Вашу статью уже сверстали.",
-            "Tu artículo ya está en la página.",
+            "find the path in the fog",
+            "найти тропу в тумане",
+            "encontrar el sendero en la niebla",
+            "look for the sign by the door",
+        ],
+        [
+            "choose a route with the map you found",
+            "выбрать маршрут по найденной карте",
+            "elegir una ruta con el mapa que encontraste",
+            "follow the short path to the stream",
+        ],
+    ],
+    newsroom: [
+        [
+            "choose a story for today's newspaper",
+            "выбрать новость для сегодняшней газеты",
+            "elegir una noticia para el periódico de hoy",
+            "report on the new park",
+        ],
+        [
+            "get your story ready before the deadline",
+            "подготовить статью к сроку",
+            "preparar tu artículo antes de la fecha de entrega",
+            "check the names before the deadline",
+        ],
+        [
+            "check the final page before it goes to print",
+            "проверить готовую страницу перед печатью",
+            "revisar la página final antes de que se imprima",
+            "read the headline one more time",
         ],
     ],
     warehouse: [
-        ["You are in a warehouse.", "Вы на складе.", "Estás en un almacén."],
-        ["One box is missing.", "Одной коробки не хватает.", "Falta una caja."],
-        ["The last box is found.", "Последняя коробка нашлась.", "Aparece la última caja."],
+        [
+            "check a delivery at the warehouse",
+            "проверить поставку на складе",
+            "revisar una entrega en el almacén",
+            "count the boxes near the door",
+        ],
+        [
+            "find the box that's missing from the order",
+            "найти коробку, которой не хватает в заказе",
+            "encontrar la caja que falta en el pedido",
+            "look on the top shelf",
+        ],
+        [
+            "send the complete order once the box turns up",
+            "отправить полный заказ, когда коробка найдётся",
+            "enviar el pedido completo cuando aparezca la caja",
+            "check the address on the label",
+        ],
     ],
     "dance-school": [
         [
-            "It is your first dance class.",
-            "Это ваш первый урок танцев.",
-            "Es tu primera clase de baile.",
+            "learn the first move in dance class",
+            "выучить первое движение на уроке танцев",
+            "aprender el primer paso en la clase de baile",
+            "watch the teacher's feet",
         ],
         [
-            "Your partner forgets a step.",
-            "Ваш партнёр забывает движение.",
-            "Tu pareja de baile olvida un paso.",
+            "help your partner remember the next step",
+            "помочь партнёру вспомнить следующее движение",
+            "ayudar a tu pareja de baile a recordar el siguiente paso",
+            "show the turn slowly",
         ],
         [
-            "The teacher plays the music again.",
-            "Учитель снова включает музыку.",
-            "El profesor vuelve a poner la música.",
+            "practise the dance when the music starts again",
+            "повторить танец, когда снова включат музыку",
+            "practicar el baile cuando vuelva a sonar la música",
+            "count to four before we start",
         ],
     ],
     "beach-patrol": [
-        ["You are on the beach.", "Вы на пляже.", "Estás en la playa."],
         [
-            "You find a bag in the sand.",
-            "Вы находите сумку на песке.",
-            "Encuentras un bolso en la arena.",
+            "report what you found on your beach patrol",
+            "рассказать о находке во время обхода пляжа",
+            "informar de lo que encontraste al patrullar la playa",
+            "describe a towel left by the stairs",
         ],
         [
-            "Someone asks about a bag.",
-            "Кто-то спрашивает о сумке.",
-            "Alguien pregunta por un bolso.",
+            "work out whose bag you found in the sand",
+            "выяснить, чью сумку вы нашли на песке",
+            "averiguar de quién es el bolso que encontraste en la arena",
+            "ask the people near the water",
+        ],
+        [
+            "return the bag to the right person",
+            "вернуть сумку владельцу",
+            "devolver el bolso a su dueño",
+            "ask them to describe it",
         ],
     ],
     "night-shift": [
         [
-            "The office is empty tonight.",
-            "Сегодня ночью в офисе никого нет.",
-            "La oficina está vacía esta noche.",
+            "get the office ready for the night shift",
+            "подготовить офис к ночной смене",
+            "preparar la oficina para el turno de noche",
+            "check that the front door is closed",
         ],
-        ["You hear a noise outside.", "Вы слышите шум снаружи.", "Oyes un ruido fuera."],
-        ["Someone turns on a light.", "Кто-то включает свет.", "Alguien enciende una luz."],
+        [
+            "find out where the noise outside came from",
+            "узнать, откуда донёсся шум снаружи",
+            "averiguar de dónde vino el ruido de fuera",
+            "look through the window",
+        ],
+        [
+            "check who turned on the light",
+            "выяснить, кто включил свет",
+            "averiguar quién encendió la luz",
+            "call the guard at the front desk",
+        ],
     ],
 };
 
 interface Activity {
     readonly instruction: Localized;
     readonly frame: Localized;
-    readonly sampleEnding: string;
+    readonly examplePrefix?: string;
 }
 
-function activity(instruction: Localized, frame: Localized, sampleEnding: string): Activity {
-    return { instruction, frame, sampleEnding };
+function activity(instruction: Localized, frame: Localized, examplePrefix?: string): Activity {
+    return { instruction, frame, examplePrefix };
 }
 
-// ARCHITECT: образец показывает такую же конструкцию на другом содержании. Задание спрашивает о выборе
-// ученика, поэтому в рамке открыта целая мысль, а не слово с единственным правильным ответом.
-export const BASIC_ACTIVITIES: Readonly<Record<LessonMode, readonly Activity[]>> = {
+const BASIC_ACTIVITIES: Readonly<Record<LessonMode, readonly Activity[]>> = {
     interview: [
         activity(
             [
-                "Name a skill for this job.",
-                "Назовите полезный для этой работы навык.",
-                "Menciona una habilidad para este trabajo.",
+                "At a job interview, describe how you can {goal}.",
+                "На собеседовании расскажите, как можете {goal}.",
+                "En una entrevista de trabajo, cuenta cómo puedes {goal}.",
             ],
-            ["I am good at ___.", "Я хорошо умею ___.", "Se me da bien ___."],
-            "drawing pictures"
-        ),
-        activity(
-            ["Say how you can help.", "Скажите, чем можете помочь.", "Di cómo puedes ayudar."],
-            ["I can help with ___.", "Я могу помочь с ___.", "Puedo ayudar con ___."],
-            "the school play"
+            ["I can ___.", "Я могу ___.", "Puedo ___."]
         ),
         activity(
             [
-                "Name a skill to learn.",
-                "Назовите навык, который хотите освоить.",
-                "Menciona una habilidad que quieras aprender.",
+                "Tell the interviewer what you want to do first to {goal}.",
+                "Скажите на собеседовании, что хотите сделать первым делом, чтобы {goal}.",
+                "Dile a quien te entrevista qué quieres hacer primero para {goal}.",
             ],
-            ["I want to learn to ___.", "Я хочу научиться ___.", "Quiero aprender a ___."],
-            "play chess"
+            ["First, I want to ___.", "Сначала я хочу ___.", "Primero, quiero ___."]
         ),
         activity(
             [
-                "Tell us why you applied.",
-                "Скажите, почему хотите здесь работать.",
-                "Di por qué solicitaste el puesto.",
+                "Explain how you can help the team {goal}.",
+                "Объясните, чем можете помочь команде, чтобы {goal}.",
+                "Explica cómo puedes ayudar al equipo a {goal}.",
             ],
             [
-                "I want this job because ___.",
-                "Я хочу здесь работать, потому что ___.",
-                "Quiero este trabajo porque ___.",
-            ],
-            "I love books"
-        ),
-        activity(
-            ["Describe how you work.", "Расскажите, как вы работаете.", "Describe cómo trabajas."],
-            [
-                "I work best when ___.",
-                "Я лучше всего работаю, когда ___.",
-                "Trabajo mejor cuando ___.",
-            ],
-            "it is quiet"
+                "To help the team, I can ___.",
+                "Чтобы помочь команде, я могу ___.",
+                "Para ayudar al equipo, puedo ___.",
+            ]
         ),
         activity(
             [
-                "Ask about the job.",
-                "Задайте вопрос о работе.",
-                "Haz una pregunta sobre el trabajo.",
+                "Give the interviewer an idea for how to {goal}.",
+                "Предложите на собеседовании способ {goal}.",
+                "Propón en la entrevista una forma de {goal}.",
             ],
-            ["Will I need to ___?", "Нужно ли будет ___?", "¿Tendré que ___?"],
-            "wear a uniform"
+            ["One idea is to ___.", "Один из вариантов — ___.", "Una idea es ___."]
+        ),
+        activity(
+            [
+                "Ask your interviewer about one thing you need to do to {goal}.",
+                "Спросите на собеседовании, что вам нужно сделать, чтобы {goal}.",
+                "Pregunta en la entrevista por algo que tienes que hacer para {goal}.",
+            ],
+            ["Do I need to ___?", "Мне нужно ___?", "¿Tengo que ___?"]
+        ),
+        activity(
+            [
+                "Closing the interview, say what you are ready to do to {goal}.",
+                "В конце собеседования скажите, что готовы сделать, чтобы {goal}.",
+                "Al final de la entrevista, di qué puedes hacer para {goal}.",
+            ],
+            ["I'm ready to ___.", "Могу сразу ___.", "Ya puedo ___."]
         ),
     ],
     speaking: [
         activity(
-            ["Ask someone for help.", "Попросите кого-нибудь помочь.", "Pídele ayuda a alguien."],
-            ["Can you help me ___?", "Не могли бы вы помочь мне ___?", "¿Me ayudas a ___?"],
-            "open this jar"
+            [
+                "Ask someone to help you {goal}.",
+                "Попросите помочь вам {goal}.",
+                "Pide ayuda para {goal}.",
+            ],
+            ["Can you help me ___?", "Поможете мне ___?", "¿Me ayudas a ___?"]
         ),
         activity(
             [
-                "Suggest what to do next.",
-                "Предложите, что делать дальше.",
-                "Sugiere qué hacer después.",
+                "Tell your partner one thing you can do to {goal}.",
+                "Скажите напарнику, что можете сделать, чтобы {goal}.",
+                "Dile a tu compañero qué puedes hacer para {goal}.",
             ],
-            ["Let's ___.", "Давайте ___.", "Vamos a ___."],
-            "take a short walk"
+            ["I can ___.", "Я могу ___.", "Puedo ___."]
         ),
         activity(
             [
-                "Ask for something you need.",
-                "Попросите то, что вам нужно.",
-                "Pide algo que necesites.",
+                "Suggest a first step to {goal}.",
+                "Предложите первый шаг, чтобы {goal}.",
+                "Propón un primer paso para {goal}.",
             ],
-            ["Could I have ___, please?", "Можно мне ___, пожалуйста?", "¿Me das ___, por favor?"],
-            "a pencil"
-        ),
-        activity(
-            ["Offer to do one thing.", "Предложите что-нибудь сделать.", "Ofrécete a hacer algo."],
-            ["I can ___ for you.", "Я могу ___ для вас.", "Puedo ___ por ti."],
-            "water the plants"
+            ["Let's ___ first.", "Давайте сначала ___.", "Primero vamos a ___."]
         ),
         activity(
             [
-                "Tell a friend what happened.",
-                "Расскажите другу, что произошло.",
-                "Cuéntale a un amigo qué pasó.",
+                "Ask someone if you can do something to {goal}.",
+                "Спросите разрешения сделать что-нибудь, чтобы {goal}.",
+                "Pide permiso para hacer algo que te permita {goal}.",
             ],
-            ["I just ___.", "Я только что ___.", "Acabo de ___."],
-            "dropped my ice cream"
+            ["Can I ___?", "Можно мне ___?", "¿Puedo ___?"]
         ),
         activity(
             [
-                "Invite someone to join you.",
-                "Пригласите кого-нибудь пойти с вами.",
-                "Invita a alguien a acompañarte.",
+                "Ask if your partner wants to help you {goal}.",
+                "Спросите, хочет ли напарник помочь вам {goal}.",
+                "Pregunta si tu compañero quiere ayudarte a {goal}.",
             ],
-            ["Do you want to ___?", "Хотите ___?", "¿Quieres ___?"],
-            "play a game"
+            ["Do you want to help me ___?", "Хотите помочь мне ___?", "¿Quieres ayudarme a ___?"]
+        ),
+        activity(
+            [
+                "Agree with your partner on what to do next to {goal}.",
+                "Договоритесь с напарником, что сделать дальше, чтобы {goal}.",
+                "Acuerda con tu compañero qué hacer después para {goal}.",
+            ],
+            ["Next, we can ___.", "Потом мы можем ___.", "Después podemos ___."]
         ),
     ],
     grammar: [
         activity(
             [
-                "Say what someone does here.",
-                "Скажите, что обычно делает один из людей в этой сцене.",
-                "Di qué suele hacer alguien en esta escena.",
+                "Say what you need to do to {goal}.",
+                "Скажите, что вам нужно сделать, чтобы {goal}.",
+                "Di qué necesitas hacer para {goal}.",
             ],
-            ["She usually ___.", "Она обычно ___.", "Ella suele ___."],
-            "walks her dog"
+            ["I need to ___.", "Мне нужно ___.", "Necesito ___."]
         ),
         activity(
             [
-                "Name one thing you see.",
-                "Назовите один предмет, который видите.",
-                "Menciona una cosa que veas.",
+                "Say what your team plans to do to {goal}.",
+                "Скажите, что команда собирается сделать, чтобы {goal}.",
+                "Di qué va a hacer tu equipo para {goal}.",
             ],
-            ["There is ___ here.", "Здесь есть ___.", "Aquí hay ___."],
-            "a tall tree"
+            ["We are going to ___.", "Мы собираемся ___.", "Vamos a ___."]
         ),
         activity(
             [
-                "Say what you did yesterday.",
-                "Скажите, что вы здесь делали вчера.",
-                "Di qué hiciste aquí ayer.",
+                "Give one piece of advice on how to {goal}.",
+                "Дайте один совет, как {goal}.",
+                "Da un consejo sobre cómo {goal}.",
             ],
-            ["Yesterday I ___.", "Вчера я ___.", "Ayer ___."],
-            "washed my bike"
+            ["You should ___.", "Вам стоит ___.", "Deberías ___."]
         ),
         activity(
             [
-                "Imagine what someone is doing.",
-                "Представьте, что кто-то делает сейчас.",
-                "Imagina qué está haciendo alguien.",
+                "Say what the person helping you wants to do to {goal}.",
+                "Скажите, что ваш помощник хочет сделать, чтобы {goal}.",
+                "Di qué quiere hacer la persona que te ayuda para {goal}.",
             ],
-            ["He is ___ now.", "Сейчас он ___.", "Ahora está ___."],
-            "feeding the birds"
+            ["My helper wants to ___.", "Мой помощник хочет ___.", "Quien me ayuda quiere ___."]
         ),
         activity(
             [
-                "Say what you cannot see.",
-                "Скажите, чего вы здесь не видите.",
-                "Di qué es lo que no ves aquí.",
+                "Say what you will do right away to {goal}.",
+                "Скажите, что вы сейчас сделаете, чтобы {goal}.",
+                "Di qué vas a hacer ahora mismo para {goal}.",
             ],
-            ["I cannot see ___.", "Я не вижу ___.", "No veo ___."],
-            "the moon"
+            ["I'll ___ now.", "Я сейчас ___.", "Ahora voy a ___."]
         ),
         activity(
             [
-                "Describe what you will do.",
-                "Скажите, что собираетесь сделать.",
-                "Di qué vas a hacer.",
+                "Recall something you had to do to {goal}.",
+                "Вспомните, что вам пришлось сделать, чтобы {goal}.",
+                "Recuerda algo que tuviste que hacer para {goal}.",
             ],
-            ["I am going to ___.", "Я собираюсь ___.", "Voy a ___."],
-            "draw a picture"
+            ["I had to ___.", "Мне пришлось ___.", "Tuve que ___."]
         ),
     ],
     general: [
         activity(
             [
-                "Name something you need here.",
-                "Назовите одну вещь, которая вам здесь нужна.",
-                "Menciona algo que necesites aquí.",
+                "Tell your team your plan to {goal}.",
+                "Расскажите команде, как хотите {goal}.",
+                "Cuéntale a tu equipo tu plan para {goal}.",
             ],
-            ["I need ___.", "Мне нужно ___.", "Necesito ___."],
-            "a paintbrush"
+            ["I want to ___.", "Я хочу ___.", "Quiero ___."]
         ),
         activity(
             [
-                "Choose a place to wait.",
-                "Выберите место, где подождёте.",
-                "Elige un lugar para esperar.",
+                "Offer to do one thing to {goal}.",
+                "Предложите сделать что-нибудь, чтобы {goal}.",
+                "Ofrécete a hacer algo para {goal}.",
             ],
-            ["I'll wait ___.", "Я подожду ___.", "Esperaré ___."],
-            "under the tree"
-        ),
-        activity(
-            ["Say what you can hear.", "Скажите, что вы слышите.", "Di qué oyes."],
-            ["I can hear ___.", "Я слышу ___.", "Oigo ___."],
-            "a dog barking"
+            ["I can ___.", "Я могу ___.", "Puedo ___."]
         ),
         activity(
             [
-                "Choose one thing to bring.",
-                "Выберите одну вещь, которую возьмёте с собой.",
-                "Elige una cosa para llevar.",
+                "Tell your partner how you'll start to {goal}.",
+                "Скажите напарнику, с чего начнёте, чтобы {goal}.",
+                "Dile a tu compañero qué harás primero para {goal}.",
             ],
-            ["I'll bring ___.", "Я возьму с собой ___.", "Llevaré ___."],
-            "a bottle of water"
+            ["First, I'll ___.", "Сначала я ___.", "Primero voy a ___."]
         ),
         activity(
             [
-                "Say how you feel here.",
-                "Скажите, как вы себя здесь чувствуете.",
-                "Di cómo te sientes aquí.",
+                "Suggest one thing you and your partner can do to {goal}.",
+                "Предложите, что можно сделать вместе, чтобы {goal}.",
+                "Sugiere qué podéis hacer juntos para {goal}.",
             ],
-            ["I feel ___ here.", "Здесь я чувствую себя ___.", "Aquí me siento ___."],
-            "safe"
+            ["Let's ___.", "Давайте ___.", "Vamos a ___."]
         ),
         activity(
-            ["Pick someone to talk to.", "Выберите, с кем поговорить.", "Elige con quién hablar."],
-            ["I'll talk to ___.", "Я поговорю с ___.", "Hablaré con ___."],
-            "my teacher"
+            [
+                "Ask your partner about a possible way to {goal}.",
+                "Спросите напарника о возможном способе {goal}.",
+                "Pregunta a tu compañero por una forma de {goal}.",
+            ],
+            ["Should we ___?", "Может, нам ___?", "¿Deberíamos ___?"]
+        ),
+        activity(
+            [
+                "Say what to do before time runs out to {goal}.",
+                "Скажите, что нужно успеть сделать, чтобы {goal}.",
+                "Di qué hay que hacer antes de que se acabe el tiempo para {goal}.",
+            ],
+            ["We need to ___ now.", "Нам нужно сейчас ___.", "Tenemos que ___ ya."]
         ),
     ],
 };
 
-const ADVANCED_ACTIVITIES: Readonly<Record<LessonMode, readonly Activity[]>> = {
-    interview: [
-        activity(
-            [
-                "Describe how you'd handle this.",
-                "Расскажите, как бы вы поступили в этой ситуации.",
-                "Explica cómo actuarías en esta situación.",
-            ],
-            [
-                "My first step would be to ___.",
-                "Первым делом я бы ___.",
-                "Lo primero que haría sería ___.",
-            ],
-            "check the list of guests"
-        ),
-        activity(
-            [
-                "Name a relevant past experience.",
-                "Приведите пример опыта, полезного для этой работы.",
-                "Menciona una experiencia previa útil para este trabajo.",
-            ],
-            [
-                "This reminds me of when I ___.",
-                "Это напоминает мне, как я ___.",
-                "Esto me recuerda a cuando ___.",
-            ],
-            "organised a school book sale"
-        ),
-    ],
-    speaking: [
-        activity(
-            [
-                "Explain why you would wait.",
-                "Объясните, почему вы бы подождали.",
-                "Explica por qué esperarías.",
-            ],
-            [
-                "I'd rather wait because ___.",
-                "Я бы предпочёл подождать, потому что ___.",
-                "Prefiero esperar porque ___.",
-            ],
-            "the rain might stop soon"
-        ),
-        activity(
-            [
-                "Ask someone to confirm details.",
-                "Попросите кого-нибудь подтвердить подробности.",
-                "Pídele a alguien que confirme los detalles.",
-            ],
-            [
-                "Could you tell me whether ___?",
-                "Не могли бы вы сказать, ___ ли?",
-                "¿Podrías decirme si ___?",
-            ],
-            "we need a ticket"
-        ),
-    ],
-    grammar: [
-        activity(
-            [
-                "Imagine how this could change.",
-                "Представьте, как может измениться ситуация.",
-                "Imagina cómo podría cambiar la situación.",
-            ],
-            [
-                "If we had more time, we could ___.",
-                "Если бы у нас было больше времени, мы могли бы ___.",
-                "Si tuviéramos más tiempo, podríamos ___.",
-            ],
-            "plant more trees"
-        ),
-        activity(
-            [
-                "Imagine an earlier action.",
-                "Представьте, что сделали до прихода сюда.",
-                "Imagina qué hiciste antes de llegar aquí.",
-            ],
-            [
-                "By the time I arrived, I had ___.",
-                "К тому моменту, как я пришёл, я уже ___.",
-                "Para cuando llegué, ya había ___.",
-            ],
-            "spoken to the teacher"
-        ),
-    ],
-    general: [
-        activity(
-            [
-                "Explain what you would change.",
-                "Объясните, что бы вы изменили.",
-                "Explica qué cambiarías.",
-            ],
-            [
-                "If I could change one thing, I'd ___.",
-                "Если бы я мог что-то изменить, я бы ___.",
-                "Si pudiera cambiar algo, ___.",
-            ],
-            "add a bike rack"
-        ),
-        activity(
-            [
-                "Suggest a plan for later.",
-                "Предложите, что сделать потом.",
-                "Propón un plan para más tarde.",
-            ],
-            [
-                "Once we're done here, we could ___.",
-                "Когда мы здесь закончим, можно будет ___.",
-                "Cuando terminemos aquí, podríamos ___.",
-            ],
-            "go for a swim"
-        ),
-    ],
+const ADVANCED_ACTIVITIES: Readonly<Record<LessonMode, Activity>> = {
+    interview: activity(
+        [
+            "Explain what you'd do differently to {goal}.",
+            "Объясните, что бы вы сделали иначе, чтобы {goal}.",
+            "Explica qué harías de otra forma para {goal}.",
+        ],
+        [
+            "If I did it again, I'd ___.",
+            "В следующий раз можно было бы ___.",
+            "Si volviera a hacerlo, podría ___.",
+        ]
+    ),
+    speaking: activity(
+        [
+            "Make a backup plan with your partner so you can still {goal}.",
+            "Предложите напарнику запасной план, чтобы всё-таки {goal}.",
+            "Propón a tu compañero un plan alternativo para poder {goal}.",
+        ],
+        [
+            "If that doesn't work, we could ___.",
+            "Если это не сработает, мы можем ___.",
+            "Si eso no funciona, podríamos ___.",
+        ]
+    ),
+    grammar: activity(
+        [
+            "Say what you would do if you had more time to {goal}.",
+            "Скажите, что бы вы сделали, если бы у вас было больше времени, чтобы {goal}.",
+            "Di qué harías si tuvieras más tiempo para {goal}.",
+        ],
+        [
+            "If we had more time, I'd ___.",
+            "Если бы у нас было больше времени, я бы ___.",
+            "Si tuviéramos más tiempo, podría ___.",
+        ]
+    ),
+    general: activity(
+        [
+            "Explain what you would do first if you had to {goal}.",
+            "Объясните, что бы вы сделали в первую очередь, если бы вам нужно было {goal}.",
+            "Explica qué harías primero si tuvieras que {goal}.",
+        ],
+        [
+            "I'd start by finding a way to ___.",
+            "Для начала я бы придумал(а), как ___.",
+            "Para empezar, buscaría una forma de ___.",
+        ]
+    ),
 };
 
 const PATTERN_ACTIVITIES: ReadonlyMap<string, Activity> = new Map([
@@ -552,68 +685,60 @@ const PATTERN_ACTIVITIES: ReadonlyMap<string, Activity> = new Map([
         "past_simple",
         activity(
             [
-                "Recall something you already did.",
-                "Вспомните, что сделали до прихода сюда.",
-                "Recuerda algo que hiciste antes de llegar aquí.",
+                "Recall what you decided to do to {goal}.",
+                "Вспомните, что вы решили сделать, чтобы {goal}.",
+                "Recuerda qué decidiste hacer para {goal}.",
             ],
-            [
-                "Before I got here, I ___.",
-                "Прежде чем прийти сюда, я ___.",
-                "Antes de llegar aquí, ___.",
-            ],
-            "ate lunch"
+            ["I decided to ___.", "Я решил(а) ___.", "Decidí ___."]
         ),
     ],
     [
         "third_person_s",
         activity(
             [
-                "Describe someone's job here.",
-                "Скажите, что обычно делает один из работников.",
-                "Describe qué suele hacer alguien que trabaja aquí.",
+                "Say what your partner plans to do to {goal}.",
+                "Скажите, что напарник собирается сделать, чтобы {goal}.",
+                "Di qué piensa hacer tu compañero para {goal}.",
             ],
-            [
-                "The manager usually ___.",
-                "Руководитель обычно ___.",
-                "La persona encargada suele ___.",
-            ],
-            "checks the calendar"
+            ["My partner plans to ___.", "Мой напарник собирается ___.", "Mi compañero piensa ___."]
         ),
     ],
     [
         "there_is_question",
         activity(
             [
-                "Ask if something is nearby.",
-                "Спросите, есть ли что-нибудь поблизости.",
-                "Pregunta si hay algo cerca.",
+                "Ask about a way to {goal}.",
+                "Спросите, можно ли как-нибудь {goal}.",
+                "Pregunta si hay alguna forma de {goal}.",
             ],
-            ["Is there ___ nearby?", "Есть ли поблизости ___?", "¿Hay ___ cerca?"],
-            "a bookshop"
+            ["Is there a way to ___?", "Можно ли как-нибудь ___?", "¿Hay alguna forma de ___?"]
         ),
     ],
     [
         "there_is_negative",
         activity(
             [
-                "Name something missing here.",
-                "Скажите, чего здесь не хватает.",
-                "Menciona algo que falte aquí.",
+                "Say what is difficult when you try to {goal}.",
+                "Скажите, что трудно сделать, когда пытаетесь {goal}.",
+                "Di qué resulta difícil cuando intentas {goal}.",
             ],
-            ["There isn't ___ here.", "Здесь нет ___.", "Aquí no hay ___."],
-            "a bus stop"
+            ["There isn't an easy way to ___.", "Непросто ___.", "No hay una forma fácil de ___."]
         ),
     ],
     [
         "article",
         activity(
             [
-                "Describe one thing you find.",
-                "Опишите одну вещь, которую вы нашли.",
-                "Describe una cosa que encuentras.",
+                "Name something you found that could help you {goal}.",
+                "Назовите то, что вы нашли, чтобы {goal}.",
+                "Di qué encontraste que puede ayudarte a {goal}.",
             ],
-            ["I found ___ here.", "Я нашёл здесь ___.", "Aquí encontré ___."],
-            "an old key"
+            [
+                "I found ___ that might help.",
+                "Я нашёл кое-что полезное: ___.",
+                "Encontré algo que puede ayudar: ___.",
+            ],
+            "a way to "
         ),
     ],
 ]);
@@ -626,6 +751,7 @@ interface LessonActivityContext {
     readonly locale: PlanLocale;
     readonly turnIndex: number;
     readonly patterns: readonly string[];
+    readonly shownWords: readonly string[];
 }
 
 interface LessonActivity {
@@ -634,47 +760,50 @@ interface LessonActivity {
     readonly example: string;
 }
 
-const INTERVIEW: Localized = [
-    "This is a job interview.",
-    "Это собеседование на работу.",
-    "Estás en una entrevista de trabajo.",
-];
-
 function activityText(
-    beat: Localized,
+    beat: SceneBeat,
     selected: Activity,
-    context: LessonActivityContext,
-    locale: PlanLocale
+    locale: PlanLocale,
+    word?: string
 ): string {
     const at = LOCALE_INDEX[locale];
-    const interview = context.mode === "interview" ? `${INTERVIEW[at]} ` : "";
-
-    return `${beat[at]} ${interview}${selected.instruction[at]} ${selected.frame[at]}`;
+    const wordInstruction =
+        word === undefined
+            ? ""
+            : ` ${[`Use “${word}”.`, `Используйте слово «${word}».`, `Usa «${word}».`][at]}`;
+    return `${selected.instruction[at].replace("{goal}", beat[at])}${wordInstruction} ${selected.frame[at]}`;
 }
 
-/** Открытое задание подготавливается целиком: ситуация, действие ученика, рамка и образец не расходятся. */
+/** Открытое задание: цель в текущем эпизоде, доступная рамка и один из возможных ответов. */
 export function lessonActivity(context: LessonActivityContext): LessonActivity {
     const offset = context.turnIndex - 1;
+    const slot = offset % TURNS_PER_BEAT;
+    const episode = Math.floor(offset / TURNS_PER_BEAT);
     const beats = SCENE_BEATS[context.seed] ?? SCENE_BEATS.airport;
-    const beat = beats[Math.floor(offset / TURNS_PER_BEAT)] ?? beats[2];
-    const basic = BASIC_ACTIVITIES[context.mode];
-    const advanced = ADVANCED_ACTIVITIES[context.mode];
+    const beat = beats[episode] ?? beats[2];
     const beginner = context.level === "A1" || context.level === "A2";
-    const pool = beginner || offset < TURNS_PER_BEAT ? basic : [...basic, ...advanced];
-    // ARCHITECT: третьи ходы могут нести открытое задание. Один паттерн на эпизод оставляет место другим
-    // заданиям, даже если одна и та же ошибка остаётся открытой.
+    // Один грамматический паттерн на эпизод оставляет время на остальные задания.
     const patternActivity =
-        offset % TURNS_PER_BEAT === 2
-            ? context.patterns
-                  .map((pattern) => PATTERN_ACTIVITIES.get(pattern))
-                  .find((candidate) => candidate !== undefined)
+        slot === 2
+            ? context.patterns.map((pattern) => PATTERN_ACTIVITIES.get(pattern)).find(Boolean)
             : undefined;
-    const selected = patternActivity ?? pool[(context.seedPosition + offset) % pool.length]!;
+    const basic = BASIC_ACTIVITIES[context.mode];
+    const start =
+        context.mode === "interview" || context.mode === "general" ? 0 : context.seedPosition;
+    const choice =
+        !beginner && slot === 5 && episode === 1
+            ? ADVANCED_ACTIVITIES[context.mode]
+            : basic[(start + slot + episode) % basic.length]!;
+    const selected = patternActivity ?? choice;
+    const sampleAction = beat[3];
+    // Подсказываем только уже показанное слово, которое подходит к этому действию.
+    const sampleWords = sampleAction.split(" ");
+    const word = context.shownWords.find((candidate) => sampleWords.includes(candidate));
 
     return {
-        frame: activityText(beat, selected, context, "en"),
+        frame: activityText(beat, selected, "en", word),
         frameTranslation:
-            context.locale === "en" ? null : activityText(beat, selected, context, context.locale),
-        example: selected.frame[0].replace("___", selected.sampleEnding),
+            context.locale === "en" ? null : activityText(beat, selected, context.locale, word),
+        example: selected.frame[0].replace("___", `${selected.examplePrefix ?? ""}${sampleAction}`),
     };
 }

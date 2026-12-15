@@ -3,7 +3,7 @@
 // messages.payload. Клиент не присылает ни userId, ни уровень, ни план, ни персонажа (§16.2).
 // ARCHITECT: вывод модели недоверенный: JSON карточек проверяется схемой (chat/contract.ts) и никогда не
 // исполняется; при битом ответе квота возвращается, а сообщения не сохраняются (§16.8, §16.14).
-import { afterQuiz } from "../chat/practice.ts";
+import { quizContinuation, revealContinuation } from "../chat/practice.ts";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import type { Request, Response } from "express";
@@ -28,7 +28,8 @@ import {
     salvageCorrectionHints,
     stripCardsMarker,
     stripFieldLabels,
-    stripSentenceEcho,
+    tutorReaction,
+    NEUTRAL_LINES,
     withoutTaskEcho,
     sanitizeTutorProse,
 } from "../chat/contract.ts";
@@ -498,16 +499,27 @@ async function readHistory(
     const first = ordered[0];
 
     return {
-        messages: ordered.map((row) => {
+        messages: ordered.map((row, index) => {
             // Задание видно ученику отдельно от реплики. В историю модели оно входит как данные ассистента.
             const payload = row.payload;
-            if (row.role === "assistant" && typeof payload === "object" && payload !== null) {
+            if (
+                index === ordered.length - 1 &&
+                row.role === "assistant" &&
+                typeof payload === "object" &&
+                payload !== null
+            ) {
                 const task =
                     "task" in payload && typeof payload.task === "string"
                         ? payload.task
                         : storedQuiz(payload)?.prompt;
                 if (task)
-                    return { role: row.role, content: row.content + "\n" + task.slice(0, 600) };
+                    return {
+                        role: row.role,
+                        content:
+                            row.content +
+                            "\n[Previous activity, context only] " +
+                            JSON.stringify(task.slice(0, 600)),
+                    };
             }
             return { role: row.role, content: row.content };
         }),
@@ -2169,7 +2181,12 @@ export function createChatRouter(options: {
                     : verdictAfter.insult
                       ? insultWarning(texts, streakAfter)
                       : null;
-            let replyText = notice === null ? extracted.text : extracted.text + "\n" + notice;
+            const reaction = tutorReaction(
+                stripFieldLabels(extracted.text),
+                [directives.frame, taskBefore?.prompt ?? ""],
+                directives.example
+            );
+            let replyText = notice === null ? reaction : reaction + "\n" + notice;
 
             // ARCHITECT: счётчик и пауза пишутся только когда состояние изменилось: лишних записей нет, а пауза
             // ставится и тогда, когда оскорбление увидела модель (сервер уже вызвал её — вернуть ход нельзя).
@@ -2291,7 +2308,7 @@ export function createChatRouter(options: {
                       : fallbackWordCard(quizWord);
             // ARCHITECT: викторину сервер строит по показанному слову, поэтому спойлера нет; скрытое слово сюда не
             // попадает — ради квиза оно не вводится.
-            const quizFallbackWord = wordAllowed ? quizWord : null;
+            const quizFallbackWord = shownWord === null ? null : quizWord;
             // ARCHITECT: одна карточка на ход — из банка паттернов по ошибке либо серверная по показанному слову;
             // модельный followUp в сборке карточки больше не участвует (§ ТЗ-9).
             const baseCard: Quiz | null = cyrillic
@@ -2304,8 +2321,6 @@ export function createChatRouter(options: {
             const requiredCard: Quiz | null = baseCard;
             // ARCHITECT: слово попадает в словарь в тот же момент, что и карточка: иначе карточка обещала бы
             // сохранение, которого не было. Частота карточек — расписание движка, а не шаг плана.
-            const addedVocabWord =
-                shownWord !== null ? await addVocabWord(service, userId, shownWord) : false;
 
             // ARCHITECT: одна задача за раз: пока выданная задача не закрыта, новое задание не создаётся, а
             // вторая часть хода держится отложенной (§спец. 1, 2).
@@ -2314,7 +2329,11 @@ export function createChatRouter(options: {
                 taskBefore === null || attempt === null
                     ? null
                     : await readTaskMessage(service, taskBefore.messageId);
-            const released = closed ? (taskPayload?.held ?? null) : null;
+            const continuation = taskBefore?.continuation;
+            const released =
+                quizClosed && continuation
+                    ? revealContinuation(continuation, attempt?.reveal ?? null)
+                    : null;
             // ARCHITECT: упрощённый повтор — это та же задача: карточка проще, а задача остаётся открытой.
             // Отпущенная вторая часть уже сама по себе новое задание, поэтому карточку в этом ходу не выдаём.
             const shownQuiz: Quiz | null =
@@ -2322,27 +2341,47 @@ export function createChatRouter(options: {
             // ARCHITECT: эхо задания, карточки и рамки вырезается из прозы до сохранения и до отдачи: текст
             // задания живёт только в карточке или в серверной строке урока (§спец. 6, §16.8, § ТЗ-9).
             replyText = withoutTaskEcho(replyText, shownQuiz);
-            replyText = stripSentenceEcho(replyText, directives.frame);
             replyText = stripFieldLabels(replyText);
             // ARCHITECT: открытую задачу хода пишет сервер по режиму урока: строка добавляется, когда карточки и
             // незакрытой задачи нет, ход не итоговый и ученик пишет по-английски (§ ТЗ-9).
             // ARCHITECT: задание хода — отдельный блок: рамка без перевода уходит полем task, перевод — полем
             // taskTranslation, поэтому проза репетитора остаётся только реакцией (§ ТЗ-18).
             const taskText =
-                shownQuiz === null && !blocked && !directives.wrap && !cyrillic
+                released?.task ??
+                (shownQuiz === null && !blocked && !directives.wrap && !cyrillic
                     ? openTaskText(directives)
-                    : null;
-            const taskTranslation =
-                taskText === null ? null : openTaskTranslation(directives, explanationLocale);
+                    : null);
+            const taskTranslation = released
+                ? released.taskTranslation
+                : taskText === null
+                  ? null
+                  : openTaskTranslation(directives, explanationLocale);
             // ARCHITECT: вторая часть хода и её отложенная строка серверные: модельный followUp не используется,
             // поэтому удержанной части нет (§ ТЗ-9).
             const followUpText: string | null = null;
-            const held: string | null = null;
 
             // ТЗ-2b: единая финальная санитизация прозы репетитора
             // Применяем все фильтры по порядку к replyText и followUpText
             const sanitized = sanitizeTutorProse(replyText, followUpText, explanationLocale);
             replyText = sanitized.reply;
+            // После очистки не оставляем вторую, случайную команду из банка заглушек.
+            if (NEUTRAL_LINES.some((line) => line === replyText)) {
+                if (errorCorrection) replyText = errorCorrection.rule;
+                else if (shownQuiz || blocked)
+                    replyText = {
+                        ru: "Продолжим практику.",
+                        en: "Let’s practise.",
+                        es: "Sigamos practicando.",
+                    }[explanationLocale];
+                else if (taskText)
+                    replyText = { ru: "Теперь твоя очередь.", en: "Your turn.", es: "Tu turno." }[
+                        explanationLocale
+                    ];
+            }
+            const addedVocabWord =
+                shownWord !== null && wordInText(shownWord.term, replyText)
+                    ? await addVocabWord(service, userId, shownWord)
+                    : false;
 
             // Флаги санитизации записываем только в trace как булевы
             const sanitizeTrace = {
@@ -2393,9 +2432,19 @@ export function createChatRouter(options: {
             // вопрос второй части. Задача живёт в состоянии, поэтому её переживает перезагрузка страницы (§спец. 1).
             // ARCHITECT: свободный текст, кириллица и служебный вопрос попытку не сжигают: счётчик задачи двигает
             // только оценённый промах, а сама задача остаётся той же (§ ТЗ-29).
+            const preparedQuiz =
+                shownQuiz === null
+                    ? null
+                    : {
+                          ...quizTask(shownQuiz, replyId),
+                          attempts: attempt?.attempts ?? 0,
+                          continuation:
+                              (attempt && continuation) ||
+                              quizContinuation(state, pattern, quizWordIn(state.words, shownQuiz)),
+                      };
             const persistedState: LessonState = blocked
-                ? shownQuiz !== null
-                    ? withPendingTask(advanced, quizTask(shownQuiz, replyId))
+                ? preparedQuiz !== null
+                    ? withPendingTask(advanced, preparedQuiz)
                     : taskBefore !== null && taskBefore.kind === "open"
                       ? // ARCHITECT: открытая задача закрывается сама после третьего не-ответа (§спец. 4): её
                         // счётчик растёт и на свободном тексте — это не попытка викторины.
@@ -2403,12 +2452,12 @@ export function createChatRouter(options: {
                       : attempt !== null && !attempt.done
                         ? bumpTaskAttempts(advanced, attempt.attempts)
                         : advanced
-                : shownQuiz !== null
-                  ? withPendingTask(advanced, quizTask(shownQuiz, replyId))
+                : preparedQuiz !== null
+                  ? withPendingTask(advanced, preparedQuiz)
                   : taskText !== null
                     ? // ARCHITECT: открытая задача сервера живёт в том же сообщении: её id — id реплики, поэтому
                       // ответ на неё закрывает эту же задачу, а промптом идёт рамка без перевода (§ ТЗ-9, ТЗ-18).
-                      withPendingTask(advanced, openTask(replyId, taskText))
+                      withPendingTask(advanced, openTask(replyId, released?.prompt ?? taskText))
                     : closeTask(advanced);
             const nextState = await persistLesson(service, lesson.id, nextPlan, persistedState);
             // ARCHITECT: состояние викторины пишется в payload её сообщения: повторное прохождение после ответа
@@ -2445,7 +2494,6 @@ export function createChatRouter(options: {
                 words?: LessonWordView[];
                 task?: string;
                 taskTranslation?: string;
-                held?: string;
             } = { cards: payloadCards, usage, voiceId: tutor.voiceId };
 
             if (wrappedWords.length > 0) replyPayload.words = wrappedWords;
@@ -2454,10 +2502,6 @@ export function createChatRouter(options: {
             // и кнопка перевода восстанавливаются тем же payload (§ ТЗ-18).
             if (taskText !== null) replyPayload.task = taskText;
             if (taskTranslation !== null) replyPayload.taskTranslation = taskTranslation;
-
-            // ARCHITECT: held всегда null: вторую часть хода пишет сервер, поэтому payload.held не сохраняется —
-            // защитная проверка осталась формой ТЗ, но её ветка не исполнится (§ ТЗ-9).
-            if (held !== null) replyPayload.held = held;
 
             const saved = await service.from("messages").insert([
                 // ARCHITECT: payload у сообщения ученика задан явно: в пакетной вставке PostgREST колонка
@@ -2539,7 +2583,13 @@ export function createChatRouter(options: {
                 messagesLeft: reserve.data.messages_remaining,
                 studentText: message,
                 corrections: payloadCards.corrections,
-                quiz: payloadCards.quiz,
+                quiz:
+                    payloadCards.quiz ??
+                    (blocked &&
+                    taskBefore?.kind === "quiz" &&
+                    history.quizId === taskBefore.messageId
+                        ? history.lastQuiz
+                        : null),
                 vocabWord: payloadCards.vocabWord,
                 pendingTask: nextState.pendingTask,
                 moderation: paused,
@@ -2699,7 +2749,11 @@ export function createChatRouter(options: {
                   )
                 : null;
             const next = result.done
-                ? afterQuiz(state, pattern, quizWordIn(state.words, quiz), result.reveal)
+                ? revealContinuation(
+                      document.state.pendingTask.continuation ??
+                          quizContinuation(state, pattern, quizWordIn(state.words, quiz)),
+                      result.reveal
+                  )
                 : null;
             const released = null;
             const updatedPayload = withoutHeld(raw as Record<string, unknown>);
@@ -2735,10 +2789,10 @@ export function createChatRouter(options: {
                         : bumpTaskAttempts(
                               {
                                   ...state,
-                                  pendingTask: quizTask(
-                                      result.simplified ?? quiz,
-                                      parsed.data.messageId
-                                  ),
+                                  pendingTask: {
+                                      ...document.state.pendingTask,
+                                      ...quizTask(result.simplified ?? quiz, parsed.data.messageId),
+                                  },
                               },
                               result.attempts
                           );

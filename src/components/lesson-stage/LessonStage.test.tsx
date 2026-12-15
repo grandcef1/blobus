@@ -244,10 +244,12 @@ describe("LessonStage", () => {
         expect(screen.getAllByTestId("stage-card")).toHaveLength(1);
         expect(screen.queryByRole("textbox")).toBeNull();
 
+        expect(screen.queryByText("Попробуй выполнить упражнение.")).toBeNull();
         fireEvent.click(screen.getByTestId("stage-card-understood"));
 
         // Разбор закрыт — очередь открыла задание; карточка по-прежнему одна.
         expect(screen.getAllByTestId("stage-card")).toHaveLength(1);
+        expect(screen.getByText("Попробуй выполнить упражнение.")).toBeInTheDocument();
         expect(screen.getByRole("textbox")).toBeInTheDocument();
     });
 
@@ -430,15 +432,16 @@ describe("LessonStage", () => {
         expect(screen.queryByText("zero")).toBeNull();
     });
 
-    it("полоса прогресса: флажок на треке вместо линии", () => {
+    it("полоса прогресса: точка текущего шага и флажок конца трека", () => {
         render(stage(STAGE, FINAL_CARDS, "That is the lesson", false, true));
 
         // ARCHITECT: индикатор — progressbar с подписью, а флажок внутри него декоративен (ТЗ-23).
         const progress = screen.getByRole("progressbar", { name: "Прогресс урока" });
 
         expect(progress).toBeInTheDocument();
-        expect(progress).toHaveAttribute("aria-valuenow", expect.stringMatching(/^\d+$/));
-        expect(screen.getByTestId("stage-progress-flag")).toBeInTheDocument();
+        expect(progress).toHaveAttribute("aria-valuenow", "0");
+        expect(progress).toContainElement(screen.getByTestId("stage-progress-flag"));
+        expect(progress).toContainElement(screen.getByTestId("stage-progress-dot"));
     });
 
     it("посреди урока кнопки смены репетитора нет", () => {

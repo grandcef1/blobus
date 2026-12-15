@@ -16,6 +16,7 @@ import {
     stripCodeFences,
     stripFieldLabels,
     stripProseTask,
+    tutorReaction,
     stripSummary,
     stripDictionaryQuestion,
     stripPersonality,
@@ -348,5 +349,45 @@ describe("лейблы полей и перевод задания", () => {
 
         expect(StageQuizCardSchema.safeParse(card).success).toBe(false);
         expect(StageQuizCardSchema.safeParse({ ...card, translation: null }).success).toBe(true);
+    });
+});
+
+describe("единственная задача сцены", () => {
+    const current = "You are on a cooking show. Name something you need here. I need ___.";
+    const previous = "You are on a cooking show. Say how you feel here. I feel ___ here.";
+    it("оставляет обратную связь без второго вопроса и подсказанного ответа", () => {
+        expect(
+            tutorReaction(
+                "You used the right tense. What does a neighbour do every day?",
+                [current],
+                "I need a knife."
+            )
+        ).toBe("You used the right tense.");
+        expect(
+            tutorReaction(
+                "I feel good here. You are on a cooking show. Name something you need here. I need a knife. Let's talk about your morning. What do you eat for breakfast?",
+                [current, previous],
+                "I need a knife."
+            )
+        ).toBe("");
+    });
+    it("не возвращает исходную команду при пустом остатке и не портит объяснение", () => {
+        for (const command of [
+            "Name something you need.",
+            "Tell me about your day.",
+            "Что ты готовишь?",
+            "¿Qué comes?",
+            "Составь предложение.",
+            "I need ___.",
+        ]) {
+            expect(tutorReaction(command, [], "")).toBe("");
+        }
+        expect(
+            tutorReaction(
+                "Use of the past tense is correct. Your verb agrees with the subject.",
+                [],
+                ""
+            )
+        ).toBe("Use of the past tense is correct. Your verb agrees with the subject.");
     });
 });

@@ -1058,6 +1058,52 @@ describe("useChat", () => {
         }
     });
 
+    it("восстанавливает теорию и перевод первого задания из opening", async () => {
+        vi.stubEnv("VITE_USE_MOCKS", "false");
+        const theory = {
+            explanation: "Важен результат сейчас.",
+            formula: "have / has + past participle",
+            examples: ["I have just finished."],
+        };
+        fetchChatHistoryMock.mockResolvedValue({
+            messages: [
+                {
+                    id: "theory-greeting",
+                    role: "assistant",
+                    content: "Theory and task together",
+                    cards: null,
+                    voiceId: null,
+                    createdAt: 0,
+                    words: [],
+                    quizState: null,
+                    opening: {
+                        tutorId: "miya",
+                        mode: "grammar",
+                        goal: "Practice",
+                        rule: "Present Perfect",
+                        scene: "airport",
+                        task: "I have just ___.",
+                        example: "I have just finished.",
+                        translation: "Расскажите, что только что сделали.",
+                        traits: ["calm", "clear"],
+                        theory,
+                    },
+                },
+            ],
+            plan: PLAN,
+            lessons: [],
+        });
+        const { useChat } = await loadHook();
+        const { result } = renderHook(() => useChat(SESSION_ID), { wrapper: Wrapper });
+        await waitFor(() => expect(realOf(result.current).isLoading).toBe(false));
+        expect(realOf(result.current).tutorTheory).toEqual(theory);
+        expect(realOf(result.current).tutorTask).toBe("I have just ___.");
+        expect(realOf(result.current).tutorTaskTranslation).toBe(
+            "Расскажите, что только что сделали."
+        );
+        expect(realOf(result.current).tutorLine).toBe("");
+    });
+
     it("1.6 real: до первого хода реплика — серверное приветствие, а не текст задания", async () => {
         vi.stubEnv("VITE_USE_MOCKS", "false");
         fetchChatHistoryMock.mockResolvedValue({

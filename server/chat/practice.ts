@@ -123,11 +123,9 @@ export function quizContinuation(state: LessonState, pattern: string | null, wor
                   "Cambia un detalle del ejemplo para que hable de ti.",
               ]);
     const prompt = prompts[0]!;
-    const translate = state.level === "A1" || state.level === "A2";
     return {
         prompt,
-        taskTranslation:
-            !translate || state.locale === "en" ? null : prompts[state.locale === "ru" ? 1 : 2]!,
+        taskTranslation: state.locale === "en" ? null : prompts[state.locale === "ru" ? 1 : 2]!,
     };
 }
 

@@ -127,6 +127,45 @@ afterEach(() => {
 });
 
 describe("useStartSession", () => {
+    it.each([
+        ["LESSON_QUOTA", "quota.dailyLesson"],
+        ["LESSON_QUOTA_MONTHLY", "quota.monthlyLesson"],
+    ])("показывает конкретную квоту %s и путь к своим сессиям", async (code, key) => {
+        vi.stubEnv("VITE_USE_MOCKS", "false");
+        const { useStartSession, ApiError } = await loadHook();
+        createSessionSummaryMock.mockRejectedValue(new ApiError(429, "Request failed", { code }));
+        const { result } = renderHook(() => useStartSession(), { wrapper: Wrapper });
+
+        await act(async () => {
+            await result.current.startSession("nova", "grammar");
+        });
+
+        expect(toastErrorMock).toHaveBeenCalledWith(key, undefined, {
+            label: "sessions.title",
+            onClick: expect.any(Function),
+        });
+        expect(navigateMock).toHaveBeenCalledWith("/app/sessions", { replace: true });
+        const action = toastErrorMock.mock.calls[0]?.[2] as { onClick: () => void };
+        action.onClick();
+        expect(navigateMock).toHaveBeenLastCalledWith("/app/sessions");
+        expect(createSessionSummaryMock).toHaveBeenCalledTimes(1);
+        expect(invalidateSpy).not.toHaveBeenCalled();
+    });
+
+    it("ограничение частоты создания не выдаётся за квоту урока", async () => {
+        vi.stubEnv("VITE_USE_MOCKS", "false");
+        const { useStartSession, ApiError } = await loadHook();
+        createSessionSummaryMock.mockRejectedValue(
+            new ApiError(429, "Request failed", { code: "RATE_LIMITED" })
+        );
+        const { result } = renderHook(() => useStartSession(), { wrapper: Wrapper });
+        await act(async () => {
+            await result.current.startSession("nova", "grammar");
+        });
+        expect(toastErrorMock).toHaveBeenCalledWith("errors.tooManyAttempts");
+        expect(navigateMock).toHaveBeenCalledWith("/app/sessions", { replace: true });
+    });
+
     it("4.1 мок-режим: createSession с targetLevel и переход в чат", async () => {
         createSessionMock.mockReturnValue({ id: "session-mock-9" });
         levelForModeMock.mockReturnValue("B1");

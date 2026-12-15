@@ -179,6 +179,7 @@ export type LessonWord = {
     readonly meaning: string;
     readonly example: string;
     readonly status: LessonWordStatus;
+    readonly cardShown?: boolean;
 };
 
 /** Последний ход в сжатом виде: текст — для правила «разные предложения», расход — для оценки темпа. */
@@ -334,6 +335,7 @@ const LessonWordSchema = z.strictObject({
     meaning: z.string().min(1).max(240),
     example: z.string().min(1).max(300),
     status: z.enum(LESSON_WORD_STATUSES),
+    cardShown: z.boolean().optional(),
 });
 
 const RecentContextSchema = z.strictObject({
@@ -812,7 +814,8 @@ const QUIZ_BY_ERROR: Record<LessonErrorType, ActivityType> = {
 export function turnDirectives(
     state: LessonState,
     turnsLeft: number,
-    moderation: LessonModeration = NO_MODERATION
+    moderation: LessonModeration = NO_MODERATION,
+    rule = ""
 ): LessonDirectives {
     const turnIndex = state.turn_index + 1; // ARCHITECT: жёсткий потолок в 18 ходов задаёт LAST: темпа ниже уже не бывает.
     const pacing =
@@ -870,6 +873,7 @@ export function turnDirectives(
     const scene = sceneById(state.seed);
     const position = seedPosition(state.seed);
     const activity = lessonActivity({
+        rule,
         seed: scene.id,
         seedPosition: position,
         mode: state.mode,
@@ -938,7 +942,6 @@ export function openTaskTranslation(
     directives: LessonDirectives,
     locale: PlanLocale
 ): string | null {
-    if (directives.level !== "A1" && directives.level !== "A2") return null;
     if (locale === "en") return null;
 
     return directives.frameTranslation;
@@ -959,6 +962,7 @@ export interface LessonTurnInput {
     readonly recognizedWord: string | null;
     /** Слово, употреблённое учеником самостоятельно. */
     readonly producedWord: string | null;
+    readonly unevaluated?: boolean;
     /** Текст правила: на третьей повторной ошибке он помечается слабым. */
     readonly pattern: string | null;
     /** Подпись показанной викторины (нормализованное предложение): оно больше не повторяется в уроке. */
@@ -998,7 +1002,7 @@ function isNonAnswer(turn: LessonTurnInput): boolean {
 /** Метрики правила после хода: верные в разных предложениях, серия и открытая ошибка. */
 function nextRule(previous: LessonRuleState, turn: LessonTurnInput): LessonRuleState {
     // ARCHITECT: не-ответ («ok», «не понял», кириллица) правило не закрепляет и не роняет: метрики не двигаются.
-    if (isNonAnswer(turn)) return previous;
+    if (turn.unevaluated || isNonAnswer(turn)) return previous;
 
     // ARCHITECT: верным считается ход без значимой ошибки, без провала викторины и в другом предложении:
     // повтор той же фразы правило не закрепляет. Счётчики держатся в границах схемы — состояние читаемо.
@@ -1048,7 +1052,7 @@ function withWordStatus(
         if (LESSON_WORD_STATUSES.indexOf(status) <= LESSON_WORD_STATUSES.indexOf(word.status))
             return word;
 
-        return { ...word, status };
+        return { ...word, status, cardShown: status === "introduced" || wasIntroduced(word) };
     });
 }
 
@@ -1539,9 +1543,14 @@ export function toWordViews(state: LessonState): LessonWordView[] {
 }
 
 /** Слова урока, употреблённые учеником сами: это и есть блок done.words итогового хода (§ ТЗ-18). */
+export function wasIntroduced(word: LessonWord): boolean {
+    // Older lessons only recorded status. A quiz can recognize a word without a vocabulary card.
+    return word.cardShown ?? word.status !== "hidden";
+}
+
 export function producedWordViews(state: LessonState): LessonWordView[] {
     return state.words
-        .filter((word) => word.status === "produced")
+        .filter((word) => wasIntroduced(word) && word.status === "produced")
         .map(({ word, meaning, status }) => ({ word, meaning, status }));
 }
 
@@ -1556,14 +1565,15 @@ export function wrapSummary(state: LessonState): StageWrapSummary {
         .slice(0, 3)
         .map(([rule, count]) => ({ rule: patternLabel(rule, state.locale), count }));
     const introducedWords = state.words
-        .filter((word) => word.status !== "hidden")
+        .filter(wasIntroduced)
         .map(({ word, meaning }) => ({ word, meaning }));
 
     return {
         topErrors,
         producedWords: introducedWords,
         introduced: introducedWords.length,
-        produced: state.words.filter((word) => word.status === "produced").length,
+        produced: state.words.filter((word) => wasIntroduced(word) && word.status === "produced")
+            .length,
         turns: state.turn_index,
     };
 }
@@ -1575,7 +1585,9 @@ function mentionsWord(word: string, text: string): boolean {
 
 /** Слово урока, употреблённое учеником в реплике: по нему ставится статус produced. */
 export function producedWordIn(words: readonly LessonWord[], message: string): string | null {
-    return words.find((word) => mentionsWord(word.word, message))?.word ?? null;
+    return (
+        words.find((word) => wasIntroduced(word) && mentionsWord(word.word, message))?.word ?? null
+    );
 }
 
 /** Слово встречается в тексте как отдельное слово: подстрока внутри другого слова не считается. */

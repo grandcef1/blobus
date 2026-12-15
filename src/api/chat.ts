@@ -93,6 +93,7 @@ export interface ChatWordView {
  * Сервер пишет её в payload приветствия один раз; лента рисует карточку вместо пузыря (§ ТЗ-4).
  */
 export interface ChatOpening {
+    readonly theory?: ChatRuleTheory;
     readonly tutorId: string;
     readonly mode: string;
     readonly goal: string;
@@ -103,6 +104,12 @@ export interface ChatOpening {
     /** Перевод задания на язык объяснений: null — ученик читает английский (locale en). */
     readonly translation: string | null;
     readonly traits: readonly string[];
+}
+
+export interface ChatRuleTheory {
+    readonly explanation: string;
+    readonly formula: string;
+    readonly examples: readonly string[];
 }
 
 const OPENING_KEYS = [
@@ -176,6 +183,7 @@ export interface ChatUsage {
 
 /** Контракт события done целиком: текст ответа, карточки, профиль голоса и usage. */
 export interface ChatReply {
+    readonly tutorId?: string | null;
     readonly reply: string;
     /** Пауза чата за грубость: ISO-время окончания; null — паузы нет (старый сервер). */
     readonly cooldownUntil?: string | null;
@@ -610,6 +618,7 @@ function readReply(value: unknown): ChatReply | null {
         // ARCHITECT: блок слов итогового хода — данные сервера, но форма проверяется: чужая форма значит
         // «блока нет», а не битый ответ: подводка репетитора остаётся читаемой (§16.8).
         words: readWords(record.words) ?? [],
+        tutorId: readString(record.tutorId, 64),
         voiceId: voiceId === "" ? null : voiceId,
         usage,
         // ARCHITECT: поля паузы и счётчиков необязательны: старый сервер их не присылает, и тогда клиент
@@ -634,6 +643,7 @@ export interface ChatCards {
 
 /** Сообщение истории: роль, текст и карточки ответа (у реплики ученика карточек нет). */
 export interface ChatHistoryMessage {
+    readonly tutorId?: string | null;
     readonly id: string;
     readonly role: "user" | "assistant";
     readonly content: string;
@@ -678,6 +688,12 @@ function readStoredCards(payload: unknown): ChatCards | null {
 
 // ARCHITECT: профиль голоса лежит в payload рядом с карточками: у записей, сохранённых до появления озвучки,
 // поля нет — тогда кнопки у реплики не будет, а текст остаётся читаемым.
+function readStoredTutorId(payload: unknown): string | null {
+    const record = asRecord(payload);
+    if (record === null) return null;
+    return readString(record.tutorId, 64) ?? readStoredOpening(payload)?.tutorId ?? null;
+}
+
 function readStoredVoiceId(payload: unknown): string | null {
     const record = asRecord(payload);
     const voiceId = record === null ? null : readOptionalString(record.voiceId, 32);
@@ -719,7 +735,10 @@ function readOpening(value: unknown): ChatOpening | null {
 
     const keys = Object.keys(record);
 
-    if (keys.length !== OPENING_KEYS.length || !OPENING_KEYS.every((key) => key in record))
+    if (
+        keys.some((key) => key !== "theory" && !OPENING_KEYS.some((allowed) => allowed === key)) ||
+        !OPENING_KEYS.every((key) => key in record)
+    )
         return null;
 
     const tutorId = readString(record.tutorId, 64);
@@ -743,7 +762,29 @@ function readOpening(value: unknown): ChatOpening | null {
     if (translation === null && rawTranslation !== null) return null;
     if (traits === null || traits.length < 2) return null;
 
-    return { tutorId, mode, goal, rule, scene, task, example, translation, traits };
+    let theory: ChatRuleTheory | undefined;
+    if (record.theory !== undefined) {
+        const data = asRecord(record.theory);
+        if (data === null || Object.keys(data).length !== 3) return null;
+        const explanation = readString(data.explanation, 900);
+        const formula = readString(data.formula, 300);
+        const examples = readStringList(data.examples, 300, 4);
+        if (explanation === null || formula === null || examples === null || examples.length === 0)
+            return null;
+        theory = { explanation, formula, examples };
+    }
+    return {
+        tutorId,
+        mode,
+        goal,
+        rule,
+        scene,
+        task,
+        example,
+        translation,
+        traits,
+        ...(theory === undefined ? {} : { theory }),
+    };
 }
 
 /** Карточка знакомства из payload сообщения: чужая форма — null, пузырь остаётся текстом. */
@@ -793,6 +834,7 @@ function readHistoryMessage(value: unknown): ChatHistoryMessage | null {
         role,
         content,
         cards: role === "assistant" ? readStoredCards(record.payload) : null,
+        tutorId: role === "assistant" ? readStoredTutorId(record.payload) : null,
         voiceId: role === "assistant" ? readStoredVoiceId(record.payload) : null,
         task: storedTask.task,
         taskTranslation: storedTask.taskTranslation,

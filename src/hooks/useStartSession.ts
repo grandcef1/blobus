@@ -82,6 +82,29 @@ export function useStartSession(): StartSessionApi {
                 // ARCHITECT: чат реальных сессий открывается сразу: сессия уже создана, и список — лишний шаг.
                 navigate(`/app/chat/${created.id}`, { replace: true });
             } catch (error) {
+                if (error instanceof ApiError) {
+                    const quotaKey =
+                        error.code === "LESSON_QUOTA"
+                            ? "quota.dailyLesson"
+                            : error.code === "LESSON_QUOTA_MONTHLY"
+                              ? "quota.monthlyLesson"
+                              : null;
+
+                    if (quotaKey !== null) {
+                        toast.error(t(quotaKey, { ns: "chat" }), undefined, {
+                            label: t("sessions.title"),
+                            onClick: () => navigate("/app/sessions"),
+                        });
+                        navigate("/app/sessions", { replace: true });
+                        return;
+                    }
+
+                    if (error.statusCode === 429) {
+                        toast.error(t("errors.tooManyAttempts", { ns: "auth" }));
+                        navigate("/app/sessions", { replace: true });
+                        return;
+                    }
+                }
                 // ARCHITECT: один тост на 401: терминальный тост и редирект делает общий useAuthExpiry
                 // внутри useSessions, когда список откроется.
                 if (!(error instanceof ApiError && error.statusCode === 401)) {

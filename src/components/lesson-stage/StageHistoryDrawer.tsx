@@ -4,6 +4,7 @@
 // ARCHITECT: список сессий читается общим хуком useSessions (порядок серверный), имя репетитора — из общего
 // каталога блобатаров, режим — из словаря dashboard, дата — через Intl на текущем языке.
 
+import { UserRound } from "lucide-react";
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -50,8 +51,8 @@ export function StageHistoryDrawer({
     const { t: tDashboard } = useTranslation("dashboard");
     const navigate = useNavigate();
     const sessions = useSessions();
-    // ARCHITECT: аватары обеих сторон — по данным профиля и auth-стора: репетитор берёт персонажа текущей
-    // сессии, ученик — свою картинку, а без неё матовый круг с первой буквой имени/почты (§ ТЗ-18).
+    // ARCHITECT: автор реплики хранится в сообщении: смена репетитора сессии не меняет историю.
+    // Аватар ученика берётся из профиля; старые реплики без автора получают нейтральную иконку.
     const { profile } = useProfile({ silent: true });
     const authUser = useAuthStore((state) => state.user);
     const avatarUrl = profile?.avatarUrl ?? null;
@@ -98,10 +99,6 @@ export function StageHistoryDrawer({
         if (message.words.length > 0) kinds.push(t("wrap.doneTitle"));
         return kinds;
     };
-
-    // ARCHITECT: персонаж репетитора — тот же, что у текущей сессии: берём его из строки списка сессий.
-    const tutorId =
-        rows.find((row) => row.id === currentSessionId)?.tutorId ?? rows[0]?.tutorId ?? "";
 
     return (
         <Sheet open={open} onOpenChange={onOpenChange}>
@@ -184,11 +181,17 @@ export function StageHistoryDrawer({
                                                             {userInitial}
                                                         </span>
                                                     )
-                                                ) : (
+                                                ) : message.tutorId != null &&
+                                                  getBlobatarById(message.tutorId) !== undefined ? (
                                                     <BlobatarAvatar
-                                                        id={tutorId}
+                                                        id={message.tutorId}
                                                         animated={false}
                                                         className="size-8 bg-white/5"
+                                                    />
+                                                ) : (
+                                                    <UserRound
+                                                        aria-hidden="true"
+                                                        className="size-8 rounded-full bg-white/5 p-2 text-[#f0f0f5]/40"
                                                     />
                                                 )}
                                             </span>

@@ -1,6 +1,8 @@
 // ARCHITECT: последняя фраза ученика с подчёркнутыми ошибками. Источник — только серверный stage.annotation:
 // текст не реконструируется на клиенте, спаны дают подчёркивание и цель фокуса разбора справа (§16.8).
 
+import { UserRound } from "lucide-react";
+
 import { motion } from "framer-motion";
 
 import type { StageAnnotation } from "@/lib/lesson-stage/contract";
@@ -46,34 +48,38 @@ export function StudentAnnotation({
     onFocusCorrection,
     reducedMotion,
 }: StudentAnnotationProps) {
-    if (annotation === null || annotation.spans.length === 0) return null;
+    if (annotation === null) return null;
 
     return (
-        <p className="max-w-prose whitespace-pre-wrap break-words text-sm text-[#f0f0f5]/70 md:text-base">
-            {toSegments(annotation).map((segment, index) => {
-                if (segment.correctionId === null) return <span key={index}>{segment.text}</span>;
+        <div className="flex max-h-32 items-start gap-3 overflow-y-auto text-sm text-[#f0f0f5]/70">
+            <UserRound aria-hidden="true" className="mt-1 size-4 shrink-0" />
+            <p className="min-w-0 whitespace-pre-wrap break-words leading-relaxed">
+                {toSegments(annotation).map((segment, index) => {
+                    if (segment.correctionId === null)
+                        return <span key={index}>{segment.text}</span>;
 
-                const correctionId = segment.correctionId;
+                    const correctionId = segment.correctionId;
 
-                return (
-                    <button
-                        key={index}
-                        type="button"
-                        onClick={() => onFocusCorrection(correctionId)}
-                        // ARCHITECT: py-2.5 нужен для 44 px у строчной кнопки.
-                        className="relative inline-block align-baseline py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]"
-                    >
-                        {segment.text}
-                        <motion.span
-                            aria-hidden="true"
-                            className="absolute inset-x-0 bottom-2.5 h-px origin-left bg-[#f0f0f5]/40"
-                            initial={reducedMotion ? false : { scaleX: 0 }}
-                            animate={{ scaleX: 1 }}
-                            transition={{ duration: reducedMotion ? 0 : 0.2, ease: "easeOut" }}
-                        />
-                    </button>
-                );
-            })}
-        </p>
+                    return (
+                        <button
+                            key={index}
+                            type="button"
+                            onClick={() => onFocusCorrection(correctionId)}
+                            // ARCHITECT: py-2.5 нужен для 44 px у строчной кнопки.
+                            className="relative inline-block align-baseline py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]"
+                        >
+                            {segment.text}
+                            <motion.span
+                                aria-hidden="true"
+                                className="absolute inset-x-0 bottom-2.5 h-px origin-left bg-[#f0f0f5]/40"
+                                initial={reducedMotion ? false : { scaleX: 0 }}
+                                animate={{ scaleX: 1 }}
+                                transition={{ duration: reducedMotion ? 0 : 0.2, ease: "easeOut" }}
+                            />
+                        </button>
+                    );
+                })}
+            </p>
+        </div>
     );
 }

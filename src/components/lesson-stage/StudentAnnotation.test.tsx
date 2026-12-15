@@ -25,7 +25,7 @@ describe("StudentAnnotation", () => {
         expect(container).toBeEmptyDOMElement();
     });
 
-    it("renders nothing when spans are empty", () => {
+    it("renders the latest reply when spans are empty", () => {
         const { container } = render(
             <StudentAnnotation
                 annotation={{ text: "plain", spans: [] }}
@@ -34,7 +34,7 @@ describe("StudentAnnotation", () => {
             />
         );
 
-        expect(container).toBeEmptyDOMElement();
+        expect(container).toHaveTextContent("plain");
     });
 
     it("keeps the whole text without loss", () => {

@@ -14,6 +14,9 @@ import type { createServiceClient } from "../supabase.ts";
 import { traitsFor } from "../tutorCatalog.ts";
 import type { Tutor } from "../tutorCatalog.ts";
 import type { ExplanationLocale } from "./prompt.ts";
+import { ruleTheory } from "./ruleTheory.ts";
+import type { RuleTheory } from "./ruleTheory.ts";
+import { lessonActivity } from "./lessonActivities.ts";
 
 type ServiceClient = ReturnType<typeof createServiceClient>;
 
@@ -81,6 +84,7 @@ export interface OpeningInput {
 
 /** Структура первого сообщения-карточки: личность репетитора, урок и первое задание с примером. */
 export type LessonOpening = {
+    readonly theory?: RuleTheory;
     readonly tutorId: string;
     readonly mode: string;
     readonly goal: string;
@@ -113,6 +117,22 @@ export interface LessonGreeting {
  */
 export function buildLessonGreeting(input: LessonGreetingInput): LessonGreeting {
     const opening = sceneOpening(input.sceneId);
+    const theory = ruleTheory(input.plan.rule, input.locale);
+    const focused =
+        theory === null
+            ? null
+            : lessonActivity({
+                  opening: true,
+                  rule: input.plan.rule,
+                  seed: input.sceneId,
+                  seedPosition: 0,
+                  mode: input.plan.mode,
+                  level: input.level,
+                  locale: input.locale,
+                  turnIndex: 1,
+                  patterns: [],
+                  shownWords: [],
+              });
     const task = buildOpening({
         sceneId: input.sceneId,
         level: input.level,
@@ -126,16 +146,26 @@ export function buildLessonGreeting(input: LessonGreetingInput): LessonGreeting 
     });
 
     return {
-        content: `${greeting}\n${task}`,
+        content: [
+            greeting,
+            ...(theory === null ? [] : [theory.explanation, theory.formula, ...theory.examples]),
+            focused?.frame ?? task,
+        ].join("\n"),
         opening: {
+            ...(theory === null ? {} : { theory }),
             tutorId: input.tutor.id,
             mode: MODE_LABELS[input.locale][input.mode] ?? input.mode,
             goal: input.plan.goal,
             rule: input.plan.rule,
             scene: sceneSetting(input.sceneId, input.locale),
-            task: opening?.en ?? "",
-            example: "",
-            translation: input.locale === "en" ? null : (opening?.[input.locale] ?? null),
+            task: focused?.frame ?? opening?.en ?? "",
+            example: focused?.example ?? "",
+            translation:
+                focused === null
+                    ? input.locale === "en"
+                        ? null
+                        : (opening?.[input.locale] ?? null)
+                    : focused.frameTranslation,
             traits: [...traitsFor(input.tutor.id, input.locale)],
         },
     };
@@ -247,10 +277,6 @@ export async function writeSessionGreeting(
                   level: placementRow.data.level,
                   locale: row.data.locale,
               });
-    const document =
-        plan === null
-            ? null
-            : { plan, state: scene === null || opening === "" ? scene : { ...scene, opening } };
     // ARCHITECT: первое сообщение — карточка знакомства: Матовая панель без blur, а content остаётся заданием,
     // чтобы старые клиенты видели текст. Без плана/сцены карточку собрать не из чего — остаётся словесное
     // приветствие (§ ТЗ-4).
@@ -265,6 +291,15 @@ export async function writeSessionGreeting(
                   level: placementRow.data.level,
               })
             : null;
+    const firstTask = greeting?.opening.task ?? opening;
+    const document =
+        plan === null
+            ? null
+            : {
+                  plan,
+                  state:
+                      scene === null || firstTask === "" ? scene : { ...scene, opening: firstTask },
+              };
 
     const created = await client
         .from("lessons")
@@ -298,8 +333,14 @@ export async function writeSessionGreeting(
                 : greeting.content,
         payload:
             greeting === null
-                ? { voiceId: input.tutor.voiceId }
-                : { voiceId: input.tutor.voiceId, opening: greeting.opening },
+                ? { tutorId: input.tutor.id, voiceId: input.tutor.voiceId }
+                : {
+                      tutorId: input.tutor.id,
+                      voiceId: input.tutor.voiceId,
+                      opening: greeting.opening,
+                      task: greeting.opening.task,
+                      taskTranslation: greeting.opening.translation,
+                  },
     });
 
     if (inserted.error !== null) throw inserted.error;

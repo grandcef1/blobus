@@ -276,6 +276,10 @@ interface DonePayload {
 }
 
 /** Событие done из текста ответа: тест читает ровно то, что прислал сервер. */
+function donePayload(events: readonly SseEvent[]): Record<string, unknown> {
+    return (events.find((entry) => entry.event === "done")?.data ?? {}) as Record<string, unknown>;
+}
+
 function doneOf(text: string): DonePayload {
     return (parseSse(text).find((entry) => entry.event === "done")?.data ?? {}) as DonePayload;
 }
@@ -1140,6 +1144,81 @@ describe("POST /api/chat", () => {
             expect((await dbUsage(me.id)).messages_used).toBe(2);
         });
     }, 60_000);
+
+    it("переводит активное задание после уточнения и не тратит попытку", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            openRouterReply = () => sseResponse([rawReply("That sounds fun.", CLEAN_CARDS)]);
+            const first = donePayload(
+                parseSse(
+                    await (await sendMessage(app, me.jar, me.sessionId, "I went to school.")).text()
+                )
+            );
+            expect(first.taskTranslation).toEqual(expect.any(String));
+            const id = first.messageId;
+            for (const line of [
+                "что значит will arrive в твоём вопросе?",
+                "переведи вопрос, я не понимаю его",
+                "не понял вопроса",
+            ]) {
+                const result = donePayload(
+                    parseSse(await (await sendMessage(app, me.jar, me.sessionId, line)).text())
+                );
+                expect(result.pending).toMatchObject({ messageId: id, kind: "open" });
+                if (!line.startsWith("что")) expect(result.reply).toBe(first.taskTranslation);
+            }
+            expect(sentBodies).toHaveLength(2);
+            expect((await dbLessonState(me.sessionId))?.pendingTask).toMatchObject({
+                attempts: 0,
+            });
+        });
+    }, 60000);
+
+    it.each([true, false])(
+        "на 14-м ходу проверяет открытый ответ до итога, ошибка %s",
+        async (mistake) => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl);
+                await setLessonState(me.sessionId, (state) => ({
+                    ...state,
+                    turn_index: 13,
+                    target_turns: 14,
+                    stage: "S5",
+                    pendingTask: {
+                        kind: "open",
+                        messageId: randomUUID(),
+                        prompt: "What did you do yesterday?",
+                        attempts: 0,
+                        quizType: null,
+                    },
+                }));
+                openRouterReply = () =>
+                    sseResponse([
+                        rawReply("The past tense fits here.", mistake ? VALID_CARDS : CLEAN_CARDS),
+                    ]);
+                const response = await sendMessage(
+                    app,
+                    me.jar,
+                    me.sessionId,
+                    mistake ? MESSAGE : "Yesterday I went to the cinema."
+                );
+                const result = donePayload(parseSse(await response.text()));
+                expect(result).toMatchObject({
+                    pending: null,
+                    task: null,
+                    quiz: null,
+                    stage: { expects: "none", tutorEvent: "wrap" },
+                });
+                expect(result.corrections).toHaveLength(mistake ? 1 : 0);
+                expect(result.reply).toContain(mistake ? "I went to" : "The past tense fits here.");
+                expect(result.reply).toMatch(/Урок завершён.*$/);
+                expect(sentBodies).toHaveLength(1);
+                expect((await sendMessage(app, me.jar, me.sessionId)).status).toBe(409);
+                expect((await dbUsage(me.id)).messages_used).toBe(1);
+            });
+        },
+        60000
+    );
 
     it("14: серверный fallback правок — битый блок карточек не теряет разбор ошибки", async () => {
         await withApp(async (app) => {
@@ -2014,13 +2093,6 @@ describe("POST /api/chat", () => {
 
     describe("движок урока", () => {
         /** Событие done последнего хода: по нему видно карточки, план и блок слов. */
-        function donePayload(events: readonly SseEvent[]): Record<string, unknown> {
-            return (events.find((entry) => entry.event === "done")?.data ?? {}) as Record<
-                string,
-                unknown
-            >;
-        }
-
         it("26: ответ викторины проверяет сервер, а не клиент", async () => {
             await withApp(async (app) => {
                 const me = await userWithSession(app.baseUrl);

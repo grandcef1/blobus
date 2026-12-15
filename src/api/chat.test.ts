@@ -78,6 +78,19 @@ afterEach(() => {
 });
 
 describe("streamChatReply", () => {
+    it("сохраняет автора SSE-ответа независимо от голосового профиля", async () => {
+        const { reply } = await readReply([
+            frame("done", {
+                reply: "Hello",
+                corrections: [],
+                quiz: null,
+                vocabWord: null,
+                usage: USAGE,
+                tutorId: "nova",
+            }),
+        ]);
+        expect(reply.tutorId).toBe("nova");
+    });
     it("2.1 читает дельты и событие done, отправляя ровно два поля контракта", async () => {
         const { deltas, reply } = await readReply([
             frame("delta", { text: "Good " }),
@@ -306,6 +319,19 @@ describe("streamChatReply", () => {
         await expect(readReply([frame("error", { code: "INTERNAL" })])).rejects.toThrow(
             "CHAT_STREAM_FAILED"
         );
+    });
+
+    it.each([
+        [{ tutorId: "nova", voiceId: "en-GB-male" }, "nova"],
+        [{ voiceId: "en-GB-male" }, null],
+        [{ tutorId: 42 }, null],
+    ])("история сохраняет автора и не угадывает его по голосу", async (payload, author) => {
+        apiFetchMock.mockResolvedValue({
+            messages: [{ id: MESSAGE_ID, role: "assistant", content: "Hello", payload }],
+        });
+        const { fetchChatHistory } = await import("@/api/chat");
+        const history = await fetchChatHistory(SESSION_ID);
+        expect(history.messages[0]?.tutorId).toBe(author);
     });
 
     it("2.6 fetchChatHistory читает конверт и берёт карточки из payload ответа", async () => {
@@ -561,6 +587,7 @@ describe("streamChatReply", () => {
         const { fetchChatHistory } = await import("@/api/chat");
         const { messages } = await fetchChatHistory(SESSION_ID);
 
+        expect(messages[0]?.tutorId).toBe(OPENING.tutorId);
         expect(messages[0]?.opening?.example).toBe("");
         expect(messages[0]?.opening?.task).toBe("I usually ___.");
     });
@@ -595,6 +622,26 @@ describe("streamChatReply", () => {
 
         // Нестроковый не-null тип — битая карточка: кадр отвергается целиком, а не приводится к пустой строке.
         expect(messages[0]?.opening).toBeNull();
+    });
+
+    it("читает компактную теорию и отвергает неизвестные и чрезмерные поля", async () => {
+        const theory = {
+            explanation: "A past action with a result now.",
+            formula: "have / has + past participle",
+            examples: ["I have just finished."],
+        };
+        const { fetchChatHistory } = await import("@/api/chat");
+        historyWithOpening({ ...OPENING, theory });
+        expect((await fetchChatHistory(SESSION_ID)).messages[0]?.opening?.theory).toEqual(theory);
+        for (const invalid of [
+            { ...theory, extra: true },
+            { ...theory, explanation: "x".repeat(901) },
+            { ...theory, examples: [] },
+            { ...theory, examples: [42] },
+        ]) {
+            historyWithOpening({ ...OPENING, theory: invalid });
+            expect((await fetchChatHistory(SESSION_ID)).messages[0]?.opening).toBeNull();
+        }
     });
 });
 

@@ -12,7 +12,7 @@ describe("ThinkingWaves", () => {
 
         expect(svg.style.color).toBe("rgb(245, 61, 150)");
         expect(svg).toHaveClass("absolute", "pointer-events-none", "size-full");
-        expect(svg.querySelectorAll("path")).toHaveLength(3);
+        expect(svg.querySelectorAll("path")).toHaveLength(15);
         expect(svg).toHaveAttribute("data-moving", "true");
     });
 

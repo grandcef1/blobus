@@ -245,7 +245,7 @@ describe("RealChatView", () => {
         // ARCHITECT: квота объясняет, почему «Новый урок» может не сработать, поэтому строка не прячется за
         // терминальным состоянием (ТЗ-23).
         expect(
-            await screen.findByText("На сегодня урок один. Новый — завтра.")
+            await screen.findByText("На Free доступен один урок в день. Следующий урок — завтра.")
         ).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Новый урок" })).toBeInTheDocument();
     });
@@ -303,7 +303,7 @@ describe("RealChatView", () => {
 
         // ARCHITECT: полоса сцены — три блока: кто ведёт, цель с правилом и остаток сообщений; счётчиков слов
         // и ходов в ней больше нет (§ ТЗ-8).
-        expect(await screen.findByText("сообщений осталось")).toBeInTheDocument();
+        expect(await screen.findByText("Сообщений осталось на сегодня:")).toBeInTheDocument();
         expect(screen.getByText("7")).toBeInTheDocument();
         expect(screen.queryByText(/Употреблено/)).not.toBeInTheDocument();
         expect(screen.queryByText(/Показано/)).not.toBeInTheDocument();

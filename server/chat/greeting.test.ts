@@ -95,9 +95,8 @@ describe("открывающее задание", () => {
 // ARCHITECT: первое сообщение урока одно: приветствие и открывающий вопрос сцены живут в одной реплике, поэтому
 // второго сообщения с followUp нет — вставку в БД проверяет chat.test.ts (§ ТЗ-9).
 describe("одно первое сообщение урока", () => {
-    it("content несёт приветствие и открывающий вопрос, а opening.task — вопрос сцены", () => {
+    it("content несёт приветствие, теорию и первое задание по выбранному правилу", () => {
         const scene = pickSeed(0, []);
-        const opening = SCENE_OPENINGS[scene.id];
         const greeting = buildLessonGreeting({
             tutor: TUTOR,
             mode: "speaking",
@@ -110,10 +109,14 @@ describe("одно первое сообщение урока", () => {
         expect(greeting.content).toContain(
             buildGreeting({ tutor: TUTOR, mode: "speaking", locale: "ru", plan: PLAN })
         );
-        expect(greeting.content).toContain(opening?.en ?? "");
-        expect(greeting.opening.task).toBe(opening?.en);
-        expect(greeting.opening.translation).toBe(opening?.ru);
-        expect(greeting.opening.example).toBe("");
+        expect(greeting.content).toContain(greeting.opening.task);
+        expect(greeting.opening.task).toContain("Present Simple");
+        expect(greeting.opening.translation).toMatch(/[а-я]/i);
+        expect(greeting.opening.example).toBe("I check the time every day.");
+        expect(greeting.opening.theory?.explanation).toContain("привычках");
+        expect(greeting.content.indexOf(greeting.opening.theory!.explanation)).toBeLessThan(
+            greeting.content.indexOf(greeting.opening.task)
+        );
     });
 
     it("английская локаль не даёт перевода открывающего вопроса", () => {
@@ -128,6 +131,6 @@ describe("одно первое сообщение урока", () => {
         });
 
         expect(greeting.opening.translation).toBeNull();
-        expect(greeting.content).toContain(SCENE_OPENINGS[scene.id]?.en ?? "");
+        expect(greeting.content).toContain(greeting.opening.task);
     });
 });

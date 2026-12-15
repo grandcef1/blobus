@@ -136,6 +136,7 @@ export function TutorPresence({
             <PresenceWave
                 mode={pose.state === "thinking" ? "off" : pose.rings}
                 isStatic={ringsStatic}
+                color={bodyColor}
                 tutor={tutor}
             />
             {pose.state === "thinking" && (

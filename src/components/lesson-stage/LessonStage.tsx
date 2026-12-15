@@ -17,6 +17,8 @@ import type { StageCardsModel } from "@/components/lesson-stage/StageCards";
 import { StageProgress } from "@/components/lesson-stage/StageProgress";
 import { TranslateToggle } from "@/components/lesson-stage/TranslateToggle";
 import { TutorPresence } from "@/components/lesson-stage/TutorPresence";
+import { TheoryCard } from "@/components/lesson-stage/TheoryCard";
+import type { ChatRuleTheory } from "@/api/chat";
 import type { StageDto, StageTutorEvent } from "@/lib/lesson-stage/contract";
 import { resolveStagePose } from "@/lib/lesson-stage/pose";
 import type { ActiveCard, StagePhase, TransientState } from "@/lib/lesson-stage/pose";
@@ -25,6 +27,8 @@ import { cn } from "@/lib/utils";
 import type { Blobatar as BlobatarData } from "@/types/blobatar";
 
 export interface LessonStageProps {
+    readonly theory?: ChatRuleTheory;
+    readonly theoryRule?: string;
     readonly stage: StageDto | null;
     readonly tutor: Pick<BlobatarData, "name" | "traits">;
     /** Реплика репетитора: последний серверный текст или первое задание урока. */
@@ -43,6 +47,8 @@ export interface LessonStageProps {
     readonly terminal: boolean;
     /** Действие урока в пути: кнопки финала заблокированы до смены плана. */
     readonly busy: boolean;
+    readonly lessonQuota?: "daily" | "monthly" | null;
+    readonly studentText?: string;
     readonly onOpenHistory: () => void;
     readonly onNewLesson: () => void;
     readonly onSwitchTutor: () => void;
@@ -158,17 +164,24 @@ function TutorTask({
     readonly task: string | null;
     readonly taskTranslation: string | null;
 }) {
+    const { t } = useTranslation("chat");
+
     if (task === null) return null;
 
     return (
-        <div className="mt-2 text-pretty text-sm leading-relaxed text-[#f0f0f5]/75 md:text-base">
-            <p>{task}</p>
+        <div className="mt-2 rounded-2xl border border-white/5 bg-white/[0.02] p-2.5 text-pretty md:mt-4 md:p-4">
+            <p className="mb-1 text-xs text-[#f0f0f5]/50 md:mb-2">{t("task.label")}</p>
+            <p className="text-base font-medium leading-snug text-[#f0f0f5] md:text-lg md:leading-relaxed">
+                {task}
+            </p>
             {taskTranslation !== null && <TranslateToggle text={taskTranslation} />}
         </div>
     );
 }
 
 export function LessonStage({
+    theory,
+    theoryRule = "",
     stage,
     tutor,
     tutorLine,
@@ -181,6 +194,8 @@ export function LessonStage({
     visible,
     terminal,
     busy,
+    lessonQuota = null,
+    studentText,
     onOpenHistory,
     onNewLesson,
     onSwitchTutor,
@@ -208,11 +223,20 @@ export function LessonStage({
     // учеником — пока он читает выше (ручной скролл вверх), сцена стоит на месте.
     const scrollRef = useRef<HTMLDivElement | null>(null);
     const userReadsAbove = useRef(false);
+    const columnRef = useRef<HTMLDivElement | null>(null);
+    const columnReadsAbove = useRef(false);
     const readIdleTimer = useRef<number | null>(null);
     const lastScrollTop = useRef(0);
     // Последний показанный ход сцены: реплика + число карточек. Первый кадр лишь запоминается.
-    const lastSceneTurn = useRef<{ readonly line: string; readonly cards: number } | null>(null);
-    const stageCardCount = stage?.cards.length ?? 0;
+    const lastSceneTurn = useRef<{ readonly line: string; readonly cards: string } | null>(null);
+    const stageCardCount = JSON.stringify([
+        cards.sourceId,
+        stage?.cards,
+        task,
+        taskTranslation,
+        stage?.annotation,
+        dismissedKeys,
+    ]);
 
     const handleSceneScroll = (): void => {
         const node = scrollRef.current;
@@ -260,13 +284,45 @@ export function LessonStage({
 
         lastSceneTurn.current = turn;
 
-        if (isFirstScene || userReadsAbove.current) return;
+        if ((isFirstScene && node.scrollHeight <= node.clientHeight) || userReadsAbove.current)
+            return;
 
         node.scrollTo?.({
             top: node.scrollHeight,
             behavior: reducedMotion ? "auto" : "smooth",
         });
     }, [tutorLine, stageCardCount, reducedMotion]);
+
+    useEffect(() => {
+        const node = columnRef.current;
+        if (node === null || node.scrollHeight <= node.clientHeight || columnReadsAbove.current)
+            return;
+        node.scrollTo?.({ top: node.scrollHeight, behavior: reducedMotion ? "auto" : "smooth" });
+    }, [stageCardCount, lessonQuota, reducedMotion]);
+
+    // Отложенный контент (перевод, смена карточки, клавиатура) может создать прокрутку уже после рендера.
+    useEffect(() => {
+        if (typeof ResizeObserver === "undefined") return;
+        const observers: ResizeObserver[] = [];
+        for (const [node, reading] of [
+            [scrollRef.current, userReadsAbove],
+            [columnRef.current, columnReadsAbove],
+        ] as const) {
+            if (!node) continue;
+            const observer = new ResizeObserver(() => {
+                if (!reading.current && node.scrollHeight > node.clientHeight) {
+                    node.scrollTo?.({
+                        top: node.scrollHeight,
+                        behavior: reducedMotion ? "auto" : "smooth",
+                    });
+                }
+            });
+            observer.observe(node);
+            for (const child of node.children) observer.observe(child);
+            observers.push(observer);
+        }
+        return () => observers.forEach((observer) => observer.disconnect());
+    }, [stageCardCount, tutorLine, isLoading, terminal, reducedMotion, isDesktop]);
 
     // ARCHITECT: у сцены нет скелетона: состояние загрузки — сам репетитор в покое (project-rules §3.8).
     if (isLoading)
@@ -352,6 +408,20 @@ export function LessonStage({
             >
                 {t("wrap.newLesson")}
             </button>
+            {lessonQuota !== null && (
+                <p
+                    role="status"
+                    className="rounded-xl border border-white/5 p-4 text-sm leading-relaxed text-[#f0f0f5]/70"
+                >
+                    {t(lessonQuota === "monthly" ? "quota.monthlyLesson" : "quota.dailyLesson")}{" "}
+                    <Link
+                        to="/app/billing"
+                        className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-[#f0f0f5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                    >
+                        {t("quota.plans")}
+                    </Link>
+                </p>
+            )}
             <Link
                 to="/app/vocabulary"
                 data-testid="stage-vocabulary-link"
@@ -392,12 +462,14 @@ export function LessonStage({
                 {tutorLine !== "" && (
                     <div aria-live="polite" className="w-full max-w-prose text-left">
                         <ReplyLines text={tutorLine} />
+                        {theory !== undefined && <TheoryCard theory={theory} rule={theoryRule} />}
                         <TutorTask task={visibleTask} taskTranslation={visibleTranslation} />
                     </div>
                 )}
 
                 {tutorLine === "" && visibleTask !== null && (
                     <div aria-live="polite" className="w-full max-w-prose text-left">
+                        {theory !== undefined && <TheoryCard theory={theory} rule={theoryRule} />}
                         <TutorTask task={visibleTask} taskTranslation={visibleTranslation} />
                     </div>
                 )}
@@ -410,7 +482,7 @@ export function LessonStage({
     }
 
     return (
-        <div className="flex min-h-0 flex-1 flex-col gap-4 px-3 py-4 md:px-6 md:pt-[94px] lg:gap-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 py-1 md:px-6 md:py-4 md:pt-[94px] lg:gap-6">
             {/* ARCHITECT: на desktop верхний отступ = кромка полосы 8 + её высота 78 + зазор 8 = 94: полоса
                 вынесена из потока (fixed), и сцена начинается сразу под ней. На mobile отступ прежний (py-4),
                 потому что полоса стоит в контенте и задаёт высоту сама. */}
@@ -426,21 +498,26 @@ export function LessonStage({
 
             <div
                 className={cn(
-                    "grid min-h-0 flex-1 grid-cols-1 gap-4 lg:gap-6",
+                    "grid min-h-0 flex-1 grid-cols-1 gap-2 lg:gap-6",
                     columnVisible && "lg:grid-cols-3"
                 )}
             >
                 <div
-                    ref={scrollRef}
-                    onScroll={handleSceneScroll}
+                    ref={columnVisible && !isDesktop ? undefined : scrollRef}
+                    onScroll={columnVisible && !isDesktop ? undefined : handleSceneScroll}
                     className={cn(
                         "thin-scroll flex min-h-0 flex-col items-center overflow-y-auto",
-                        columnVisible && "lg:col-span-2"
+                        columnVisible && "max-lg:overflow-hidden lg:col-span-2"
                     )}
                 >
                     {/* ARCHITECT: содержимое центрируется через my-auto: когда места мало, оно прижимается к
                         верху и прокручивается, а не наезжает на полосу (§ ТЗ-18). */}
-                    <div className="my-auto flex w-full flex-col items-center py-2">
+                    <div
+                        className={cn(
+                            "my-auto flex w-full flex-col items-center py-2",
+                            columnVisible && "max-lg:h-full max-lg:min-h-0 max-lg:py-0"
+                        )}
+                    >
                         {/* ARCHITECT: одна ось центра персонажа и реплики: без карточек и с карточками персонаж
                             стоит по центру колонки сцены, а колонка карточек встаёт справа (§ ТЗ-16). */}
                         {/* ARCHITECT: значения дублируют SIZES из tokens, произвольные dvh неизбежны
@@ -449,7 +526,7 @@ export function LessonStage({
                             className={cn(
                                 "flex justify-center",
                                 columnVisible
-                                    ? "h-[36dvh] lg:h-[42dvh] lg:max-h-[400px]"
+                                    ? "max-lg:h-[clamp(48px,32%,124px)] max-lg:shrink-0 lg:h-[42dvh] lg:max-h-[400px]"
                                     : "h-[36dvh] lg:h-[56dvh] lg:max-h-[520px]"
                             )}
                         >
@@ -463,21 +540,20 @@ export function LessonStage({
                         </div>
 
                         <div
+                            ref={columnVisible && !isDesktop ? scrollRef : undefined}
+                            onScroll={columnVisible && !isDesktop ? handleSceneScroll : undefined}
                             aria-live="polite"
-                            className="mt-5 w-full max-w-prose text-left lg:mt-6"
+                            className={cn(
+                                "mt-5 w-full min-w-0 max-w-prose text-left lg:mt-6",
+                                columnVisible &&
+                                    "thin-scroll max-lg:mt-0 max-lg:overflow-y-auto max-lg:[&>p]:text-sm max-lg:[&>p]:leading-snug"
+                            )}
                         >
                             <ReplyLines text={tutorLine} />
+                            {theory !== undefined && (
+                                <TheoryCard theory={theory} rule={theoryRule} />
+                            )}
                             <TutorTask task={visibleTask} taskTranslation={visibleTranslation} />
-                        </div>
-
-                        {/* ARCHITECT: фраза ученика под репликой, над колонкой карточек; источник — серверная
-                            аннотация, клиент текст не реконструирует. */}
-                        <div className="mt-1 w-full max-w-prose">
-                            <StudentAnnotation
-                                annotation={stage.annotation}
-                                onFocusCorrection={setFocusedCorrectionId}
-                                reducedMotion={reducedMotion}
-                            />
                         </div>
                     </div>
                 </div>
@@ -488,8 +564,14 @@ export function LessonStage({
                     отделяет сцену от колонки: desktop — вертикальная линия слева, mobile — горизонтальная сверху. */}
                 {columnVisible && (
                     <div
+                        ref={columnRef}
+                        onScroll={(event) => {
+                            const node = event.currentTarget;
+                            columnReadsAbove.current =
+                                node.scrollHeight - node.clientHeight - node.scrollTop > 24;
+                        }}
                         data-testid="stage-cards-column"
-                        className="relative flex min-h-0 max-h-[46dvh] flex-col pt-4 lg:col-span-1 lg:max-h-none lg:max-w-md lg:pl-6"
+                        className="thin-scroll relative flex min-h-0 max-h-[27dvh] flex-col overflow-y-auto pt-2 lg:pt-4 lg:col-span-1 lg:max-h-none lg:max-w-md lg:pl-6 [&>div]:shrink-0 [&>div]:flex-none [&>div]:overflow-visible"
                     >
                         <span
                             aria-hidden="true"
@@ -516,6 +598,20 @@ export function LessonStage({
                     </div>
                 )}
             </div>
+            {!terminal && (
+                <div className="mx-auto w-full max-w-3xl shrink-0">
+                    <StudentAnnotation
+                        annotation={
+                            (studentText && stage.annotation?.text !== studentText
+                                ? null
+                                : stage.annotation) ??
+                            (studentText ? { text: studentText, spans: [] } : null)
+                        }
+                        onFocusCorrection={setFocusedCorrectionId}
+                        reducedMotion={reducedMotion}
+                    />
+                </div>
+            )}
         </div>
     );
 }

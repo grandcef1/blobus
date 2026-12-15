@@ -1,8 +1,7 @@
-// ARCHITECT: волна-контур за персонажем: одна волосяная эхо-копия силуэта репетитора. Блобатар
-// рендерится библиотекой с включённой анимацией, а заливка снимается CSS-правилами .presence-echo
-// (index.css): контур дышит в покое и в listening, в thinking расходится и гаснет. Только transform и
-// opacity — волна не должна читаться как спиннер загрузки (stage-spec §6). Числа живут в tokens.ts и не
-// хардкодятся.
+// ARCHITECT: единый контур альфа-канала библиотечного силуэта без внутренних швов деталей.
+// Transform и opacity сохраняют дыхание и travel из stage-spec §6.
+
+import { useId } from "react";
 
 import { motion } from "framer-motion";
 import { Blobatar } from "@blobatar/react";
@@ -11,13 +10,15 @@ import type { Blobatar as BlobatarData } from "@/types/blobatar";
 import { WAVE } from "@/lib/lesson-stage/tokens";
 
 export interface PresenceWaveProps {
+    readonly color?: string;
     readonly mode: "off" | "listening" | "thinking";
     readonly isStatic: boolean;
     readonly tutor: Pick<BlobatarData, "name" | "traits">;
 }
 
-export function PresenceWave({ mode, isStatic, tutor }: PresenceWaveProps) {
-    // ARCHITECT: контур силуэта берётся тем же рендером библиотеки, заливка снята CSS, поэтому форма
+export function PresenceWave({ mode, isStatic, tutor, color = "currentColor" }: PresenceWaveProps) {
+    const outlineId = useId();
+    // ARCHITECT: морфология объединённого альфа-канала исключает внутренние швы деталей: форма
     // волны всегда совпадает с телом. Дыхание несёт присутствие (покой и listening), travel несёт
     // думание (thinking).
     const travel = mode === "thinking" && !isStatic;
@@ -61,12 +62,41 @@ export function PresenceWave({ mode, isStatic, tutor }: PresenceWaveProps) {
             animate={animate}
             transition={transition}
         >
-            <Blobatar
-                animate="hover"
-                name={tutor.name}
-                traits={tutor.traits}
-                className="presence-echo size-full"
-            />
+            <svg viewBox="0 0 100 100" className="size-full overflow-visible" aria-hidden="true">
+                <defs>
+                    <filter
+                        id={outlineId}
+                        x="-20%"
+                        y="-20%"
+                        width="140%"
+                        height="140%"
+                        colorInterpolationFilters="sRGB"
+                    >
+                        <feMorphology
+                            in="SourceAlpha"
+                            operator="dilate"
+                            radius="0.2"
+                            result="expanded"
+                        />
+                        <feComposite
+                            in="expanded"
+                            in2="SourceAlpha"
+                            operator="out"
+                            result="outline"
+                        />
+                        <feFlood floodColor={color} result="color" />
+                        <feComposite in="color" in2="outline" operator="in" />
+                    </filter>
+                </defs>
+                <foreignObject width="100" height="100" filter={`url(#${outlineId})`}>
+                    <Blobatar
+                        animate="hover"
+                        name={tutor.name}
+                        traits={tutor.traits}
+                        className="size-full [&_.mo-eyes]:hidden"
+                    />
+                </foreignObject>
+            </svg>
         </motion.div>
     );
 }

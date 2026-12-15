@@ -1,4 +1,5 @@
 import type { LessonLevel, LessonMode, PlanLocale } from "./lessonPlan.ts";
+import { rulePractice } from "./ruleTheory.ts";
 
 type Localized = readonly [en: string, ru: string, es: string];
 type SceneBeat = readonly [en: string, ru: string, es: string, exampleAction: string];
@@ -744,6 +745,8 @@ const PATTERN_ACTIVITIES: ReadonlyMap<string, Activity> = new Map([
 ]);
 
 interface LessonActivityContext {
+    readonly opening?: boolean;
+    readonly rule?: string;
     readonly seed: string;
     readonly seedPosition: number;
     readonly mode: LessonMode;
@@ -781,6 +784,22 @@ export function lessonActivity(context: LessonActivityContext): LessonActivity {
     const episode = Math.floor(offset / TURNS_PER_BEAT);
     const beats = SCENE_BEATS[context.seed] ?? SCENE_BEATS.airport;
     const beat = beats[episode] ?? beats[2];
+    const practiceTurn = context.opening ? 1 : context.turnIndex + 1;
+    const focused = rulePractice(context.rule ?? "", "en", practiceTurn, beat[0]);
+    if (focused !== null)
+        return {
+            frame: focused.task,
+            frameTranslation:
+                context.locale === "en"
+                    ? null
+                    : rulePractice(
+                          context.rule ?? "",
+                          context.locale,
+                          practiceTurn,
+                          beat[LOCALE_INDEX[context.locale]]
+                      )!.task,
+            example: focused.example,
+        };
     const beginner = context.level === "A1" || context.level === "A2";
     // Один грамматический паттерн на эпизод оставляет время на остальные задания.
     const patternActivity =

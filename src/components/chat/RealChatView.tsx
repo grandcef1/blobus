@@ -190,6 +190,9 @@ export function RealChatView() {
 
     // ARCHITECT: панель финала показывает серверные факты: закрытый урок или достигнутую цель. Клиент их не
     // выводит из ленты, поэтому финал у сцены ровно один.
+    const lastStudent = [...chat.messages]
+        .reverse()
+        .find((message) => message.role === "user" || message.opening);
     const isTerminal = chat.isLessonClosed || chat.wrapOffer;
     const cards = buildStageCards(
         chat.messages,
@@ -223,6 +226,8 @@ export function RealChatView() {
                 tutorLine={chat.tutorLine}
                 task={chat.tutorTask}
                 taskTranslation={chat.tutorTaskTranslation}
+                theory={chat.tutorTheory}
+                theoryRule={chat.plan?.rule}
                 cards={cards}
                 isAwaiting={chat.isStreaming}
                 isLoading={chat.isLoading}
@@ -230,6 +235,8 @@ export function RealChatView() {
                 visible
                 terminal={isTerminal}
                 busy={busy}
+                lessonQuota={chat.lessonQuota}
+                studentText={lastStudent?.role === "user" ? lastStudent.content : undefined}
                 onOpenHistory={() => setHistoryOpen(true)}
                 onNewLesson={() => runLessonAction(chat.startLesson)}
                 onSwitchTutor={() => setPickerOpen(true)}
@@ -241,7 +248,7 @@ export function RealChatView() {
                 скрыт. */}
             {/* ARCHITECT: исчерпанная квота урока — тихая строка со ссылкой на подписку. Она стоит ВНЕ условия
                 терминала: именно в финале видно, почему «Новый урок» может не сработать (§ ТЗ-15, ТЗ-23). */}
-            {chat.lessonQuota !== null && (
+            {!isTerminal && chat.lessonQuota !== null && (
                 <p
                     aria-live="polite"
                     className="shrink-0 px-3 pt-2 text-xs text-[#f0f0f5]/50 md:px-6"

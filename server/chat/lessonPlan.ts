@@ -393,7 +393,7 @@ export function toLessonPlanDto(plan: LessonPlan, state: LessonState | null): Le
     const wordsDone =
         state === null
             ? plan.usedWords.length
-            : state.words.filter((word) => word.status !== "hidden").length;
+            : state.words.filter((word) => word.cardShown ?? word.status !== "hidden").length;
 
     return {
         goal: plan.goal,

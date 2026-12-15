@@ -36,6 +36,7 @@ import type { EnhancedChatSession } from "@/types/session";
 
 /** Сообщение ленты чата: реплика, карточки ответа и профиль голоса репетитора (у реплики ученика его нет). */
 export interface ChatFeedMessage {
+    readonly tutorId?: string | null;
     readonly id: string;
     readonly role: "user" | "assistant";
     readonly content: string;
@@ -70,6 +71,7 @@ export type ChatErrorKind = "limit" | "stream";
 export type LessonQuotaNotice = "daily" | "monthly";
 
 interface ChatCommon {
+    readonly tutorTheory?: ChatOpening["theory"];
     /** Идентификатор сообщения с активной задачей; null, когда задача закрыта. */
     readonly pendingMessageId: string | null;
     readonly isStreaming: boolean;
@@ -814,6 +816,7 @@ function useRealChat(sessionId: string): RealChatResult {
                     role: message.role,
                     content: message.content,
                     cards: message.cards,
+                    tutorId: message.tutorId ?? null,
                     voiceId: message.voiceId,
                     task: message.task,
                     taskTranslation: message.taskTranslation,
@@ -974,6 +977,7 @@ function useRealChat(sessionId: string): RealChatResult {
                                       quiz: reply.quiz,
                                       vocabWord: reply.vocabWord,
                                   },
+                                  tutorId: reply.tutorId ?? null,
                                   voiceId: reply.voiceId,
                                   task: reply.task ?? null,
                                   taskTranslation: reply.taskTranslation ?? null,
@@ -1032,6 +1036,7 @@ function useRealChat(sessionId: string): RealChatResult {
                                     role: "assistant",
                                     content: followUpText,
                                     cards: null,
+                                    tutorId: reply.tutorId ?? null,
                                     voiceId: reply.voiceId,
                                     task: null,
                                     taskTranslation: null,
@@ -1180,6 +1185,9 @@ function useRealChat(sessionId: string): RealChatResult {
                             id: crypto.randomUUID(),
                             role: "assistant",
                             content: released,
+                            tutorId:
+                                previous.messages.find((message) => message.serverId === serverId)
+                                    ?.tutorId ?? null,
                             cards: null,
                             // ARCHITECT: голос берётся у реплики с заданием: вторая часть хода принадлежит тому
                             // же репетитору.
@@ -1321,7 +1329,8 @@ function useRealChat(sessionId: string): RealChatResult {
     );
 
     const live = withSession(state, sessionId);
-    const opening = live.messages.find((message) => message.opening != null)?.opening ?? null;
+    const opening =
+        [...live.messages].reverse().find((message) => message.opening != null)?.opening ?? null;
     // ARCHITECT: последняя серверная реплика ассистента: текст уже очищен сервером, клиент его не сочиняет.
     const lastAssistant = live.messages.reduce<ChatFeedMessage | null>(
         (found, message) =>
@@ -1336,9 +1345,16 @@ function useRealChat(sessionId: string): RealChatResult {
         live.pendingMessageId === null
             ? lastAssistant
             : (live.messages.find((message) => message.serverId === live.pendingMessageId) ?? null);
-    const tutorTask = taskMessage?.task ?? null;
-    const tutorTaskTranslation = taskMessage?.taskTranslation ?? null;
-    const tutorLine = lastAssistant?.content === tutorTask ? "" : (lastAssistant?.content ?? "");
+    const tutorTask = taskMessage?.task ?? taskMessage?.opening?.task ?? null;
+    const tutorTaskTranslation =
+        taskMessage?.taskTranslation ?? taskMessage?.opening?.translation ?? null;
+    const tutorTheory = lastAssistant?.opening?.theory;
+    const tutorLine =
+        tutorTheory !== undefined || lastAssistant?.content === tutorTask
+            ? ""
+            : lastAssistant?.opening && tutorTask && lastAssistant.content.includes(tutorTask)
+              ? lastAssistant.content.split(tutorTask)[0]!.trim()
+              : (lastAssistant?.content ?? "");
     // ARCHITECT: до первого хода серверного stage нет — стартовый кадр строится из серверного plan. Карточка
     // знакомства для старта не обязательна: пустой сцены не бывает, пока есть план урока (§ старт не пустой).
     const stage =
@@ -1368,6 +1384,7 @@ function useRealChat(sessionId: string): RealChatResult {
         tutorLine,
         tutorTask,
         tutorTaskTranslation,
+        tutorTheory,
         lessons: live.lessons,
         wrapOffer: live.wrapOffer,
         // ARCHITECT: закрытие урока — серверный признак плана: клиент не выводит его из последнего сообщения.

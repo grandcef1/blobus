@@ -1,3 +1,4 @@
+import { withQuizTranslation } from "../chat/quizTranslation.ts";
 // ARCHITECT: роутер чата — единственный вход модели: сообщение принимается только от владельца сессии,
 // уровень берётся из placement_results, квота — из entitlements, а карточки и usage пишутся в
 // messages.payload. Клиент не присылает ни userId, ни уровень, ни план, ни персонажа (§16.2).
@@ -10,7 +11,7 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 
 import { createOpenRouterClient } from "../ai/openrouter.ts";
-import type { AiClient } from "../ai/openrouter.ts";
+import type { AiClient, AiReply } from "../ai/openrouter.ts";
 import {
     createInMemoryTokenCache,
     requireVerifiedUser,
@@ -72,6 +73,7 @@ import {
     openTaskTranslation,
     patternQuiz,
     producedWordIn,
+    wasIntroduced,
     producedWordViews,
     quizSentenceOf,
     quizTrace,
@@ -396,6 +398,8 @@ function storedQuiz(payload: unknown): Quiz | null {
 }
 
 interface ChatHistory {
+    readonly activities: Map<string, { prompt: string; translation: string | null }>;
+    readonly openingId: string | null;
     readonly messages: ChatHistoryMessage[];
     /** Викторина последнего ответа: с ней сверяется ответ, который клиент прислал со следующим ходом. */
     readonly lastQuiz: Quiz | null;
@@ -464,7 +468,14 @@ async function readHistory(
     const lessonIds = (lessons.data ?? []).map((row) => row.id);
 
     if (lessonIds.length === 0)
-        return { messages: [], lastQuiz: null, quizId: null, greetingId: null };
+        return {
+            activities: new Map(),
+            openingId: null,
+            messages: [],
+            lastQuiz: null,
+            quizId: null,
+            greetingId: null,
+        };
 
     const messages = await client
         .from("messages")
@@ -484,11 +495,35 @@ async function readHistory(
     const ordered = orderHistoryAsc(parsed.data);
     let lastQuiz: Quiz | null = null;
     let quizId: string | null = null;
+    const activities: ChatHistory["activities"] = new Map();
+    let openingId: string | null = null;
 
     for (const row of ordered) {
         if (row.role !== "assistant") continue;
 
         const quiz = storedQuiz(row.payload);
+
+        const payload = z
+            .object({
+                task: z.string().optional(),
+                taskTranslation: z.string().nullish(),
+                opening: z
+                    .object({ task: z.string(), translation: z.string().nullish() })
+                    .nullish(),
+            })
+            .safeParse(row.payload);
+        const info = payload.success ? payload.data : null;
+        const prompt = info?.task ?? quiz?.prompt ?? info?.opening?.task;
+        if (info?.opening) openingId = row.id;
+        if (prompt)
+            activities.set(row.id, {
+                prompt,
+                translation:
+                    quiz?.translation ??
+                    info?.taskTranslation ??
+                    info?.opening?.translation ??
+                    null,
+            });
 
         if (quiz !== null) {
             lastQuiz = quiz;
@@ -499,6 +534,8 @@ async function readHistory(
     const first = ordered[0];
 
     return {
+        activities,
+        openingId,
         messages: ordered.map((row, index) => {
             // Задание видно ученику отдельно от реплики. В историю модели оно входит как данные ассистента.
             const payload = row.payload;
@@ -906,8 +943,15 @@ export async function startNextLesson(
         });
         opening = buildOpening({ sceneId: scene.seed, level, locale });
     }
-    const document =
-        opening === "" ? { plan, state: scene } : { plan, state: { ...scene, opening } };
+    const greeting = buildLessonGreeting({
+        tutor: input.tutor,
+        mode: input.mode,
+        locale,
+        plan,
+        sceneId: scene.seed,
+        level,
+    });
+    const document = { plan, state: { ...scene, opening: greeting.opening.task || opening } };
     const created = await client
         .from("lessons")
         .insert({
@@ -926,19 +970,17 @@ export async function startNextLesson(
 
     // ARCHITECT: приветствие и opening помечены так же, как в сессии: opening сортируется после приветствия,
     // а карточка знакомства остаётся первым сообщением нового урока (§ ТЗ-4).
-    const greeting = buildLessonGreeting({
-        tutor: input.tutor,
-        mode: input.mode,
-        locale,
-        plan,
-        sceneId: scene.seed,
-        level,
-    });
     const inserted = await client.from("messages").insert({
         lesson_id: lesson.data.id,
         role: "assistant",
         content: greeting.content,
-        payload: { voiceId: input.tutor.voiceId, opening: greeting.opening },
+        payload: {
+            tutorId: input.tutor.id,
+            voiceId: input.tutor.voiceId,
+            opening: greeting.opening,
+            task: greeting.opening.task,
+            taskTranslation: greeting.opening.translation,
+        },
     });
 
     if (inserted.error !== null) throw inserted.error;
@@ -1147,9 +1189,10 @@ function headerCounters(
     const words = state?.words ?? [];
 
     return {
-        wordsIntroduced: words.filter((word) => word.status !== "hidden").length,
+        wordsIntroduced: words.filter(wasIntroduced).length,
         wordsTotal: words.length,
-        wordsProduced: words.filter((word) => word.status === "produced").length,
+        wordsProduced: words.filter((word) => wasIntroduced(word) && word.status === "produced")
+            .length,
         messagesLeft,
         // ARCHITECT: лимита сообщений в БД нет — дневной остаток не ограничивает подпись ходов.
         turnsLeft:
@@ -1157,6 +1200,88 @@ function headerCounters(
                 ? 0
                 : lessonTurnsLeft(state, messagesLeft ?? Number.POSITIVE_INFINITY, budgetLeft),
     };
+}
+
+function assessReply(
+    reply: AiReply,
+    message: string,
+    explanationLocale: ExplanationLocale,
+    autoCorrection: boolean,
+    quizRequired: boolean
+) {
+    const extracted =
+        reply.cardsJson === null
+            ? extractCardsFromText(reply.text)
+            : { text: reply.text, cardsJson: reply.cardsJson };
+    const outcome = resolveCards(extracted.cardsJson, message, quizRequired);
+
+    // ARCHITECT: карточки — best-effort: ни отсутствие маркера, ни битый JSON не делают ответ битым,
+    // текст репетитора сохраняется и уходит клиенту. Причина отбрасывания пишется одной строкой лога
+    // без самого JSON и без текста сообщения (§16.7, §16.8, §16.11).
+    if (outcome.kind === "dropped")
+        console.log(
+            JSON.stringify({
+                level: "info",
+                msg: "chat.cards_dropped",
+                reason: outcome.reason,
+            })
+        );
+
+    const cards = outcome.kind === "cards" ? outcome.cards : null;
+    // ARCHITECT: правки по русскому тексту не разбираем: карточка исправления в ходу не создаётся.
+    // ARCHITECT: правки модели — недоверенный вывод: сервер режет их на значимые фрагменты со
+    // смещениями и отбрасывает незначимое (регистр, пунктуация, строчная i) и выдуманное. Делается это
+    // до сохранения и до отдачи клиенту, поэтому в ленте и в карточке один и тот же фрагмент (§ ТЗ-9).
+    // ARCHITECT: серверный fallback правок: блок карточек модель могла не вернуть или прислать битым —
+    // тогда correctedMessage вытаскивается из сырого JSON, и разбор ошибки всё равно строится диффом (§ ТЗ-22).
+    const salvaged = cards === null ? salvageCorrectedMessage(extracted.cardsJson) : null;
+    const correctedSource = cards?.correctedMessage ?? salvaged;
+    // ARCHITECT: выключенная автокоррекция гасит правки на сервере: correctedMessage модели не доверяем,
+    // поэтому карточек правок, ошибки правила и паттерна нет (§ ТЗ-30).
+    const built = !autoCorrection
+        ? null
+        : buildCorrections(
+              message,
+              correctedSource,
+              cards?.corrections ?? salvageCorrectionHints(extracted.cardsJson, message),
+              explanationLocale
+          );
+    const fragments = built?.fragments ?? [];
+    const corrections = fragments.map((fragment) => ({
+        fragment: fragment.before,
+        rule: fragment.rule,
+        examples: [fragment.after],
+        kind: "error" as const,
+        errorType: fragment.errorType,
+        start: fragment.start,
+        end: fragment.end,
+    }));
+    const errorCorrection = fragments[0] ?? null;
+    const hasError = errorCorrection !== null;
+
+    return { cards, extracted, correctedSource, built, corrections, errorCorrection, hasError };
+}
+
+async function accountReply(service: ServiceClient, userId: string, reply: AiReply) {
+    const usage = {
+        promptTokens: reply.usage.promptTokens,
+        completionTokens: reply.usage.completionTokens,
+        model: reply.model,
+    };
+    const tokens = usage.promptTokens + usage.completionTokens;
+
+    // ARCHITECT: расход пишется до сохранения сообщений: если месячный агрегат не записался,
+    // история не должна получить пару, за которую сервис не учёл расход.
+    if (tokens > 0) {
+        const recorded = await service.rpc("record_ai_tokens", {
+            p_user_id: userId,
+            p_tokens: tokens,
+        });
+
+        if (recorded.error !== null) throw recorded.error;
+    }
+
+    return { usage, tokens };
 }
 
 export function createChatRouter(options: {
@@ -1692,11 +1817,16 @@ export function createChatRouter(options: {
         // промпт этого же хода; флаг модели доедет следующему ходу через состояние (§ канон ТЗ-7).
         // ARCHITECT: сигнал модерации прошлого хода (редирект запретной темы, смена задания от модели) доходит до
         // промпта следующего хода через state.moderation: сигнал модели приходит после сборки её же промпта (§ ТЗ-28).
-        const directives = turnDirectives(state, turnsLeft, {
-            ...state.moderation,
-            changeTask: state.moderation.changeTask || verdict.changeTask,
-            meta: verdict.meta,
-        });
+        const directives = turnDirectives(
+            state,
+            turnsLeft,
+            {
+                ...state.moderation,
+                changeTask: state.moderation.changeTask || verdict.changeTask,
+                meta: verdict.meta,
+            },
+            lesson.plan.rule
+        );
         // ARCHITECT: ход паузы и ход запретной темы обслуживает сервер: модель не вызывается вовсе, поэтому
         // токенов нет, а квота сообщения расходуется. Модерация урок не закрывает — он продолжается (§ канон).
         if ((pauseTurn || redirectTurn) && !directives.wrap) {
@@ -1792,6 +1922,7 @@ export function createChatRouter(options: {
                     payload: {
                         cards,
                         usage: { promptTokens: 0, completionTokens: 0, model: "server" },
+                        tutorId: tutor.id,
                         voiceId: tutor.voiceId,
                     },
                 },
@@ -1861,6 +1992,7 @@ export function createChatRouter(options: {
                 pending: pendingView(nextState.pendingTask),
                 reveal: null,
                 words: [],
+                tutorId: tutor.id,
                 voiceId: tutor.voiceId,
                 stage,
                 trace,
@@ -1875,13 +2007,93 @@ export function createChatRouter(options: {
             return;
         }
 
-        // ARCHITECT: итоговый ход обслуживает сервер: модель не вызывается, токенов нет, текст — детерминированные
-        // строки по локали. Слова уходят блоком, а closed считает applyTurn: финал закрывает урок с первого раза.
+        const pendingActivity = state.pendingTask;
+        const currentId =
+            pendingActivity?.messageId ??
+            (history.activities.size === 1 ? history.openingId : null);
+        const active = currentId ? history.activities.get(currentId) : null;
+        const question = pendingActivity?.prompt ?? active?.prompt;
+        const promptHistory = selectHistory(history.messages);
+        if (question && !promptHistory.at(-1)?.content.includes(question)) {
+            promptHistory.push({
+                role: "assistant",
+                content:
+                    "[Current activity, context only] " + JSON.stringify(question.slice(0, 600)),
+            });
+        }
+        const translateQuestion =
+            Boolean(question) &&
+            /(?:переведи(?:те)?(?: мне)?(?: этот| последний| свой| твой)? (?:вопрос|задание|его)|перевод (?:вопроса|задания)|не (?:понял[аи]?|понимаю) (?:твой |этот )?(?:вопрос|задание)|translate (?:the |your |this )?(?:question|task)|traduce (?:la )?(?:pregunta|tarea))/iu.test(
+                message
+            );
+        const help =
+            translateQuestion ||
+            /(?:что (?:значит|означает)|как (?:будет|сказать)|what does .+ mean|qué significa)/iu.test(
+                message
+            );
+        const taskBefore =
+            pendingActivity ??
+            (help && currentId && question ? openTask(currentId, question) : null);
+        const translation = translateQuestion ? active?.translation : null;
         if (directives.wrap) {
             const replyId = randomUUID();
-            const nextPlan = advancePlan(lesson.plan, { studentMessage: message, hasError: false });
-            // ARCHITECT: финал не глухой: если ученик ответил на викторину, её итог засчитывается и попадает в
-            // текст, а служебный вопрос получает строку про новый урок (§ канон ТЗ-27).
+            const evaluate =
+                taskBefore?.kind === "open" &&
+                !help &&
+                !verdict.meta &&
+                !pauseTurn &&
+                !redirectTurn &&
+                !isMostlyCyrillic(message) &&
+                reserve.data.messages_remaining > 0 &&
+                tokensMonth < limits.monthlyBudget;
+            const finalReply = evaluate
+                ? await ai
+                      .streamReply(
+                          {
+                              systemPrompt:
+                                  buildSystemPrompt({
+                                      tutor,
+                                      mode: sessionRow.data.mode,
+                                      level: placementRow.data.level,
+                                      explanationLocale,
+                                      autoCorrection: preferences.data.autoCorrection,
+                                      history: history.messages,
+                                      message,
+                                      plan: lesson.plan,
+                                      activity: activityAt(lesson.plan),
+                                      perk: perkFor(lesson.plan),
+                                      lesson: directives,
+                                      turn: {
+                                          phase: state.phase,
+                                          task: taskBefore,
+                                          cyrillic: false,
+                                          start: false,
+                                      },
+                                  }) +
+                                  "\nПроверь последний ответ на текущее задание. Дай короткую конкретную обратную связь. Без вопросов, новых заданий, слов, прощания и викторины. Верни correctedMessage по обычным правилам.",
+                              history: promptHistory,
+                              message,
+                          },
+                          () => {}
+                      )
+                      .catch(() => null)
+                : null;
+            const result = finalReply
+                ? assessReply(
+                      finalReply,
+                      message,
+                      explanationLocale,
+                      preferences.data.autoCorrection,
+                      false
+                  )
+                : null;
+            const { usage, tokens } = finalReply
+                ? await accountReply(service, userId, finalReply)
+                : { usage: { promptTokens: 0, completionTokens: 0, model: "server" }, tokens: 0 };
+            const corrections = result?.corrections ?? [];
+            const error = result?.errorCorrection;
+            const hasError = error != null;
+            const nextPlan = advancePlan(lesson.plan, { studentMessage: message, hasError });
             const pendingBefore = state.pendingTask;
             const quizCorrectWrap =
                 pendingBefore !== null &&
@@ -1894,26 +2106,27 @@ export function createChatRouter(options: {
             const advanced = applyTurn(state, {
                 message,
                 previousMessage: previousMessageOf(history.messages),
-                hasError: false,
-                errorType: null,
+                hasError,
+                unevaluated: quizCorrectWrap === null && !result?.correctedSource,
+                errorType: error?.errorType ?? null,
                 quizCorrect: quizCorrectWrap,
                 introducedWord: null,
                 recognizedWord:
                     quizCorrectWrap === true ? quizWordIn(state.words, history.lastQuiz) : null,
-                producedWord: producedWordIn(state.words, message),
-                pattern: null,
+                producedWord: help ? null : producedWordIn(state.words, message),
+                pattern: error ? patternOf(error, result?.correctedSource ?? null) : null,
                 quizSentence: null,
-                tokens: 0,
+                tokens,
                 turnsLeft: turnsLeftFor({
                     messagesRemaining: reserve.data.messages_remaining,
-                    tokensMonth,
+                    tokensMonth: tokensMonth + tokens,
                     recent: state.recent_contexts,
                     targetTurns: state.target_turns,
                     turnIndex: state.turn_index,
                     monthlyBudget: limits.monthlyBudget,
                 }),
                 dailyRemaining: reserve.data.messages_remaining,
-                budgetLeft: limits.monthlyBudget - tokensMonth,
+                budgetLeft: limits.monthlyBudget - tokensMonth - tokens,
             });
             // ARCHITECT: тема следующего урока считается на момент финала: фактическая освоенность текущего урока и
             // история прошлых занятий, а не обещание карты на старте (§ ТЗ-31). История читается сервисным
@@ -1943,12 +2156,39 @@ export function createChatRouter(options: {
                 closeTask(advanced)
             );
             const wrappedWords = producedWordViews(nextState);
-            const replyText = wrapReply(
-                explanationLocale,
-                quizCorrectWrap,
-                revealText(history.lastQuiz),
-                verdict.meta
-            );
+            const reaction = result
+                ? sanitizeTutorProse(
+                      tutorReaction(
+                          stripFieldLabels(result.extracted.text),
+                          [question ?? "", directives.frame],
+                          directives.example
+                      ),
+                      null,
+                      explanationLocale
+                  ).reply
+                : "";
+            const feedback = error
+                ? corrections
+                      .map((c) => c.fragment + " → " + c.examples[0] + ". " + c.rule)
+                      .join("\n")
+                : (translation ??
+                  (reaction && !NEUTRAL_LINES.some((line) => line === reaction)
+                      ? reaction
+                      : evaluate
+                        ? {
+                              ru: "Не удалось проверить последний ответ.",
+                              en: "I couldn’t check the last answer.",
+                              es: "No pude revisar la última respuesta.",
+                          }[explanationLocale]
+                        : ""));
+            const replyText =
+                (feedback ? feedback + "\n\n" : "") +
+                wrapReply(
+                    explanationLocale,
+                    quizCorrectWrap,
+                    revealText(history.lastQuiz),
+                    verdict.meta
+                );
             // ARCHITECT: модерация итогового хода считается так же, как обычного: пауза ставится на третьем
             // оскорблении подряд, а текст ответа остаётся серверными строками финала (§ ТЗ-6, шаг 0).
             const cooldownUntil = pauseTurn
@@ -1961,7 +2201,7 @@ export function createChatRouter(options: {
                     cooldownUntil,
                 });
             const cards: Omit<ChatCards, "correctedMessage"> = {
-                corrections: [],
+                corrections,
                 quiz: null,
                 vocabWord: null,
                 followUp: null,
@@ -1982,7 +2222,8 @@ export function createChatRouter(options: {
                     content: replyText.slice(0, MESSAGE_MAX_CHARS),
                     payload: {
                         cards,
-                        usage: { promptTokens: 0, completionTokens: 0, model: "server" },
+                        usage,
+                        tutorId: tutor.id,
                         voiceId: tutor.voiceId,
                         words: wrappedWords,
                     },
@@ -1997,7 +2238,7 @@ export function createChatRouter(options: {
 
             res.flushHeaders();
 
-            const budgetLeft = Math.max(0, limits.monthlyBudget - tokensMonth);
+            const budgetLeft = Math.max(0, limits.monthlyBudget - tokensMonth - tokens);
             const counters = headerCounters(nextState, reserve.data.messages_remaining, budgetLeft);
             const trace: TurnTrace = {
                 stage: directives.stage,
@@ -2021,7 +2262,7 @@ export function createChatRouter(options: {
                     rule: lesson.plan.rule,
                     messagesLeft: reserve.data.messages_remaining,
                     studentText: message,
-                    corrections: [],
+                    corrections,
                     quiz: null,
                     vocabWord: null,
                     pendingTask: nextState.pendingTask,
@@ -2042,7 +2283,7 @@ export function createChatRouter(options: {
                 task: null,
                 taskTranslation: null,
                 followUp: null,
-                corrections: [],
+                corrections,
                 quiz: null,
                 vocabWord: null,
                 plan: toLessonPlanDto(nextPlanWithTopic, nextState),
@@ -2052,13 +2293,12 @@ export function createChatRouter(options: {
                 pending: pendingView(nextState.pendingTask),
                 reveal: null,
                 words: wrappedWords,
+                tutorId: tutor.id,
                 voiceId: tutor.voiceId,
                 stage,
                 trace,
                 usage: {
-                    promptTokens: 0,
-                    completionTokens: 0,
-                    model: "server",
+                    ...usage,
                     messagesRemaining: reserve.data.messages_remaining,
                 },
             });
@@ -2066,7 +2306,7 @@ export function createChatRouter(options: {
             return;
         }
         // (§спец. 5).
-        const cyrillic = isMostlyCyrillic(message);
+        const cyrillic = help || isMostlyCyrillic(message);
         // Планируем переход до генерации: незакрытая карточка и новый шаг взаимоисключающие.
         const offTopic = isOffTopic(message);
         const quizCorrect =
@@ -2076,7 +2316,6 @@ export function createChatRouter(options: {
             state.pendingTask.messageId !== history.quizId
                 ? null
                 : verifyQuizAnswer(history.lastQuiz, parsed.data.quizAnswer);
-        const taskBefore = state.pendingTask;
         const attempt =
             taskBefore !== null && taskBefore.kind === "quiz" && quizCorrect !== null && !cyrillic
                 ? judgeQuiz(history.lastQuiz, parsed.data.quizAnswer ?? "", taskBefore.attempts)
@@ -2087,6 +2326,7 @@ export function createChatRouter(options: {
         const openGaveUp =
             taskBefore !== null &&
             taskBefore.kind === "open" &&
+            !help &&
             offTopic &&
             taskBefore.attempts + 1 >= MAX_OPEN_ATTEMPTS;
         const openSatisfied =
@@ -2121,7 +2361,6 @@ export function createChatRouter(options: {
                 start: startOfSession,
             },
         });
-        const promptHistory = selectHistory(history.messages);
 
         // ARCHITECT: заголовки SSE выставляются до первого кадра: статус ошибки после начала потока уже не
         // отправить, поэтому все отказы проверены выше, а ошибки потока идут событием error.
@@ -2142,31 +2381,46 @@ export function createChatRouter(options: {
 
         try {
             // ARCHITECT: согласно ТЗ-2b - НЕ пробрасывать сырые дельты. Вся обработка после полного ответа.
-            const reply = await ai.streamReply(
-                { systemPrompt, history: promptHistory, message, signal: abort.signal },
-                () => {} // ТЗ-2b: игнорируем дельты, только для совместимости с интерфейсом
-            );
+            const reply =
+                translation && !verdict.insult
+                    ? {
+                          text: translation,
+                          cardsJson: null,
+                          model: "server",
+                          usage: { promptTokens: 0, completionTokens: 0 },
+                      }
+                    : await ai.streamReply(
+                          {
+                              systemPrompt:
+                                  systemPrompt +
+                                  (translateQuestion
+                                      ? "\nПереведи на язык объяснений только текущее задание из контекста. Сохрани пропуски. Не решай его."
+                                      : help
+                                        ? "\nОбъясни запрошенные слова в контексте текущего вопроса. Не меняй задание."
+                                        : ""),
+                              history: promptHistory,
+                              message,
+                              signal: abort.signal,
+                          },
+                          () => {} // ТЗ-2b: игнорируем дельты, только для совместимости с интерфейсом
+                      );
             // ARCHITECT: маркера нет — ответ всё равно проходит через extractCardsFromText: модель иногда вываливает
             // JSON карточек обычным текстом, и он не должен попасть ни в ленту, ни в сохранённое сообщение.
-            const extracted =
-                reply.cardsJson === null
-                    ? extractCardsFromText(reply.text)
-                    : { text: reply.text, cardsJson: reply.cardsJson };
-            const outcome = resolveCards(extracted.cardsJson, message, directives.quizRequired);
-
-            // ARCHITECT: карточки — best-effort: ни отсутствие маркера, ни битый JSON не делают ответ битым,
-            // текст репетитора сохраняется и уходит клиенту. Причина отбрасывания пишется одной строкой лога
-            // без самого JSON и без текста сообщения (§16.7, §16.8, §16.11).
-            if (outcome.kind === "dropped")
-                console.log(
-                    JSON.stringify({
-                        level: "info",
-                        msg: "chat.cards_dropped",
-                        reason: outcome.reason,
-                    })
-                );
-
-            const cards = outcome.kind === "cards" ? outcome.cards : null;
+            const {
+                cards,
+                extracted,
+                correctedSource,
+                built,
+                corrections,
+                errorCorrection,
+                hasError,
+            } = assessReply(
+                reply,
+                message,
+                explanationLocale,
+                !cyrillic && preferences.data.autoCorrection,
+                directives.quizRequired
+            );
             // ARCHITECT: модельный сигнал safety недоверенный и только добавляет срабатывание к серверному
             // лексикону. Предупреждение о паузе добавляет сервер, а не модель: строка детерминирована и
             // локализована, поэтому грубость видна ученику даже при молчащей модели (§ канон ТЗ-7).
@@ -2202,56 +2456,7 @@ export function createChatRouter(options: {
                     cooldownUntil,
                 });
 
-            const usage = {
-                promptTokens: reply.usage.promptTokens,
-                completionTokens: reply.usage.completionTokens,
-                model: reply.model,
-            };
-            const tokens = usage.promptTokens + usage.completionTokens;
-
-            // ARCHITECT: расход пишется до сохранения сообщений: если месячный агрегат не записался,
-            // история не должна получить пару, за которую сервис не учёл расход.
-            if (tokens > 0) {
-                const recorded = await service.rpc("record_ai_tokens", {
-                    p_user_id: userId,
-                    p_tokens: tokens,
-                });
-
-                if (recorded.error !== null) throw recorded.error;
-            }
-
-            // ARCHITECT: правки по русскому тексту не разбираем: карточка исправления в ходу не создаётся.
-            // ARCHITECT: правки модели — недоверенный вывод: сервер режет их на значимые фрагменты со
-            // смещениями и отбрасывает незначимое (регистр, пунктуация, строчная i) и выдуманное. Делается это
-            // до сохранения и до отдачи клиенту, поэтому в ленте и в карточке один и тот же фрагмент (§ ТЗ-9).
-            // ARCHITECT: серверный fallback правок: блок карточек модель могла не вернуть или прислать битым —
-            // тогда correctedMessage вытаскивается из сырого JSON, и разбор ошибки всё равно строится диффом (§ ТЗ-22).
-            const salvaged = cards === null ? salvageCorrectedMessage(extracted.cardsJson) : null;
-            const correctedSource = cards?.correctedMessage ?? salvaged;
-            // ARCHITECT: выключенная автокоррекция гасит правки на сервере: correctedMessage модели не доверяем,
-            // поэтому карточек правок, ошибки правила и паттерна нет (§ ТЗ-30).
-            const built =
-                cyrillic || preferences.data.autoCorrection === false
-                    ? null
-                    : buildCorrections(
-                          message,
-                          correctedSource,
-                          cards?.corrections ??
-                              salvageCorrectionHints(extracted.cardsJson, message),
-                          explanationLocale
-                      );
-            const fragments = built?.fragments ?? [];
-            const corrections = fragments.map((fragment) => ({
-                fragment: fragment.before,
-                rule: fragment.rule,
-                examples: [fragment.after],
-                kind: "error" as const,
-                errorType: fragment.errorType,
-                start: fragment.start,
-                end: fragment.end,
-            }));
-            const errorCorrection = fragments[0] ?? null;
-            const hasError = errorCorrection !== null;
+            const { tokens, usage } = await accountReply(service, userId, reply);
             // ARCHITECT: на ходу с ошибкой по правилу слово не вводится: исключение — FINAL, где переносить
             // слово уже некуда (§спец. 5).
             const wordGate = !hasError || directives.pacing === "FINAL";
@@ -2336,8 +2541,10 @@ export function createChatRouter(options: {
                     : null;
             // ARCHITECT: упрощённый повтор — это та же задача: карточка проще, а задача остаётся открытой.
             // Отпущенная вторая часть уже сама по себе новое задание, поэтому карточку в этом ходу не выдаём.
-            const shownQuiz: Quiz | null =
-                released !== null ? null : (attempt?.simplified ?? (blocked ? null : requiredCard));
+            const shownQuiz: Quiz | null = withQuizTranslation(
+                released !== null ? null : (attempt?.simplified ?? (blocked ? null : requiredCard)),
+                explanationLocale
+            );
             // ARCHITECT: эхо задания, карточки и рамки вырезается из прозы до сохранения и до отдачи: текст
             // задания живёт только в карточке или в серверной строке урока (§спец. 6, §16.8, § ТЗ-9).
             replyText = withoutTaskEcho(replyText, shownQuiz);
@@ -2378,6 +2585,10 @@ export function createChatRouter(options: {
                         explanationLocale
                     ];
             }
+            if (translateQuestion && !notice && !verdictAfter.insult)
+                replyText =
+                    translation ??
+                    (stripFieldLabels(extracted.text).trim().slice(0, 600) || replyText);
             const addedVocabWord =
                 shownWord !== null && wordInText(shownWord.term, replyText)
                     ? await addVocabWord(service, userId, shownWord)
@@ -2400,6 +2611,7 @@ export function createChatRouter(options: {
                 message,
                 previousMessage: previousMessageOf(history.messages),
                 hasError,
+                unevaluated: help,
                 errorType,
                 quizCorrect,
                 // ARCHITECT: статус introduced ставится только за реально показанную карточку: если слово не
@@ -2407,7 +2619,7 @@ export function createChatRouter(options: {
                 introducedWord: addedVocabWord && quizWord !== null ? quizWord.word : null,
                 recognizedWord:
                     quizCorrect === true ? quizWordIn(state.words, history.lastQuiz) : null,
-                producedWord: producedWordIn(state.words, message),
+                producedWord: help ? null : producedWordIn(state.words, message),
                 pattern,
                 // ARCHITECT: флаги модерации достанутся следующему ходу: сигнал модели приходит после сборки её
                 // промпта, поэтому директива редиректа и смены задания применяется следующим ходом (§ канон).
@@ -2448,7 +2660,7 @@ export function createChatRouter(options: {
                     : taskBefore !== null && taskBefore.kind === "open"
                       ? // ARCHITECT: открытая задача закрывается сама после третьего не-ответа (§спец. 4): её
                         // счётчик растёт и на свободном тексте — это не попытка викторины.
-                        withPendingTask(advanced, withAttempt(taskBefore))
+                        withPendingTask(advanced, help ? taskBefore : withAttempt(taskBefore))
                       : attempt !== null && !attempt.done
                         ? bumpTaskAttempts(advanced, attempt.attempts)
                         : advanced
@@ -2491,10 +2703,11 @@ export function createChatRouter(options: {
                 cards: Omit<ChatCards, "correctedMessage">;
                 usage: typeof usage;
                 voiceId: string;
+                tutorId: string;
                 words?: LessonWordView[];
                 task?: string;
                 taskTranslation?: string;
-            } = { cards: payloadCards, usage, voiceId: tutor.voiceId };
+            } = { cards: payloadCards, usage, tutorId: tutor.id, voiceId: tutor.voiceId };
 
             if (wrappedWords.length > 0) replyPayload.words = wrappedWords;
 
@@ -2604,6 +2817,7 @@ export function createChatRouter(options: {
             // ARCHITECT: trace уходит клиенту аддитивным полем done: контракт не меняется, поле только добавляется.
             const done: ChatDonePayload & { readonly trace: TurnTrace } & {
                 readonly stage?: StageDto;
+                readonly tutorId: string;
             } = {
                 reply: replyText,
                 // ARCHITECT: задание и перевод уходят отдельными полями: проза репетитора — только реакция
@@ -2627,6 +2841,7 @@ export function createChatRouter(options: {
                 // ARCHITECT: блок слов итогового хода: слово, значение и статус. До WRAP целевые слова наружу
                 // не уходят — в этом и единственный момент, когда список раскрывается (§16.6).
                 words: wrappedWords,
+                tutorId: tutor.id,
                 voiceId: tutor.voiceId,
                 trace,
                 stage,

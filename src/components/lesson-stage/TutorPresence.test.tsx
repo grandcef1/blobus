@@ -90,6 +90,21 @@ function pose(state: StageState, overrides: Partial<PoseOutput> = {}): PoseOutpu
 }
 
 describe("TutorPresence", () => {
+    it("строит единую наружную обводку из альфа-канала силуэта", () => {
+        const { getByTestId } = render(
+            <TutorPresence tutor={TUTOR} pose={pose("idle")} reducedMotion visible />
+        );
+        const wave = getByTestId("presence-wave");
+        expect(wave.querySelector("feMorphology")).toHaveAttribute("in", "SourceAlpha");
+        expect(wave.querySelector("feMorphology")).toHaveAttribute("operator", "dilate");
+        expect(wave.querySelector('feComposite[operator="out"]')).toHaveAttribute(
+            "in2",
+            "SourceAlpha"
+        );
+        expect(wave.querySelector("foreignObject")).toHaveAttribute("filter");
+        expect(wave.querySelector(".presence-echo")).toBeNull();
+    });
+
     it("рендерится в каждом состоянии сцены", () => {
         for (const state of STATES) {
             const { container, unmount } = render(

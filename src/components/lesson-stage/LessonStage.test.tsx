@@ -153,7 +153,8 @@ function stage(
     cards: StageCardsModel,
     tutorLine: string,
     reducedMotion = false,
-    terminal = false
+    terminal = false,
+    theory?: ChatOpening["theory"]
 ) {
     return (
         // ARCHITECT: ссылка «К словам» живёт в Router: без него Link бросил бы ошибку контекста.
@@ -162,6 +163,8 @@ function stage(
                 stage={stageDto}
                 tutor={TUTOR}
                 tutorLine={tutorLine}
+                theory={theory}
+                theoryRule={stageDto.progress.rule}
                 task={null}
                 taskTranslation={null}
                 cards={cards}
@@ -193,6 +196,17 @@ beforeEach(() => {
 });
 
 describe("LessonStage", () => {
+    it("показывает теорию на первом экране и убирает её со следующего хода", () => {
+        const theory = {
+            explanation: "Важен результат сейчас.",
+            formula: "have / has + past participle",
+            examples: ["I have just finished."],
+        };
+        const view = render(stage(NO_CARDS_STAGE, NO_CARDS, "", false, false, theory));
+        expect(screen.getByText(theory.explanation)).toBeVisible();
+        view.rerender(stage(NO_CARDS_STAGE, NO_CARDS, "Next task."));
+        expect(screen.queryByText(theory.explanation)).toBeNull();
+    });
     it("рендерит реплику в aria-live регионе", () => {
         render(stage(NO_CARDS_STAGE, NO_CARDS, "Hello there"));
 

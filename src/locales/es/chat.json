@@ -12,8 +12,12 @@
   "notice": {
     "quotaReset": "Límite de mensajes renovado: empezó un nuevo día."
   },
+  "task": {
+    "label": "Tarea"
+  },
   "quota": {
-    "dailyLesson": "Una lección al día. La siguiente, mañana.",
+    "plans": "Ver planes",
+    "dailyLesson": "Free incluye una lección al día. La próxima estará disponible mañana.",
     "monthlyLesson": "Las lecciones del mes se agotaron. Continúa con una suscripción."
   },
   "plan": {
@@ -158,7 +162,7 @@
     "wordsProduced": "Usadas {{count}}",
     "turnsLeft": "Turnos de lección: {{count}}",
     "messagesLeft": "Mensajes hoy: {{count}}",
-    "messagesRemaining": "mensajes restantes"
+    "messagesRemaining": "Mensajes restantes hoy:"
   },
   "quiz": {
     "invitation": "Prueba el ejercicio.",

@@ -12,8 +12,12 @@
   "notice": {
     "quotaReset": "Message limit refreshed: a new day started."
   },
+  "task": {
+    "label": "Task"
+  },
   "quota": {
-    "dailyLesson": "One lesson a day. Next one tomorrow.",
+    "plans": "View plans",
+    "dailyLesson": "Free includes one lesson a day. Your next lesson is available tomorrow.",
     "monthlyLesson": "This month's lessons are used up. Continue with a subscription."
   },
   "plan": {
@@ -158,7 +162,7 @@
     "wordsProduced": "Used {{count}}",
     "turnsLeft": "Lesson turns left: {{count}}",
     "messagesLeft": "Messages today: {{count}}",
-    "messagesRemaining": "messages left"
+    "messagesRemaining": "Messages left today:"
   },
   "quiz": {
     "invitation": "Try the exercise.",

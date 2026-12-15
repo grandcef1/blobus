@@ -31,6 +31,8 @@ import {
     normalizeQuizAmbiguity,
     openTaskText,
     openTaskTranslation,
+    producedWordIn,
+    wrapSummary,
     pacingFor,
     patternQuiz,
     quizSentenceOf,
@@ -1306,8 +1308,9 @@ describe("открытая задача по режиму", () => {
         expect(openTaskTranslation(directives, "ru")).toBe(directives.frameTranslation);
         expect(openTaskTranslation(directives, "ru")).not.toBeNull();
 
-        // B1 перевода не получает, а английская локаль не даёт его даже на A1: taskTranslation тогда null.
-        expect(openTaskTranslation(turnDirectives(stateAt(20), 20), "ru")).toBeNull();
+        const advanced = turnDirectives(stateAt(20), 20);
+        expect(openTaskTranslation(advanced, "ru")).toBe(advanced.frameTranslation);
+        expect(advanced.frameTranslation).not.toBeNull();
         expect(openTaskTranslation(directives, "en")).toBeNull();
     });
 });
@@ -1676,5 +1679,26 @@ describe("ревизия и паттерн открытой ошибки", () =>
 
         expect(parsed?.rule.open_error).toEqual({ type: "form", count: 2, pattern: null });
         expect(turnDirectives(parsed ?? state, 20).closeArgument).toBe(false);
+    });
+});
+
+it("не приписывает слову без карточки введение и употребление", () => {
+    const state = stateAt(1);
+    const word = { ...state.words[0]!, word: "decision", status: "hidden" as const };
+    const text = "I made a decision.";
+    expect(producedWordIn([word], text)).toBeNull();
+    const recognized = applyTurn({ ...state, words: [word] }, turn({ recognizedWord: word.word }));
+    expect(recognized.words[0]?.status).toBe("recognized");
+    expect(wrapSummary(recognized)).toMatchObject({
+        introduced: 0,
+        produced: 0,
+        producedWords: [],
+    });
+    const shown = applyTurn({ ...state, words: [word] }, turn({ introducedWord: word.word }));
+    const used = applyTurn(shown, turn({ producedWord: producedWordIn(shown.words, text) }));
+    expect(wrapSummary(used)).toMatchObject({
+        introduced: 1,
+        produced: 1,
+        producedWords: [{ word: "decision" }],
     });
 });

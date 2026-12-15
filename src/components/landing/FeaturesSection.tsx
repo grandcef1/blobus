@@ -319,11 +319,12 @@ type Mode = (typeof MODES)[number];
 interface ModeTileProps {
     mode: Mode;
     index: number;
+    selected: boolean;
+    onSelect: () => void;
 }
 
-function ModeTile({ mode, index }: ModeTileProps) {
+function ModeTile({ mode, index, selected, onSelect }: ModeTileProps) {
     const { t } = useTranslation("landing");
-    const isPopular = mode.badgeKey !== null;
 
     return (
         <motion.li
@@ -331,39 +332,46 @@ function ModeTile({ mode, index }: ModeTileProps) {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, amount: 0.3 }}
             transition={{ duration: 0.4, ease: "easeOut", delay: 0.15 + index * 0.08 }}
-            className={`flex flex-col justify-between gap-3 rounded-2xl border px-4 py-3.5 backdrop-blur-sm transition-colors duration-300 ${
-                isPopular
-                    ? "border-white/20 bg-white/[0.06] hover:border-white/30"
-                    : "border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]"
-            }`}
         >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-                <span className="text-sm font-semibold leading-snug text-[#f0f0f5]">
-                    {t(mode.labelKey)}
-                </span>
-                {mode.badgeKey && (
-                    <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-1">
-                        <span
-                            className="h-1.5 w-1.5 rounded-full bg-[#f0f0f5]"
-                            aria-hidden="true"
-                        />
-                        <span className="whitespace-nowrap text-[9px] font-medium text-[#f0f0f5]">
-                            {t(mode.badgeKey)}
-                        </span>
+            <button
+                type="button"
+                aria-pressed={selected}
+                onClick={onSelect}
+                className={`flex size-full cursor-pointer flex-col justify-between text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60 gap-3 rounded-2xl border px-4 py-3.5 backdrop-blur-sm transition-colors duration-300 ${
+                    selected
+                        ? "border-white/20 bg-white/[0.06] hover:border-white/30"
+                        : "border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]"
+                }`}
+            >
+                <span className="flex flex-wrap items-start justify-between gap-2">
+                    <span className="text-sm font-semibold leading-snug text-[#f0f0f5]">
+                        {t(mode.labelKey)}
                     </span>
-                )}
-            </div>
-            <div className="flex items-end justify-between gap-2">
-                <span className="text-xs text-[#f0f0f5]/50">{t(mode.hintKey)}</span>
-                <span className="text-[10px] tabular-nums text-[#f0f0f5]/25" aria-hidden="true">
-                    {String(index + 1).padStart(2, "0")}
+                    {mode.badgeKey && (
+                        <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-1">
+                            <span
+                                className="h-1.5 w-1.5 rounded-full bg-[#f0f0f5]"
+                                aria-hidden="true"
+                            />
+                            <span className="whitespace-nowrap text-[9px] font-medium text-[#f0f0f5]">
+                                {t(mode.badgeKey)}
+                            </span>
+                        </span>
+                    )}
                 </span>
-            </div>
+                <span className="flex items-end justify-between gap-2">
+                    <span className="text-xs text-[#f0f0f5]/50">{t(mode.hintKey)}</span>
+                    <span className="text-[10px] tabular-nums text-[#f0f0f5]/25" aria-hidden="true">
+                        {String(index + 1).padStart(2, "0")}
+                    </span>
+                </span>
+            </button>
         </motion.li>
     );
 }
 
 function ModeShowcase() {
+    const [selected, setSelected] = useState<Mode["id"]>("interview");
     const { t } = useTranslation("landing");
 
     return (
@@ -372,7 +380,13 @@ function ModeShowcase() {
             className="grid h-full grid-cols-1 gap-3 sm:grid-cols-2"
         >
             {MODES.map((mode, index) => (
-                <ModeTile key={mode.id} mode={mode} index={index} />
+                <ModeTile
+                    key={mode.id}
+                    mode={mode}
+                    index={index}
+                    selected={selected === mode.id}
+                    onSelect={() => setSelected(mode.id)}
+                />
             ))}
         </ul>
     );

@@ -395,15 +395,39 @@ describe("LessonStage", () => {
         expect(screen.getByTestId("stage-cards-column")).toContainElement(vocabulary);
     });
 
-    it("сводка финала показывает все введённые слова и не считает ходы", () => {
+    it("сводка финала показывает введённые слова и закрепляет два частых правила со счётчиками", () => {
         render(stage(STAGE, FINAL_CARDS, "That is the lesson", false, true));
 
         expect(screen.getByText("store")).toBeInTheDocument();
         expect(screen.getByText("morning")).toBeInTheDocument();
         expect(screen.getByText("yesterday")).toBeInTheDocument();
-        // ARCHITECT: счётчик ходов и блок частых ошибок из сводки убраны (ТЗ-23).
         expect(screen.getByText("Введено 3 · употреблено 1")).toBeInTheDocument();
         expect(screen.queryByText("Частые ошибки")).toBeNull();
+        expect(screen.getByText("Повторить")).toBeInTheDocument();
+        expect(screen.getByText("go → went")).toBeInTheDocument();
+        expect(screen.getByText("Ошибок — 2")).toBeInTheDocument();
+        expect(screen.getByText("Закрепи правило: составь с ним фразу.")).toBeInTheDocument();
+    });
+
+    it("в блоке закрепления показывает только два значимых правила в порядке частоты", () => {
+        const cards: StageCardsModel = {
+            ...FINAL_CARDS,
+            summary: {
+                ...FINAL_CARDS.summary!,
+                topErrors: [
+                    { rule: "first", count: 1 },
+                    { rule: "second", count: 4 },
+                    { rule: "zero", count: 0 },
+                ],
+            },
+        };
+
+        render(stage(STAGE, cards, "That is the lesson", false, true));
+
+        expect(screen.getByText("second")).toBeInTheDocument();
+        expect(screen.getByText("Ошибок — 4")).toBeInTheDocument();
+        expect(screen.getByText("first")).toBeInTheDocument();
+        expect(screen.queryByText("zero")).toBeNull();
     });
 
     it("полоса прогресса: флажок на треке вместо линии", () => {

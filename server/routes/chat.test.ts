@@ -1068,6 +1068,54 @@ describe("POST /api/chat", () => {
         });
     }, 30_000);
 
+    it("сохраняет правку при невалидном quiz и продолжает разговор по завершённому заданию", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            openRouterReply = () =>
+                sseResponse([
+                    rawReply("You went to the cinema.", {
+                        corrections: VALID_CARDS.corrections,
+                        quiz: { type: "unknown" },
+                    }),
+                ]);
+            const first = doneOf(await (await sendMessage(app, me.jar, me.sessionId)).text());
+            expect(first).toMatchObject({
+                corrections: [{ fragment: "I go to", examples: ["I went to"] }],
+                pending: { kind: "quiz" },
+            });
+            const answer = await answerQuiz(
+                app,
+                me.jar,
+                first.messageId,
+                "She watched TV last night"
+            );
+            expect(answer.status).toBe(200);
+            const { task } = (await answer.json()) as { task: string };
+            const restored = await getJson(app.baseUrl, chatHistoryPath(me.sessionId), me.jar);
+            expect(await restored.json()).toMatchObject({
+                pending: { kind: "open", messageId: first.messageId },
+                stage: { expects: "text" },
+                messages: expect.arrayContaining([
+                    expect.objectContaining({
+                        id: first.messageId,
+                        payload: expect.objectContaining({ task }),
+                    }),
+                ]),
+            });
+            expect(task).toContain("yesterday");
+            openRouterReply = () => sseResponse([rawReply("That sounds fun.", CLEAN_CARDS)]);
+            await (
+                await sendMessage(app, me.jar, me.sessionId, "I played tennis yesterday.")
+            ).text();
+            const sent = sentBodies[1]?.messages as readonly { role: string; content: string }[];
+            expect(sent[0]?.content).not.toContain("Активная задача ещё открыта");
+            expect(sent.some((row) => row.role === "assistant" && row.content.includes(task))).toBe(
+                true
+            );
+            expect((await dbUsage(me.id)).messages_used).toBe(2);
+        });
+    }, 60_000);
+
     it("14: серверный fallback правок — битый блок карточек не теряет разбор ошибки", async () => {
         await withApp(async (app) => {
             const me = await userWithSession(app.baseUrl);
@@ -2219,6 +2267,12 @@ describe("POST /api/chat", () => {
                     };
 
                     expect(answered.status).toBe(200);
+                    expect(payload).toMatchObject({ task: "Tell me one thing you did yesterday." });
+                    expect((await dbLessonState(me.sessionId))?.pendingTask).toMatchObject({
+                        kind: "open",
+                        messageId: first.messageId,
+                        prompt: "Tell me one thing you did yesterday.",
+                    });
                     expect(payload.correct).toBe(true);
                     // ARCHITECT: отпускать нечего: вторая часть хода серверная, released всегда null (§ ТЗ-9).
                     expect(payload.released).toBeNull();
@@ -2287,6 +2341,10 @@ describe("POST /api/chat", () => {
                     // ARCHITECT: попытки исчерпаны: сервер раскрывает верный ответ сборки, а отпускать нечего —
                     // вторая часть хода серверная (§ ТЗ-9).
                     expect(last.reveal).toBe("She watched TV last night.");
+                    expect(last).toMatchObject({
+                        task: expect.stringContaining("She watched TV last night."),
+                    });
+                    expect(last).toMatchObject({ task: expect.stringContaining("yesterday") });
                     expect(last.released).toBeNull();
                 });
             }, 60_000);
@@ -3452,6 +3510,19 @@ describe("старт нового урока и продление", () => {
                 ).text()
             );
 
+            const restored = await getJson(app.baseUrl, chatHistoryPath(me.sessionId), me.jar);
+            expect(await restored.json()).toMatchObject({
+                stage: {
+                    tutorEvent: "wrap",
+                    expects: "none",
+                    cards: [
+                        {
+                            kind: "wrap",
+                            summary: { topErrors: [{ rule: "Past Simple", count: 1 }] },
+                        },
+                    ],
+                },
+            });
             expect(wrap.reply).toContain("Верно, это засчитано.");
             expect(wrap.reply).toContain("Урок завершён.");
 

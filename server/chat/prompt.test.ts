@@ -130,6 +130,26 @@ describe("согласованность промпта и движка", () => 
         expect(text).not.toContain("Активной задачи нет");
     });
 
+    it("не требует второе задание или слово при незакрытой задаче даже в S2", () => {
+        const state = stateAt(12, { stage: "S2", turn_index: 1 });
+        const lesson = {
+            ...turnDirectives(state, 12),
+            quizRequired: true,
+            wordDue: true,
+            nextWord: state.words[0]!,
+        };
+        const blocked = prompt(lesson, OPEN_TASK);
+        expect(blocked).not.toContain("Ход обязан нести викторину типа");
+        expect(blocked).not.toContain("обязательно употреби");
+        expect(blocked).not.toContain("Пример ответа для задания");
+        expect(blocked).not.toContain("Describe your morning.");
+        const ready = prompt(lesson, IDLE_TURN);
+        expect(ready).toContain("Ход обязан нести викторину типа");
+        expect(ready).toContain("обязательно употреби");
+        expect(ready).toContain("examples[0]");
+        expect(ready).not.toContain("явным вопросом в прозе");
+    });
+
     it("служебный вопрос требует прямого ответа в прозе", () => {
         const text = prompt(
             turnDirectives(stateAt(3), 3, { redirect: false, changeTask: false, meta: true }),

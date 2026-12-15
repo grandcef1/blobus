@@ -146,6 +146,30 @@ describe("streamChatReply", () => {
         expect(result.reveal).toBeNull();
     });
 
+    it("читает следующее открытое задание и проверяет форму его перевода", async () => {
+        apiFetchMock.mockResolvedValue({
+            correct: true,
+            quiz: null,
+            released: null,
+            reveal: null,
+            task: "Write one more sentence.",
+            taskTranslation: "Напиши ещё одно предложение.",
+        });
+        const { sendQuizAnswer } = await import("@/api/chat");
+        const input = { messageId: MESSAGE_ID, answer: "b" };
+
+        await expect(sendQuizAnswer(input)).resolves.toMatchObject({
+            task: "Write one more sentence.",
+            taskTranslation: "Напиши ещё одно предложение.",
+        });
+
+        apiFetchMock.mockResolvedValue({ correct: true, task: null, taskTranslation: ["wrong"] });
+        await expect(sendQuizAnswer(input)).resolves.toMatchObject({
+            task: null,
+            taskTranslation: null,
+        });
+    });
+
     it("2.2 держит кадр, разрезанный на два чанка", async () => {
         const done =
             'event: done\ndata: {"reply":"Hello","corrections":[],"quiz":null,"vocabWord":null,"usage":' +
@@ -307,7 +331,7 @@ describe("streamChatReply", () => {
         });
 
         const { fetchChatHistory } = await import("@/api/chat");
-        const { messages, plan } = await fetchChatHistory(SESSION_ID);
+        const { messages, plan, stage } = await fetchChatHistory(SESSION_ID);
 
         expect(apiFetchMock).toHaveBeenCalledWith(`/chat/history?sessionId=${SESSION_ID}`);
         expect(messages.map((message) => message.role)).toEqual(["user", "assistant"]);
@@ -320,6 +344,33 @@ describe("streamChatReply", () => {
         expect(messages[1]?.cards?.quiz).toBeNull();
         // ARCHITECT: конверт без плана — не ошибка: карточка цели просто не рисуется.
         expect(plan).toBeNull();
+        expect(stage).toBeNull();
+    });
+
+    it("читает сохранённую сцену истории и отбрасывает сцену с недопустимой фазой", async () => {
+        const stage = {
+            tutorEvent: "greeting",
+            expects: "text",
+            progress: {
+                goal: "Say hello",
+                rule: "Greetings",
+                completion: 0,
+                wordsLearned: 0,
+                messagesLeft: null,
+            },
+            cards: [],
+            annotation: null,
+        };
+        const { fetchChatHistory } = await import("@/api/chat");
+
+        apiFetchMock.mockResolvedValue({ messages: [], stage });
+        await expect(fetchChatHistory(SESSION_ID)).resolves.toMatchObject({ stage });
+
+        apiFetchMock.mockResolvedValue({
+            messages: [],
+            stage: { ...stage, expects: "unexpected" },
+        });
+        await expect(fetchChatHistory(SESSION_ID)).resolves.toMatchObject({ stage: null });
     });
 
     it("2.6.1 читает время сообщений и блок слов итогового хода из истории", async () => {

@@ -140,6 +140,8 @@ export interface ChatQuizAnswerResult {
     readonly released: string | null;
     /** Верный ответ: раскрывается после исчерпания попыток. */
     readonly reveal: string | null;
+    readonly task?: string | null;
+    readonly taskTranslation?: string | null;
 }
 
 /**
@@ -157,6 +159,10 @@ export async function sendQuizAnswer(input: ChatQuizAnswerInput): Promise<ChatQu
         quiz: record.quiz === null || record.quiz === undefined ? null : readQuiz(record.quiz),
         released: readOptionalString(record.released, 600) || null,
         reveal: readOptionalString(record.reveal, 300) || null,
+        ...(record.task !== undefined && { task: readOptionalString(record.task, 600) || null }),
+        ...(record.taskTranslation !== undefined && {
+            taskTranslation: readOptionalString(record.taskTranslation, 300) || null,
+        }),
     };
 }
 
@@ -253,13 +259,15 @@ export interface ChatRequestInput {
 
 /**
  * Состояние задания из payload сообщения: после перезагрузки ленты видно, что ответ уже дан, и повторное
- * прохождение невозможно. Счётчик попыток на клиенте не нужен — показывать его нечем (§спец. 9).
+ * прохождение невозможно (§спец. 9).
  */
 export interface ChatQuizState {
     readonly answered: boolean;
     readonly selected: string | null;
     readonly correct: boolean;
     readonly revealed: boolean;
+    /** Меняется при получении нового упрощённого варианта и сбрасывает ввод карточки. */
+    readonly retryCount?: number;
 }
 
 export interface ChatStreamHandlers {
@@ -836,6 +844,8 @@ function readLessons(value: unknown): ChatLessonBoundary[] {
 
 /** История сессии: сообщения, план текущего урока и срок паузы за грубость. */
 export interface ChatHistory {
+    readonly stage?: StageDto | null;
+    readonly pending?: ChatPending | null;
     readonly messages: readonly ChatHistoryMessage[];
     readonly plan: ChatLessonPlan | null;
     /**
@@ -907,6 +917,8 @@ export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> 
     const {
         messages,
         plan,
+        stage,
+        pending,
         cooldownUntil,
         wordsIntroduced,
         wordsTotal,
@@ -917,6 +929,8 @@ export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> 
     } = await apiFetch<{
         readonly messages: readonly unknown[];
         readonly plan?: unknown;
+        readonly stage?: unknown;
+        readonly pending?: unknown;
         readonly cooldownUntil?: unknown;
         readonly wordsIntroduced?: unknown;
         readonly wordsTotal?: unknown;
@@ -940,6 +954,8 @@ export async function fetchChatHistory(sessionId: string): Promise<ChatHistory> 
     return {
         messages: history,
         plan: plan === undefined ? null : readPlan(plan),
+        stage: isStageDto(stage) ? stage : null,
+        ...(pending !== undefined && { pending: readPending(pending) }),
         // ARCHITECT: срок паузы — данные сервера: чужая форма (не строка) читается как «паузы нет» (§16.8).
         cooldownUntil: readString(cooldownUntil, 64),
         // ARCHITECT: счётчики шапки тоже серверные: старая запись без них читается как «данных нет».

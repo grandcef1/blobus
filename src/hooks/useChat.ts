@@ -21,6 +21,7 @@ import type {
     ChatLessonBoundary,
     ChatLessonPlan,
     ChatOpening,
+    ChatQuiz,
     ChatQuizState,
     ChatWordView,
 } from "@/api/chat";
@@ -69,6 +70,8 @@ export type ChatErrorKind = "limit" | "stream";
 export type LessonQuotaNotice = "daily" | "monthly";
 
 interface ChatCommon {
+    /** Идентификатор сообщения с активной задачей; null, когда задача закрыта. */
+    readonly pendingMessageId: string | null;
     readonly isStreaming: boolean;
     readonly error: ChatErrorKind | null;
     readonly messagesRemaining: number | null;
@@ -185,6 +188,36 @@ const NO_HEADER: ChatHeaderState = {
 // ARCHITECT: 700 мс лежит в диапазоне 500-900 мс из спецификации, а потолок в 1.5 с не достигается никогда:
 // длиннее пауза выглядела бы зависанием, и её проверяет тест.
 export const FOLLOW_UP_PAUSE_MS = 700;
+
+const QUIZ_EXPECTS = { choice: "choice", "gap-fill": "gap", "word-order": "order" } as const;
+
+function updateQuizStage(
+    stage: StageDto | null,
+    answered: boolean,
+    retryQuiz: ChatQuiz | null
+): StageDto | null {
+    if (stage === null || (!answered && retryQuiz === null)) return stage;
+    if (!stage.cards.some((card) => card.kind === "quiz" && card.active)) return stage;
+
+    return {
+        ...stage,
+        expects: retryQuiz === null ? "text" : QUIZ_EXPECTS[retryQuiz.type],
+        cards: stage.cards.map((card) => {
+            if (card.kind !== "quiz" || !card.active) return card;
+            if (retryQuiz === null) return { ...card, active: false };
+
+            return {
+                kind: card.kind,
+                id: card.id,
+                active: true,
+                quizType: retryQuiz.type,
+                prompt: retryQuiz.prompt,
+                translation: retryQuiz.translation ?? null,
+                ...(retryQuiz.type === "choice" && { options: [...retryQuiz.options] }),
+            };
+        }),
+    };
+}
 
 /** Грань исчерпанной квоты урока из кода конверта: null — код не про квоту урока. */
 function lessonQuotaOf(error: unknown): LessonQuotaNotice | null {
@@ -613,6 +646,7 @@ function useMockChat(sessionId: string): MockChatResult {
 
     return {
         kind: "mock",
+        pendingMessageId: null,
         isLoading,
         isStreaming: turn.streaming ?? false,
         error: null,
@@ -658,6 +692,7 @@ interface LiveChatState {
     readonly plan: ChatLessonPlan | null;
     /** Сцена хода из done; null — серверного кадра ещё нет (до первого хода строится initialStage). */
     readonly stage: StageDto | null;
+    readonly pendingMessageId: string | null;
     /** Уроки сессии по возрастанию времени: границы ленты и офер закрепления — серверные факты. */
     readonly lessons: readonly ChatLessonBoundary[];
     /** Офер закрепления: ставится ответом (итоговые слова) и снимается продлением или стартом урока. */
@@ -681,6 +716,7 @@ function withSession(previous: LiveChatState, sessionId: string): LiveChatState 
               messages: [],
               plan: null,
               stage: null,
+              pendingMessageId: null,
               lessons: [],
               wrapOffer: false,
               isStreaming: false,
@@ -697,6 +733,7 @@ function idleState(sessionId: string): LiveChatState {
         messages: [],
         plan: null,
         stage: null,
+        pendingMessageId: null,
         lessons: [],
         wrapOffer: false,
         isStreaming: false,
@@ -790,9 +827,8 @@ function useRealChat(sessionId: string): RealChatResult {
                     live: false,
                 })),
                 plan: history.plan,
-                // ARCHITECT: история не хранит сцену: после перечитывания кадр собирается заново из plan и
-                // opening — это же сбрасывает сцену при старте нового урока и очистке истории.
-                stage: null,
+                stage: history.stage ?? null,
+                pendingMessageId: history.pending?.messageId ?? null,
                 lessons: history.lessons,
                 wrapOffer: latestLesson?.wrapOffer === true,
                 historyLoaded: true,
@@ -954,6 +990,7 @@ function useRealChat(sessionId: string): RealChatResult {
                     // ARCHITECT: сцена хода — из done: серверный кадр авторитетен, чужой/отсутствующий держит
                     // прошлую сцену, а не гасит её (§16.8).
                     stage: reply.stage ?? previous.stage,
+                    pendingMessageId: reply.pending?.messageId ?? null,
                     // ARCHITECT: офер висит, когда ход принёс итоговый блок, а урок ещё открыт: сервер отдаёт
                     // итог только на WRAP, поэтому условие повторяет его состояние (§16.8).
                     wrapOffer: wrapShown && reply.plan?.closed === false,
@@ -1091,15 +1128,38 @@ function useRealChat(sessionId: string): RealChatResult {
                     correct: result.correct,
                     revealed: result.reveal !== null,
                 };
+                const retryQuiz = quizState.answered ? null : result.quiz;
+                const released = result.released;
+                const task = quizState.answered ? (result.task ?? null) : null;
+                const taskTranslation = task === null ? null : (result.taskTranslation ?? null);
 
                 setState((previous) => ({
                     ...previous,
-                    messages: previous.messages.map((message) =>
-                        message.serverId === serverId ? { ...message, quizState } : message
-                    ),
-                }));
+                    messages: previous.messages.map((message) => {
+                        if (message.serverId !== serverId) return message;
 
-                const released = result.released;
+                        return {
+                            ...message,
+                            ...(task !== null && released === null && { task, taskTranslation }),
+                            cards:
+                                retryQuiz !== null && message.cards !== null
+                                    ? { ...message.cards, quiz: retryQuiz }
+                                    : message.cards,
+                            quizState:
+                                retryQuiz === null
+                                    ? quizState
+                                    : {
+                                          ...quizState,
+                                          retryCount: (message.quizState?.retryCount ?? 0) + 1,
+                                      },
+                        };
+                    }),
+                    stage: updateQuizStage(previous.stage, quizState.answered, retryQuiz),
+                    pendingMessageId:
+                        released === null && (!quizState.answered || task !== null)
+                            ? serverId
+                            : null,
+                }));
 
                 // ARCHITECT: ход из одной части (задание закрыто без второй части) сообщений не добавляет.
                 if (released === null) return;
@@ -1126,8 +1186,8 @@ function useRealChat(sessionId: string): RealChatResult {
                             voiceId:
                                 previous.messages.find((message) => message.serverId === serverId)
                                     ?.voiceId ?? null,
-                            task: null,
-                            taskTranslation: null,
+                            task,
+                            taskTranslation,
                             createdAt: Date.now(),
                             words: [],
                             opening: null,
@@ -1265,14 +1325,20 @@ function useRealChat(sessionId: string): RealChatResult {
     // ARCHITECT: последняя серверная реплика ассистента: текст уже очищен сервером, клиент его не сочиняет.
     const lastAssistant = live.messages.reduce<ChatFeedMessage | null>(
         (found, message) =>
-            message.role === "assistant" && message.content !== "" ? message : found,
+            message.role === "assistant" && (message.content !== "" || message.task !== null)
+                ? message
+                : found,
         null
     );
-    const tutorLine = lastAssistant?.content ?? "";
     // ARCHITECT: задание и перевод последнего хода — те же поля того же сообщения, что дают реплику: блок
     // задания и кнопка перевода живут вне прозы (§ ТЗ-18).
-    const tutorTask = lastAssistant?.task ?? null;
-    const tutorTaskTranslation = lastAssistant?.taskTranslation ?? null;
+    const taskMessage =
+        live.pendingMessageId === null
+            ? lastAssistant
+            : (live.messages.find((message) => message.serverId === live.pendingMessageId) ?? null);
+    const tutorTask = taskMessage?.task ?? null;
+    const tutorTaskTranslation = taskMessage?.taskTranslation ?? null;
+    const tutorLine = lastAssistant?.content === tutorTask ? "" : (lastAssistant?.content ?? "");
     // ARCHITECT: до первого хода серверного stage нет — стартовый кадр строится из серверного plan. Карточка
     // знакомства для старта не обязательна: пустой сцены не бывает, пока есть план урока (§ старт не пустой).
     const stage =
@@ -1298,6 +1364,7 @@ function useRealChat(sessionId: string): RealChatResult {
         messagesRemaining: live.messagesRemaining,
         plan: live.plan,
         stage,
+        pendingMessageId: live.pendingMessageId,
         tutorLine,
         tutorTask,
         tutorTaskTranslation,

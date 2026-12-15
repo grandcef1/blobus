@@ -10,6 +10,7 @@ import {
     extractCardsFromText,
     safeStreamPrefix,
     NEUTRAL_LINES,
+    salvageCorrectionHints,
     salvageCorrectedMessage,
     sanitizeTutorProse,
     stripCodeFences,
@@ -200,6 +201,62 @@ describe("salvageCorrectedMessage", () => {
 
         expect(salvaged).toBe("I went home.");
         expect(Date.now() - started).toBeLessThan(1000);
+    });
+});
+
+describe("salvageCorrectionHints", () => {
+    it("оставляет валидные дословные правки, если соседняя карточка невалидна", () => {
+        const cards = JSON.stringify({
+            quiz: { unexpected: true },
+            corrections: [
+                { fragment: "goed", rule: "go → went", examples: ["I went home."] },
+                { fragment: "yesterday", rule: "Past Simple", start: 5 },
+                { fragment: "missing", rule: "Must be in source" },
+            ],
+        });
+
+        expect(salvageCorrectionHints(cards, "I goed home yesterday.")).toEqual([
+            expect.objectContaining({
+                fragment: "goed",
+                rule: "go → went",
+                examples: ["I went home."],
+                kind: "error",
+                errorType: "form",
+            }),
+        ]);
+    });
+
+    it("отклоняет неизвестные correction-поля и несогласованные границы", () => {
+        const cards = JSON.stringify({
+            corrections: [
+                { fragment: "goed", rule: "go → went", internal: "no" },
+                { fragment: "goed", rule: "go → went", start: 0, end: 0 },
+            ],
+        });
+
+        expect(salvageCorrectionHints(cards, "I goed home.")).toEqual([]);
+    });
+
+    it("возвращает не больше четырёх валидных hints и проверяет каждую границу", () => {
+        const corrections = Array.from({ length: 5 }, (_, index) => ({
+            fragment: `word${index}`,
+            rule: `rule${index}`,
+        }));
+
+        expect(
+            salvageCorrectionHints(JSON.stringify({ corrections }), "word0 word1 word2 word3 word4")
+        ).toHaveLength(4);
+    });
+
+    it("отвергает отсутствующий, слишком большой и синтаксически битый JSON", () => {
+        expect(salvageCorrectionHints(null, "I goed.")).toEqual([]);
+        expect(salvageCorrectionHints("{".padEnd(4001, " "), "I goed.")).toEqual([]);
+        expect(salvageCorrectionHints('{"corrections":[{"fragment":"goed"}', "I goed.")).toEqual(
+            []
+        );
+        expect(salvageCorrectionHints(JSON.stringify({ corrections: "no" }), "I goed.")).toEqual(
+            []
+        );
     });
 });
 

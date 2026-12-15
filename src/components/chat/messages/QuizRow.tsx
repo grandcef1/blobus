@@ -6,6 +6,7 @@
 // ARCHITECT: карточка матовая и на всю ширину колонки: подпись — предложение (CARD_LABEL), текст задания
 // крупнее (CARD_TITLE); цвет в теле только семантический, цветных подложек статусов нет.
 
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatQuiz, ChatQuizState } from "@/api/chat";
 import { CorrectBloom } from "@/components/lesson-stage/CorrectBloom";
@@ -56,7 +57,7 @@ export function QuizRow({ quiz, state = null, onAnswer }: QuizRowProps) {
             {locked ? (
                 <QuizLockedState quiz={quiz} state={state} />
             ) : (
-                <>
+                <Fragment key={state?.retryCount}>
                     {quiz.type === "choice" && (
                         <QuizChoice
                             options={quiz.options}
@@ -74,7 +75,7 @@ export function QuizRow({ quiz, state = null, onAnswer }: QuizRowProps) {
                             onAnswer={onAnswer}
                         />
                     )}
-                </>
+                </Fragment>
             )}
         </div>
     );

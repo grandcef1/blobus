@@ -5,12 +5,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
-    MODE_FRAMES,
+    SEED_SCENES,
     GAP_FILL_FUNCTION_WORDS,
     patternBank,
     pickSeed,
     quizBank,
 } from "./lessonCatalog.ts";
+import { BASIC_ACTIVITIES } from "./lessonActivities.ts";
 import { buildLessonPlan } from "./lessonPlan.ts";
 import type { LessonPlan } from "./lessonPlan.ts";
 import { buildSystemPrompt } from "./prompt.ts";
@@ -1228,9 +1229,35 @@ describe("открытая задача по режиму", () => {
         const interview = turnDirectives({ ...state, mode: "interview" }, 20).frame;
         const general = turnDirectives({ ...state, mode: "general" }, 20).frame;
 
-        expect(MODE_FRAMES.interview.map((frame) => frame.en)).toContain(interview);
-        expect(MODE_FRAMES.general.map((frame) => frame.en)).not.toContain(interview);
+        expect(BASIC_ACTIVITIES.interview.some(({ frame }) => interview.endsWith(frame[0]))).toBe(
+            true
+        );
+        expect(interview).toContain("This is a job interview.");
+        expect(BASIC_ACTIVITIES.general.some(({ frame }) => general.endsWith(frame[0]))).toBe(true);
+        expect(general).not.toContain("This is a job interview.");
+        expect(BASIC_ACTIVITIES.general.some(({ frame }) => interview.endsWith(frame[0]))).toBe(
+            false
+        );
         expect(interview).not.toBe(general);
+    });
+
+    it("связывает задания с эпизодами всех сцен и сохраняет образец и перевод", () => {
+        const first = new Set<string>();
+        const state = stateAt(20, { level: "A1", mode: "speaking" });
+        for (const { id } of SEED_SCENES) {
+            const frames = new Set<string>();
+            for (let turn_index = 0; turn_index < 18; turn_index++) {
+                const task = turnDirectives({ ...state, seed: id, turn_index }, 20);
+                if (turn_index === 0) first.add(task.frame.split(".")[0]!);
+                expect(task.frame).toContain("___");
+                expect(task.frame.length).toBeLessThanOrEqual(300);
+                expect(task.frameTranslation).toMatch(/[а-я]/i);
+                expect(task.example).not.toContain("___");
+                frames.add(task.frame);
+            }
+            expect(frames.size).toBe(18);
+        }
+        expect(first.size).toBe(SEED_SCENES.length);
     });
 
     it("openTaskText отдаёт рамку без перевода, а openTaskTranslation — перевод для A1 и ru", () => {

@@ -280,6 +280,8 @@ describe("useChat", () => {
             quiz: null,
             released: "Now make it a question.",
             reveal: null,
+            task: "Ask a question about yesterday.",
+            taskTranslation: "Задай вопрос о вчерашнем дне.",
         });
         vi.useFakeTimers();
 
@@ -338,10 +340,116 @@ describe("useChat", () => {
             expect(chat.messages[2]?.role).toBe("assistant");
             expect(chat.messages[2]?.content).toBe("Now make it a question.");
             expect(chat.messages[2]?.voiceId).toBe("en-US-female");
+            expect(chat.messages.filter((message) => message.task !== null)).toHaveLength(1);
+            expect(chat.tutorTask).toBe("Ask a question about yesterday.");
+            expect(chat.tutorTaskTranslation).toBe("Задай вопрос о вчерашнем дне.");
             expect(chat.isAwaitingFollowUp).toBe(false);
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it("использует сохранённую сцену, показывает упрощённые повторы и открывает следующий шаг после раскрытия", async () => {
+        vi.stubEnv("VITE_USE_MOCKS", "false");
+        const stage = {
+            tutorEvent: "greeting",
+            expects: "gap",
+            progress: {
+                goal: PLAN.goal,
+                rule: PLAN.rule,
+                completion: 0,
+                wordsLearned: 0,
+                messagesLeft: null,
+            },
+            cards: [
+                {
+                    kind: "quiz",
+                    id: "quiz",
+                    active: true,
+                    quizType: "gap-fill",
+                    prompt: "I ___ home.",
+                    translation: null,
+                },
+            ],
+            annotation: null,
+        };
+        const quiz = { type: "gap-fill", prompt: "I ___ home.", answer: "went" };
+        fetchChatHistoryMock.mockResolvedValue({
+            plan: PLAN,
+            stage,
+            lessons: [],
+            messages: [
+                {
+                    id: MESSAGE_ID,
+                    role: "assistant",
+                    content: "Fill the gap.",
+                    task: null,
+                    taskTranslation: null,
+                    cards: { quiz, corrections: REPLY.corrections, vocabWord: REPLY.vocabWord },
+                },
+            ],
+        });
+        const simplified = {
+            type: "choice",
+            prompt: quiz.prompt,
+            options: [
+                { id: "a", text: "went" },
+                { id: "b", text: "go" },
+            ],
+            answerId: "a",
+        };
+        const task = "Right answer is went. Write one more sentence.";
+        sendQuizAnswerMock
+            .mockResolvedValueOnce({
+                correct: false,
+                quiz: simplified,
+                released: null,
+                reveal: null,
+            })
+            .mockResolvedValueOnce({
+                correct: false,
+                quiz: simplified,
+                released: null,
+                reveal: null,
+            })
+            .mockResolvedValueOnce({
+                correct: false,
+                quiz: null,
+                released: null,
+                reveal: "went",
+                task,
+                taskTranslation: "Напиши ещё одно предложение.",
+            });
+        const { useChat } = await loadHook();
+        const { result } = renderHook(() => useChat(SESSION_ID), { wrapper: Wrapper });
+        const chat = () => realOf(result.current);
+
+        await waitFor(() => expect(chat().stage).toEqual(stage));
+
+        await act(async () => chat().answerQuiz(MESSAGE_ID, "go"));
+        expect(chat().messages[0]?.cards).toEqual({
+            quiz: simplified,
+            corrections: REPLY.corrections,
+            vocabWord: REPLY.vocabWord,
+        });
+        expect(chat().messages[0]?.quizState).toMatchObject({ answered: false, retryCount: 1 });
+        expect(chat().stage?.expects).toBe("choice");
+        expect(chat().tutorTask).toBeNull();
+
+        await act(async () => chat().answerQuiz(MESSAGE_ID, "b"));
+        expect(chat().messages[0]?.quizState).toMatchObject({ answered: false, retryCount: 2 });
+
+        await act(async () => chat().answerQuiz(MESSAGE_ID, "b"));
+        expect(chat().messages).toHaveLength(1);
+        expect(chat().messages[0]?.quizState).toMatchObject({ answered: true, revealed: true });
+        expect(chat().stage).toMatchObject({
+            expects: "text",
+            cards: [{ kind: "quiz", active: false }],
+        });
+        expect(chat().tutorLine).toBe("Fill the gap.");
+        expect(chat().tutorTask).toBe(task);
+        expect(chat().tutorTaskTranslation).toBe("Напиши ещё одно предложение.");
+        expect(chat().isAwaitingFollowUp).toBe(false);
     });
 
     it("1.1.2 real: закрытое задание остаётся закрытым после перезагрузки ленты", async () => {
@@ -389,6 +497,82 @@ describe("useChat", () => {
             correct: false,
             revealed: true,
         });
+    });
+
+    it("свободная реплика сохраняет только задачу, отмеченную сервером как активную", async () => {
+        vi.stubEnv("VITE_USE_MOCKS", "false");
+        fetchChatHistoryMock.mockResolvedValue({
+            messages: [
+                {
+                    id: MESSAGE_ID,
+                    role: "assistant",
+                    content: "Finish this sentence.",
+                    task: "Write one sentence.",
+                    taskTranslation: "Напиши одно предложение.",
+                    cards: { quiz: null, corrections: [], vocabWord: null },
+                    voiceId: null,
+                    createdAt: 0,
+                    words: [],
+                    quizState: null,
+                },
+                {
+                    id: "free-reply",
+                    role: "assistant",
+                    content: "Sure, tell me about your day.",
+                    task: null,
+                    taskTranslation: null,
+                    cards: null,
+                    voiceId: null,
+                    createdAt: 1,
+                    words: [],
+                    quizState: null,
+                },
+            ],
+            pending: { messageId: MESSAGE_ID, kind: "open", quizType: null },
+            plan: null,
+            lessons: [],
+        });
+        const { useChat } = await loadHook();
+        const { result } = renderHook(() => useChat(SESSION_ID), { wrapper: Wrapper });
+
+        await waitFor(() => expect(realOf(result.current).isLoading).toBe(false));
+        expect(realOf(result.current).pendingMessageId).toBe(MESSAGE_ID);
+        expect(realOf(result.current).tutorTask).toBe("Write one sentence.");
+
+        fetchChatHistoryMock.mockResolvedValueOnce({
+            messages: [
+                {
+                    id: MESSAGE_ID,
+                    role: "assistant",
+                    content: "Old lesson task.",
+                    task: "Old task",
+                    taskTranslation: null,
+                    cards: null,
+                    voiceId: null,
+                    createdAt: 0,
+                    words: [],
+                    quizState: null,
+                },
+                {
+                    id: "latest-free",
+                    role: "assistant",
+                    content: "A free reply.",
+                    task: null,
+                    taskTranslation: null,
+                    cards: null,
+                    voiceId: null,
+                    createdAt: 2,
+                    words: [],
+                    quizState: null,
+                },
+            ],
+            pending: null,
+            plan: null,
+            lessons: [],
+        });
+        act(() => realOf(result.current).reload());
+        await waitFor(() => expect(realOf(result.current).pendingMessageId).toBeNull());
+        expect(realOf(result.current).tutorTask).toBeNull();
     });
 
     it("1.2 обрыв: частичный ответ удаляется, повтор не дублирует реплику", async () => {

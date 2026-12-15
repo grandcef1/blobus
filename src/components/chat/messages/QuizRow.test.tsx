@@ -100,4 +100,31 @@ describe("QuizRow", () => {
 
         expect(onAnswer).toHaveBeenCalledWith("b");
     });
+
+    it("сбрасывает выбор при повторе с теми же идентификаторами вариантов", async () => {
+        const onAnswer = vi.fn();
+        const user = userEvent.setup();
+        const { rerender } = renderWithProviders(<QuizRow quiz={CHOICE} onAnswer={onAnswer} />);
+
+        await user.click(screen.getByRole("button", { name: /go/ }));
+        expect(screen.getByRole("button", { name: /went/ })).toBeDisabled();
+
+        rerender(
+            <QuizRow
+                quiz={CHOICE}
+                state={{
+                    answered: false,
+                    selected: "a",
+                    correct: false,
+                    revealed: false,
+                    retryCount: 1,
+                }}
+                onAnswer={onAnswer}
+            />
+        );
+
+        expect(screen.queryByText(/Неверно/)).toBeNull();
+        await user.click(screen.getByRole("button", { name: /went/ }));
+        expect(onAnswer.mock.calls).toEqual([["a"], ["b"]]);
+    });
 });

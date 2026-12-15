@@ -72,6 +72,50 @@ export interface Section {
     readonly node: ReactNode;
 }
 
+interface WrapSummaryWithReviewProps {
+    readonly summary: StageWrapSummary;
+    readonly plan: ChatLessonPlan | null;
+}
+
+function WrapSummaryWithReview({ summary, plan }: WrapSummaryWithReviewProps) {
+    const { t } = useTranslation("chat");
+    const topErrors = summary.topErrors
+        .filter((error) => error.count > 0)
+        .slice()
+        .sort((left, right) => right.count - left.count)
+        .slice(0, 2);
+
+    return (
+        <>
+            <LessonWrapBlock summary={summary} plan={plan} />
+            {topErrors.length > 0 && (
+                <section
+                    aria-label={t("wrap.rulesTitle")}
+                    className="mt-3 rounded-2xl border border-white/5 bg-white/[0.02] p-4"
+                >
+                    <p className={CARD_MUTED}>{t("wrap.rulesTitle")}</p>
+                    <ul className="mt-2 flex flex-col gap-2">
+                        {topErrors.map((error) => (
+                            <li
+                                key={error.rule}
+                                className="flex items-baseline justify-between gap-3 text-sm text-[#f0f0f5]/70"
+                            >
+                                <span>{error.rule}</span>
+                                <span className="shrink-0 tabular-nums text-xs text-[#f0f0f5]/50">
+                                    {t("wrap.ruleCount", { total: error.count })}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                    <p className="mt-3 text-xs leading-relaxed text-[#f0f0f5]/50">
+                        {t("wrap.reinforcement")}
+                    </p>
+                </section>
+            )}
+        </>
+    );
+}
+
 /** Разделы модели в порядке очереди: в финале рисуется только итоговая карточка. */
 function sectionsFor(model: StageCardsModel, correctionIds: readonly string[]): Section[] {
     const sections: Section[] = [];
@@ -124,13 +168,14 @@ function sectionsFor(model: StageCardsModel, correctionIds: readonly string[]): 
                     });
                 break;
             case "wrap":
-                if (model.terminal && model.summary !== null)
+                if (model.terminal && model.summary !== null) {
                     sections.push({
                         key: "wrap",
                         kind: "wrap",
                         correctionId: null,
-                        node: <LessonWrapBlock summary={model.summary} plan={model.plan} />,
+                        node: <WrapSummaryWithReview summary={model.summary} plan={model.plan} />,
                     });
+                }
                 break;
         }
     }

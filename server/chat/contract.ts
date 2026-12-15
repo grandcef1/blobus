@@ -40,6 +40,8 @@ export type QuizAnswerRequest = z.infer<typeof QuizAnswerRequestSchema>;
 
 /** Ответ на викторину: верность, упрощённый повтор, отпущенное задание и раскрытый верный ответ. */
 export interface QuizAnswerPayload {
+    readonly task: string | null;
+    readonly taskTranslation: string | null;
     readonly correct: boolean;
     /** Упрощённый повтор: выбор из двух вариантов, пока попытки не исчерпаны. */
     readonly quiz: Quiz | null;
@@ -1046,4 +1048,33 @@ export function salvageCorrectedMessage(cardsJson: string | null): string | null
     } catch {
         return null;
     }
+}
+
+/** Извлекает независимо валидные correction hints, даже если соседняя карточка отклонит весь payload. */
+export function salvageCorrectionHints(cardsJson: string | null, message: string): Correction[] {
+    if (cardsJson === null || cardsJson.length > SALVAGE_MAX_CHARS) return [];
+
+    let payload: unknown;
+
+    try {
+        payload = JSON.parse(cardsJson);
+    } catch {
+        return [];
+    }
+
+    if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return [];
+
+    const rawCorrections = (payload as Record<string, unknown>).corrections;
+
+    if (!Array.isArray(rawCorrections)) return [];
+
+    const valid: Correction[] = [];
+
+    for (const candidate of rawCorrections) {
+        const parsed = CorrectionBoundsSchema.safeParse(candidate);
+
+        if (parsed.success) valid.push(parsed.data);
+    }
+
+    return keepVerbatimCorrections(valid, message).slice(0, 4);
 }

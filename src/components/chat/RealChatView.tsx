@@ -54,11 +54,20 @@ function buildStageCards(
     plan: ChatLessonPlan | null,
     level: EnglishLevel | null,
     terminal: boolean,
+    pendingMessageId: string | null,
     answerQuiz: (serverId: string, answer: string) => void
 ): StageCardsModel {
-    const withCards = [...messages]
-        .reverse()
-        .find((message) => message.role === "assistant" && message.cards !== null);
+    const pendingMessage =
+        pendingMessageId === null
+            ? undefined
+            : messages.find(
+                  (message) => message.serverId === pendingMessageId && message.cards !== null
+              );
+    const withCards =
+        pendingMessage ??
+        [...messages]
+            .reverse()
+            .find((message) => message.role === "assistant" && message.cards !== null);
     const serverId = withCards?.serverId ?? null;
     const at = withCards === undefined ? -1 : messages.indexOf(withCards);
     const source =
@@ -188,6 +197,7 @@ export function RealChatView() {
         chat.plan,
         progress?.level ?? null,
         isTerminal,
+        chat.pendingMessageId,
         chat.answerQuiz
     );
 

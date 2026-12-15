@@ -3,6 +3,7 @@
 // messages.payload. Клиент не присылает ни userId, ни уровень, ни план, ни персонажа (§16.2).
 // ARCHITECT: вывод модели недоверенный: JSON карточек проверяется схемой (chat/contract.ts) и никогда не
 // исполняется; при битом ответе квота возвращается, а сообщения не сохраняются (§16.8, §16.14).
+import { afterQuiz } from "../chat/practice.ts";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import type { Request, Response } from "express";
@@ -24,6 +25,7 @@ import {
     extractCardsFromText,
     resolveCards,
     salvageCorrectedMessage,
+    salvageCorrectionHints,
     stripCardsMarker,
     stripFieldLabels,
     stripSentenceEcho,
@@ -396,6 +398,7 @@ interface ChatHistory {
     readonly messages: ChatHistoryMessage[];
     /** Викторина последнего ответа: с ней сверяется ответ, который клиент прислал со следующим ходом. */
     readonly lastQuiz: Quiz | null;
+    readonly quizId: string | null;
     /** Canned-приветствие C-6, если оно ещё первое в ленте: на первом ходу его заменяет модельное (§спец. 7). */
     readonly greetingId: string | null;
 }
@@ -459,7 +462,8 @@ async function readHistory(
 
     const lessonIds = (lessons.data ?? []).map((row) => row.id);
 
-    if (lessonIds.length === 0) return { messages: [], lastQuiz: null, greetingId: null };
+    if (lessonIds.length === 0)
+        return { messages: [], lastQuiz: null, quizId: null, greetingId: null };
 
     const messages = await client
         .from("messages")
@@ -478,19 +482,36 @@ async function readHistory(
     // ARCHITECT: из БД приходят новые сверху, в промпт уходят по возрастанию времени — порядок диалога.
     const ordered = orderHistoryAsc(parsed.data);
     let lastQuiz: Quiz | null = null;
+    let quizId: string | null = null;
 
     for (const row of ordered) {
         if (row.role !== "assistant") continue;
 
         const quiz = storedQuiz(row.payload);
 
-        if (quiz !== null) lastQuiz = quiz;
+        if (quiz !== null) {
+            lastQuiz = quiz;
+            quizId = row.id;
+        }
     }
 
     const first = ordered[0];
 
     return {
-        messages: ordered.map((row) => ({ role: row.role, content: row.content })),
+        messages: ordered.map((row) => {
+            // Задание видно ученику отдельно от реплики. В историю модели оно входит как данные ассистента.
+            const payload = row.payload;
+            if (row.role === "assistant" && typeof payload === "object" && payload !== null) {
+                const task =
+                    "task" in payload && typeof payload.task === "string"
+                        ? payload.task
+                        : storedQuiz(payload)?.prompt;
+                if (task)
+                    return { role: row.role, content: row.content + "\n" + task.slice(0, 600) };
+            }
+            return { role: row.role, content: row.content };
+        }),
+        quizId,
         lastQuiz,
         greetingId:
             first !== undefined &&
@@ -535,28 +556,8 @@ interface TaskMessageRow {
     readonly payload: unknown;
     readonly lessons: {
         readonly session_id: string;
-        readonly sessions: { readonly user_id: string; readonly tutor_id: string };
+        readonly sessions: { readonly user_id: string };
     };
-}
-
-/** Отпущенная вторая часть хода сохраняется сообщением: лента показывает её после перезагрузки (§спец. 3). */
-async function saveFollowUp(
-    client: ServiceClient,
-    lessonId: string,
-    text: string | null,
-    voiceId: string | null
-): Promise<void> {
-    if (text === null) return;
-
-    const saved = await client.from("messages").insert({
-        id: randomUUID(),
-        lesson_id: lessonId,
-        role: "assistant",
-        content: text.slice(0, MESSAGE_MAX_CHARS),
-        payload: voiceId === null ? { followUp: true } : { voiceId, followUp: true },
-    });
-
-    if (saved.error !== null) throw saved.error;
 }
 
 /** Задача для клиента: вид, тип викторины и id сообщения, по которому уходит ответ (§спец. 1). */
@@ -1302,8 +1303,48 @@ export function createChatRouter(options: {
             limits.monthlyBudget - (await readMonthTokens(service, userId))
         );
 
+        // При перезагрузке восстанавливаем только текущий урок. История сессии может содержать
+        // несколько завершённых уроков, поэтому не берём произвольную последнюю карточку.
+        const current = document?.state;
+        const ordered = orderHistoryAsc(rows.data);
+        let stage: StageDto | null = null;
+        if (plan && current && (current.closed || current.pendingTask !== null)) {
+            const index = ordered.findIndex(
+                (row) => row.role === "assistant" && row.id === current.pendingTask?.messageId
+            );
+            const payload = current.closed ? null : ordered[index]?.payload;
+            const parsedCards = ChatCardsSchema.safeParse(
+                payload && typeof payload === "object" && "cards" in payload ? payload.cards : null
+            );
+            const cards = parsedCards.success ? parsedCards.data : null;
+            const source = index > 0 ? ordered[index - 1] : null;
+            stage = StageDtoSchema.parse(
+                buildStage(current, {
+                    goal: plan.goal,
+                    rule: plan.rule,
+                    messagesLeft: counters.messagesLeft,
+                    studentText: source?.role === "user" ? source.content : "",
+                    corrections: cards?.corrections ?? [],
+                    quiz: cards?.quiz ?? null,
+                    vocabWord: cards?.vocabWord ?? null,
+                    pendingTask: current.closed ? null : current.pendingTask,
+                    moderation: false,
+                    wrapKind: current.closed ? "final" : null,
+                    revealed: false,
+                    quizCorrect: false,
+                    ruleMastered: false,
+                    hintsUsed: false,
+                })
+            );
+        }
         res.status(200).json({
-            messages: orderHistoryAsc(rows.data).map((row) => ({
+            ...(stage === null
+                ? {}
+                : {
+                      stage,
+                      pending: pendingView(current?.closed ? null : (current?.pendingTask ?? null)),
+                  }),
+            messages: ordered.map((row) => ({
                 id: row.id,
                 role: row.role,
                 content: row.content,
@@ -1833,6 +1874,7 @@ export function createChatRouter(options: {
             const quizCorrectWrap =
                 pendingBefore !== null &&
                 pendingBefore.kind === "quiz" &&
+                pendingBefore.messageId === history.quizId &&
                 parsed.data.quizAnswer !== undefined &&
                 !isMostlyCyrillic(message)
                     ? verifyQuizAnswer(history.lastQuiz, parsed.data.quizAnswer)
@@ -2013,6 +2055,36 @@ export function createChatRouter(options: {
         }
         // (§спец. 5).
         const cyrillic = isMostlyCyrillic(message);
+        // Планируем переход до генерации: незакрытая карточка и новый шаг взаимоисключающие.
+        const offTopic = isOffTopic(message);
+        const quizCorrect =
+            cyrillic ||
+            parsed.data.quizAnswer === undefined ||
+            state.pendingTask?.kind !== "quiz" ||
+            state.pendingTask.messageId !== history.quizId
+                ? null
+                : verifyQuizAnswer(history.lastQuiz, parsed.data.quizAnswer);
+        const taskBefore = state.pendingTask;
+        const attempt =
+            taskBefore !== null && taskBefore.kind === "quiz" && quizCorrect !== null && !cyrillic
+                ? judgeQuiz(history.lastQuiz, parsed.data.quizAnswer ?? "", taskBefore.attempts)
+                : null;
+        const quizClosed = attempt !== null && attempt.done;
+        // ARCHITECT: открытая задача закрывается сама, если ученик три сообщения подряд отвечает не по сути
+        // (§спец. 4), и закрывается ответом по сути.
+        const openGaveUp =
+            taskBefore !== null &&
+            taskBefore.kind === "open" &&
+            offTopic &&
+            taskBefore.attempts + 1 >= MAX_OPEN_ATTEMPTS;
+        const openSatisfied =
+            taskBefore !== null &&
+            taskBefore.kind === "open" &&
+            !offTopic &&
+            !cyrillic &&
+            !verdict.meta;
+        const closed = quizClosed || openGaveUp || openSatisfied;
+        const blocked = taskBefore !== null && !closed;
         // ARCHITECT: первый ход урока — тот, где ученик ещё не писал: по нему модель приветствует в характере и
         // задаёт первый вопрос с выбором, а canned-приветствие C-6 заменяется модельным (§спец. 7).
         const startOfSession =
@@ -2032,7 +2104,7 @@ export function createChatRouter(options: {
             lesson: directives,
             turn: {
                 phase: state.phase,
-                task: state.pendingTask,
+                task: blocked ? taskBefore : null,
                 cyrillic,
                 start: startOfSession,
             },
@@ -2131,13 +2203,6 @@ export function createChatRouter(options: {
                 if (recorded.error !== null) throw recorded.error;
             }
 
-            // ARCHITECT: ответ викторины сверяет сервер с верным ответом сохранённой карточки: клиенту
-            // верность не доверяем, метрики правила и статусы слов двигает только это сравнение (§16.2).
-            // Русский текст ответом на викторину не считается (§спец. 5).
-            const quizCorrect =
-                cyrillic || parsed.data.quizAnswer === undefined
-                    ? null
-                    : verifyQuizAnswer(history.lastQuiz, parsed.data.quizAnswer);
             // ARCHITECT: правки по русскому тексту не разбираем: карточка исправления в ходу не создаётся.
             // ARCHITECT: правки модели — недоверенный вывод: сервер режет их на значимые фрагменты со
             // смещениями и отбрасывает незначимое (регистр, пунктуация, строчная i) и выдуманное. Делается это
@@ -2154,7 +2219,8 @@ export function createChatRouter(options: {
                     : buildCorrections(
                           message,
                           correctedSource,
-                          cards?.corrections ?? [],
+                          cards?.corrections ??
+                              salvageCorrectionHints(extracted.cardsJson, message),
                           explanationLocale
                       );
             const fragments = built?.fragments ?? [];
@@ -2180,8 +2246,8 @@ export function createChatRouter(options: {
             const requiredQuizType = verdictAfter.changeTask
                 ? rotationAfter(state.last_activity_types)
                 : nextQuizType(state, errorType);
-            const quizWanted = !cyrillic && (directives.quizRequired || hasError);
-            const offTopic = isOffTopic(message);
+            const quizWanted = !blocked && !cyrillic && (directives.quizRequired || hasError);
+
             // ARCHITECT: карточку после ошибки строит сервер по банку паттернов (patternOf → patternQuiz), а не по
             // предложению модели: так тренируется именно ошибка ученика, а не переписанное предложение (§ ТЗ-10).
             const pattern =
@@ -2197,6 +2263,7 @@ export function createChatRouter(options: {
             const quizWord = lessonWord;
             // ARCHITECT: карточка слова — только на содержательном ходу: не по-русски, не мимо темы, не грубость,
             // не запретная тема и не финал. Иначе слово переносится на следующий ход (§ канон ТЗ-3).
+            // Даже при открытой викторине учитываем уже прозвучавшее слово по расписанию.
             const wordAllowed =
                 !cyrillic &&
                 !offTopic &&
@@ -2242,26 +2309,6 @@ export function createChatRouter(options: {
 
             // ARCHITECT: одна задача за раз: пока выданная задача не закрыта, новое задание не создаётся, а
             // вторая часть хода держится отложенной (§спец. 1, 2).
-            const taskBefore = state.pendingTask;
-            const attempt =
-                taskBefore !== null &&
-                taskBefore.kind === "quiz" &&
-                quizCorrect !== null &&
-                !cyrillic
-                    ? judgeQuiz(history.lastQuiz, parsed.data.quizAnswer ?? "", taskBefore.attempts)
-                    : null;
-            const quizClosed = attempt !== null && attempt.done;
-            // ARCHITECT: открытая задача закрывается сама, если ученик три сообщения подряд отвечает не по сути
-            // (§спец. 4), и закрывается ответом по сути.
-            const openGaveUp =
-                taskBefore !== null &&
-                taskBefore.kind === "open" &&
-                offTopic &&
-                taskBefore.attempts + 1 >= MAX_OPEN_ATTEMPTS;
-            const openSatisfied =
-                taskBefore !== null && taskBefore.kind === "open" && !offTopic && !cyrillic;
-            const closed = quizClosed || openGaveUp || openSatisfied;
-            const blocked = taskBefore !== null && !closed;
             // ARCHITECT: отложенная часть задачи лежит в её сообщении: ответ на викторину отпускает её клиенту.
             const taskPayload =
                 taskBefore === null || attempt === null
@@ -2322,7 +2369,7 @@ export function createChatRouter(options: {
                 recognizedWord:
                     quizCorrect === true ? quizWordIn(state.words, history.lastQuiz) : null,
                 producedWord: producedWordIn(state.words, message),
-                pattern: errorCorrection === null ? null : errorCorrection.rule,
+                pattern,
                 // ARCHITECT: флаги модерации достанутся следующему ходу: сигнал модели приходит после сборки её
                 // промпта, поэтому директива редиректа и смены задания применяется следующим ходом (§ канон).
                 changeTask: verdictAfter.changeTask,
@@ -2585,9 +2632,7 @@ export function createChatRouter(options: {
             // одинаково, поэтому существование чужих викторин не подтверждается (§16.4).
             const row = await service
                 .from("messages")
-                .select(
-                    "lesson_id, payload, lessons!inner(session_id, sessions!inner(user_id, tutor_id))"
-                )
+                .select("lesson_id, payload, lessons!inner(session_id, sessions!inner(user_id))")
                 .eq("id", parsed.data.messageId)
                 .maybeSingle();
 
@@ -2632,7 +2677,8 @@ export function createChatRouter(options: {
             // ARCHITECT: ответ принимается только на текущую задачу: карточка старой или чужой по задаче
             // викторины состояние не двигает (§ ТЗ-29).
             if (
-                document.state.pendingTask === null ||
+                document.state.closed ||
+                document.state.pendingTask?.kind !== "quiz" ||
                 document.state.pendingTask.messageId !== parsed.data.messageId
             ) {
                 res.status(400).json(errorEnvelope("BAD_REQUEST", res));
@@ -2640,18 +2686,33 @@ export function createChatRouter(options: {
             }
 
             const result = judgeQuiz(quiz, parsed.data.answer, quizState?.attempts ?? 0);
-            const taskPayload = await readTaskMessage(service, parsed.data.messageId);
-            // ARCHITECT: вторая часть хода серверная, поэтому отпускать нечего: released всегда null, а вызов
-            // saveFollowUp остаётся no-op (§ ТЗ-9).
-            const released: string | null = null;
+            const state = document.state;
+            const correction = cards.success ? cards.data.corrections[0] : undefined;
+            const pattern = correction
+                ? patternOf(
+                      {
+                          before: correction.fragment,
+                          after: correction.examples[0] ?? "",
+                          errorType: correction.errorType,
+                      },
+                      null
+                  )
+                : null;
+            const next = result.done
+                ? afterQuiz(state, pattern, quizWordIn(state.words, quiz), result.reveal)
+                : null;
+            const released = null;
+            const updatedPayload = withoutHeld(raw as Record<string, unknown>);
+            if (next !== null) {
+                updatedPayload.task = next.task;
+                updatedPayload.taskTranslation = next.taskTranslation;
+            }
             // ARCHITECT: состояние пишется до ответа клиенту: иначе повтор запроса выглядел бы новой попыткой, а
             // удержанная часть могла бы уйти дважды (§спец. 3, 9).
             await writeQuizPayload(
                 service,
                 parsed.data.messageId,
-                released === null
-                    ? (taskPayload?.payload ?? {})
-                    : withoutHeld(taskPayload?.payload ?? {}),
+                updatedPayload,
                 {
                     answered: result.done,
                     selected: parsed.data.answer,
@@ -2665,30 +2726,23 @@ export function createChatRouter(options: {
             // ARCHITECT: конфликт записи состояния (параллельный ответ) отвечает 409, а не общим 500: клиент
             // перечитывает историю и видит уже принятый ответ (§ ТЗ-30).
             try {
-                if (result.done) {
-                    // ARCHITECT: ответ через endpoint двигает урок сам: правило, слово и счётчик проверок растут
-                    // здесь, а задача закрывается тем же вызовом (§ ТЗ-29).
-                    await persistLesson(
-                        service,
-                        record.lesson_id,
-                        document.plan,
-                        closeTask(recordQuizOutcome(document.state, quiz, result.correct))
-                    );
-                    await saveFollowUp(
-                        service,
-                        record.lesson_id,
-                        released,
-                        getTutorById(record.lessons.sessions.tutor_id)?.voiceId ?? null
-                    );
-                } else if (document.state.pendingTask !== null)
-                    // ARCHITECT: попытка не последняя: растёт только счётчик задачи, её фаза и очередь не
-                    // двигаются (§ ТЗ-29).
-                    await persistLesson(
-                        service,
-                        record.lesson_id,
-                        document.plan,
-                        bumpTaskAttempts(document.state, result.attempts)
-                    );
+                const nextState =
+                    next !== null
+                        ? withPendingTask(
+                              recordQuizOutcome(state, quiz, result.correct),
+                              openTask(parsed.data.messageId, next.prompt)
+                          )
+                        : bumpTaskAttempts(
+                              {
+                                  ...state,
+                                  pendingTask: quizTask(
+                                      result.simplified ?? quiz,
+                                      parsed.data.messageId
+                                  ),
+                              },
+                              result.attempts
+                          );
+                await persistLesson(service, record.lesson_id, document.plan, nextState);
             } catch (error) {
                 if (error instanceof Error && error.message === "LESSON_CONFLICT") {
                     res.status(409).json(errorEnvelope("LESSON_CONFLICT", res));
@@ -2701,6 +2755,8 @@ export function createChatRouter(options: {
             const answer: QuizAnswerPayload = {
                 correct: result.correct,
                 quiz: result.simplified,
+                task: next?.task ?? null,
+                taskTranslation: next?.taskTranslation ?? null,
                 released,
                 reveal: result.reveal,
             };

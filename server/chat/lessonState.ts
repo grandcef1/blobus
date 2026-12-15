@@ -4,6 +4,7 @@
 // ARCHITECT: документ урока в jsonb — { plan, state }: план (C-10) отвечает за карточку цели, состояние — за
 // ход урока. Разбор терпит и старую плоскую форму плана: строку, записанную приветствием, читаем как план без
 // состояния, поэтому прогресс не теряется.
+import { patternLabel } from "./practice.ts";
 import { z } from "zod";
 
 import type {
@@ -19,12 +20,10 @@ import type {
     StageWrapSummary,
     VocabWord,
 } from "./contract.ts";
+import { lessonActivity } from "./lessonActivities.ts";
 import {
     ACTIVITY_TYPES,
     GAP_FILL_FUNCTION_WORDS,
-    frameExample,
-    modeFrameFor,
-    modeFrameTranslation,
     patternBank,
     pickSeed,
     quizBank,
@@ -862,6 +861,17 @@ export function turnDirectives(
             : state.rule.open_error !== null || turnIndex % QUIZ_EVERY_TURNS !== 0);
     const scene = sceneById(state.seed);
     const position = seedPosition(state.seed);
+    const activity = lessonActivity({
+        seed: scene.id,
+        seedPosition: position,
+        mode: state.mode,
+        level: state.level,
+        locale: state.locale,
+        turnIndex,
+        patterns: state.rule.mastered
+            ? []
+            : [state.rule.open_error?.pattern ?? "", ...state.weak_patterns],
+    });
     // ARCHITECT: спор закрывает повтор того же паттерна: разбор правила уже был, дальше только факт и задача.
     // Без паттерна (старая строка или разные ошибки одного вида) спор не закрывается (§ ТЗ-30).
     const closeArgument =
@@ -883,10 +893,10 @@ export function turnDirectives(
         // ARCHITECT: «своё предложение» проверкой не является: обязательная викторина берёт тип из ротации, где
         // выбор возвращается не реже каждого третьего задания (§спец. 8).
         quizType: nextQuizType(state, state.rule.open_error?.type ?? null),
-        frame: modeFrameFor(state.mode, position, turnIndex),
-        frameTranslation: modeFrameTranslation(state.mode, position, turnIndex, state.locale),
+        frame: activity.frame,
+        frameTranslation: activity.frameTranslation,
         level: state.level,
-        example: frameExample(position, turnIndex),
+        example: activity.example,
         metaAnswer: moderation.meta === true,
         seedSetting: scene.setting,
         seedAllows: scene.allows,
@@ -907,7 +917,7 @@ export function turnDirectives(
 }
 
 /**
- * Текст открытой задачи хода: только рамка по режиму урока. Перевод в текст больше не вписывается — он уходит
+ * Текст открытой задачи хода: ситуация, инструкция и рамка. Перевод уходит
  * отдельным полем taskTranslation, поэтому задание и перевод не склеиваются в прозе (§ ТЗ-18).
  */
 export function openTaskText(directives: LessonDirectives): string {
@@ -1529,14 +1539,13 @@ export function producedWordViews(state: LessonState): LessonWordView[] {
 /**
  * Сводка урока: слова, счётчики и топ-3 частых ошибок — итоговая карточка без статусов (§ ТЗ-18).
  * ARCHITECT: в producedWords уходят ВСЕ введённые слова (ТЗ-23): итог отвечает на вопрос «что я прошёл», а
- * число употреблённых несёт счётчик produced. Поля topErrors и turns остались в контракте StageDto, но UI их
- * больше не рисует — контракт не меняем.
+ * число употреблённых несёт счётчик produced. Для закрепления передаём названия наиболее частых ошибок на языке объяснений.
  */
 export function wrapSummary(state: LessonState): StageWrapSummary {
     const topErrors = Object.entries(state.pattern_counts)
         .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
         .slice(0, 3)
-        .map(([rule, count]) => ({ rule, count }));
+        .map(([rule, count]) => ({ rule: patternLabel(rule, state.locale), count }));
     const introducedWords = state.words
         .filter((word) => word.status !== "hidden")
         .map(({ word, meaning }) => ({ word, meaning }));

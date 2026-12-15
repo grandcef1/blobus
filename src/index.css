@@ -639,3 +639,33 @@ html[data-app-ready="true"] body {
 .presence-echo .mo-eyes {
     display: none;
 }
+
+/* Scroll cues are fixed to the section viewport, never to the content flow. */
+.section-scroll-edge {
+    position: absolute;
+    inset-inline: 0;
+    z-index: 10;
+    height: 2rem;
+    pointer-events: none;
+    opacity: 0;
+    backdrop-filter: blur(4px);
+    transition: opacity 200ms ease;
+}
+.section-scroll-edge[data-visible="true"] {
+    opacity: 1;
+}
+.section-scroll-edge-top {
+    top: 0;
+    background: linear-gradient(to bottom, #0b0b0d, rgb(11 11 13 / 0.6) 35%, transparent);
+    mask-image: linear-gradient(to bottom, black, transparent);
+}
+.section-scroll-edge-bottom {
+    bottom: 0;
+    background: linear-gradient(to top, #0b0b0d, rgb(11 11 13 / 0.6) 35%, transparent);
+    mask-image: linear-gradient(to top, black, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+    .section-scroll-edge {
+        transition: none;
+    }
+}

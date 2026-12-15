@@ -6,11 +6,7 @@
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { getPlanLimits } from "@/api/billing";
-import {
-    CHROME_GLASS,
-    CHROME_PANEL_RADIUS,
-    CHROME_SECTION_FRAME,
-} from "@/components/shared/chromeSurface";
+import { SectionFrame } from "@/components/shared/SectionFrame";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { CurrentPlanCard } from "@/components/billing/CurrentPlanCard";
 import { InvoicesList } from "@/components/billing/InvoicesList";
@@ -21,7 +17,6 @@ import { useBillingMutations } from "@/hooks/queries/billing/useBillingMutations
 import { useInvoices } from "@/hooks/queries/billing/useInvoices";
 import { useSubscription } from "@/hooks/queries/billing/useSubscription";
 import { PLAN_ORDER } from "@/lib/plans";
-import { cn } from "@/lib/utils";
 
 // ARCHITECT: панель разработки подключается условно: в прод-сборке ветка import.meta.env.DEV
 // статически ложна, поэтому и её чанк в бандл не попадает.
@@ -41,7 +36,7 @@ export function BillingPage() {
 
     if (subscription.isError || invoices.isError) {
         return (
-            <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
+            <SectionFrame>
                 <div className="mx-auto max-w-3xl">
                     <ErrorState
                         title={t("errors.title")}
@@ -53,7 +48,7 @@ export function BillingPage() {
                         }}
                     />
                 </div>
-            </div>
+            </SectionFrame>
         );
     }
 
@@ -65,7 +60,7 @@ export function BillingPage() {
     const isPending = Object.values(mutations).some((mutation) => mutation.isPending);
 
     return (
-        <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
+        <SectionFrame>
             <div className="mx-auto max-w-3xl space-y-4">
                 <h1 className="text-xl font-semibold text-[#f0f0f5]">{t("page.title")}</h1>
 
@@ -133,6 +128,6 @@ export function BillingPage() {
                     </Suspense>
                 )}
             </div>
-        </div>
+        </SectionFrame>
     );
 }

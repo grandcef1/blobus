@@ -482,7 +482,7 @@ export function LessonStage({
     }
 
     return (
-        <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 py-1 md:px-6 md:py-4 md:pt-[94px] lg:gap-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 py-1 md:px-6 md:py-0 md:pt-[94px] lg:gap-6">
             {/* ARCHITECT: на desktop верхний отступ = кромка полосы 8 + её высота 78 + зазор 8 = 94: полоса
                 вынесена из потока (fixed), и сцена начинается сразу под ней. На mobile отступ прежний (py-4),
                 потому что полоса стоит в контенте и задаёт высоту сама. */}
@@ -571,7 +571,7 @@ export function LessonStage({
                                 node.scrollHeight - node.clientHeight - node.scrollTop > 24;
                         }}
                         data-testid="stage-cards-column"
-                        className="thin-scroll relative flex min-h-0 max-h-[27dvh] flex-col overflow-y-auto pt-2 lg:pt-4 lg:col-span-1 lg:max-h-none lg:max-w-md lg:pl-6 [&>div]:shrink-0 [&>div]:flex-none [&>div]:overflow-visible"
+                        className="thin-scroll relative flex min-h-0 max-h-[27dvh] flex-col overflow-y-auto pt-2 lg:py-4 lg:col-span-1 lg:max-h-none lg:max-w-md lg:pl-6 [&>div]:shrink-0 [&>div]:flex-none [&>div]:overflow-visible lg:[&>div:first-of-type]:mt-auto lg:[&>div:last-child]:mb-auto"
                     >
                         <span
                             aria-hidden="true"

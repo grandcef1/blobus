@@ -9,11 +9,7 @@ import { motion } from "framer-motion";
 import { MessagesSquare } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-    CHROME_GLASS,
-    CHROME_PANEL_RADIUS,
-    CHROME_SECTION_FRAME,
-} from "@/components/shared/chromeSurface";
+import { SectionFrame } from "@/components/shared/SectionFrame";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { useSessions } from "@/hooks/useSessions";
@@ -37,7 +33,7 @@ export function SessionsPage() {
 
     if (isError) {
         return (
-            <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
+            <SectionFrame>
                 <div className="mx-auto max-w-6xl">
                     <ErrorState
                         title={tCommon("states.error.title")}
@@ -46,7 +42,7 @@ export function SessionsPage() {
                         onRetry={() => void refetch()}
                     />
                 </div>
-            </div>
+            </SectionFrame>
         );
     }
 
@@ -74,7 +70,7 @@ export function SessionsPage() {
               ));
 
     return (
-        <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
+        <SectionFrame>
             <div className="mx-auto max-w-6xl">
                 <motion.header
                     initial={{ opacity: 0 }}
@@ -103,6 +99,6 @@ export function SessionsPage() {
                     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{items}</div>
                 )}
             </div>
-        </div>
+        </SectionFrame>
     );
 }

@@ -12,18 +12,13 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "@/api/client";
 import { fetchSettings, updateSettings } from "@/api/settings";
 import type { SettingsPatch } from "@/api/settings";
-import {
-    CHROME_GLASS,
-    CHROME_PANEL_RADIUS,
-    CHROME_SECTION_FRAME,
-} from "@/components/shared/chromeSurface";
+import { SectionFrame } from "@/components/shared/SectionFrame";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { SettingSelect } from "@/components/dashboard/SettingSelect";
 import { SettingToggle } from "@/components/dashboard/SettingToggle";
 import { SettingsSkeleton } from "@/components/dashboard/skeletons/SettingsSkeleton";
 import { useAuthExpiry } from "@/hooks/useAuthExpiry";
 import { SUPPORTED_LANGUAGES } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
 import { useLanguageStore } from "@/store/language";
 import { toast } from "@/store/toast";
 import type { SettingsState } from "@/types/settings";
@@ -93,7 +88,7 @@ export function SettingsPage() {
 
     if (query.isError || query.data === undefined) {
         return (
-            <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
+            <SectionFrame>
                 <div className="mx-auto max-w-2xl">
                     <ErrorState
                         title={tCommon("states.error.title")}
@@ -102,7 +97,7 @@ export function SettingsPage() {
                         onRetry={() => void query.refetch()}
                     />
                 </div>
-            </div>
+            </SectionFrame>
         );
     }
 
@@ -120,7 +115,7 @@ export function SettingsPage() {
     };
 
     return (
-        <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
+        <SectionFrame>
             <div className="mx-auto max-w-2xl">
                 <motion.header
                     initial={{ opacity: 0 }}
@@ -184,6 +179,6 @@ export function SettingsPage() {
                     </div>
                 </div>
             </div>
-        </div>
+        </SectionFrame>
     );
 }

@@ -11,13 +11,8 @@ import { fetchTutors } from "@/api/tutors";
 import { useMockQuery } from "@/hooks/useMockQuery";
 import { TutorCard } from "@/components/dashboard/TutorCard";
 import { TutorsSkeleton } from "@/components/dashboard/skeletons/TutorsSkeleton";
-import {
-    CHROME_GLASS,
-    CHROME_PANEL_RADIUS,
-    CHROME_SECTION_FRAME,
-} from "@/components/shared/chromeSurface";
+import { SectionFrame } from "@/components/shared/SectionFrame";
 import { EmptyState } from "@/components/shared/EmptyState";
-import { cn } from "@/lib/utils";
 
 export function TutorsPage() {
     const { t } = useTranslation("dashboard");
@@ -27,7 +22,7 @@ export function TutorsPage() {
     if (isLoading || tutors === null) return <TutorsSkeleton />;
 
     return (
-        <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
+        <SectionFrame>
             <div className="mx-auto max-w-6xl">
                 <motion.header
                     initial={{ opacity: 0 }}
@@ -53,6 +48,6 @@ export function TutorsPage() {
                     </div>
                 )}
             </div>
-        </div>
+        </SectionFrame>
     );
 }

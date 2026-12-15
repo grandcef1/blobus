@@ -11,13 +11,8 @@ import { fetchProfileUser } from "@/api/profile";
 import { useMockQuery } from "@/hooks/useMockQuery";
 import { useProfile } from "@/hooks/useProfile";
 import { useProgress } from "@/hooks/useProgress";
-import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
-import {
-    CHROME_GLASS,
-    CHROME_PANEL_RADIUS,
-    CHROME_SECTION_FRAME,
-} from "@/components/shared/chromeSurface";
+import { SectionFrame } from "@/components/shared/SectionFrame";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { StatusMarker } from "@/components/shared/StatusMarker";
 import { ProfileSkeleton } from "@/components/dashboard/skeletons/ProfileSkeleton";
@@ -57,7 +52,7 @@ export function ProfilePage() {
     // ARCHITECT: отказ загрузки показывает общий ErrorState с повтором, как на экране подписки.
     if (isError || !profile) {
         return (
-            <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
+            <SectionFrame>
                 <div className="mx-auto max-w-6xl">
                     <ErrorState
                         title={tCommon("states.error.title")}
@@ -66,7 +61,7 @@ export function ProfilePage() {
                         onRetry={() => void refetch()}
                     />
                 </div>
-            </div>
+            </SectionFrame>
         );
     }
 
@@ -90,7 +85,7 @@ export function ProfilePage() {
     ];
 
     return (
-        <div className={cn(CHROME_SECTION_FRAME, CHROME_GLASS, CHROME_PANEL_RADIUS)}>
+        <SectionFrame>
             <div className="mx-auto max-w-6xl">
                 <motion.header
                     initial={{ opacity: 0 }}
@@ -162,6 +157,6 @@ export function ProfilePage() {
                     />
                 </div>
             </div>
-        </div>
+        </SectionFrame>
     );
 }

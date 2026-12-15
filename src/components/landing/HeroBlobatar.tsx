@@ -3,11 +3,10 @@ import { cn } from "@/lib/utils";
 import { useRef } from "react";
 import { motion, useInView, useReducedMotion } from "framer-motion";
 import { BrandBlobatar } from "./BrandBlobatar";
+import { BLOB_OUTLINE } from "@/components/shared/blobOutline";
 
 // ARCHITECT: линии повторяют асимметрию персонажа. Один рисунок масштабируется с ним без растрового фона.
 const contours = Array.from({ length: 14 }, (_, index) => index);
-const outline =
-    "M 0 -162 C 84 -160 181 -59 181 7 C 181 83 86 158 12 158 C -96 158 -180 88 -180 7 C -180 -56 -98 -167 0 -162 Z";
 
 export function HeroBlobatar() {
     // ARCHITECT: до выбора cookies резервируем место под нижнюю панель, сохраняя обе кнопки в первом экране.
@@ -35,7 +34,7 @@ export function HeroBlobatar() {
                         {contours.map((i) => (
                             <motion.path
                                 key={i}
-                                d={outline}
+                                d={BLOB_OUTLINE}
                                 stroke="currentColor"
                                 vectorEffect="non-scaling-stroke"
                                 strokeWidth="0.8"

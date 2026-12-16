@@ -32,7 +32,7 @@ export function transition(state: State, to: Phase): State {
     return { ...state, phase: to };
 }
 
-function decode(raw: string, p: Prompt, strategy: Strategy): Proposal | null {
+export function decode(raw: string, p: Prompt, strategy: Strategy): Proposal | null {
     if (typeof raw !== "string" || raw.length > 8192) return null;
     const x = Proposal.parse(JSON.parse(raw));
     if (!strategy.allow(p.command).includes(x.action)) return null;
@@ -55,7 +55,12 @@ function decode(raw: string, p: Prompt, strategy: Strategy): Proposal | null {
             ? x
             : null;
     const assessment = x.assessment;
-    if (!assessment || assessment.verdict === "unclear" || !assessment.feedback) return null;
+    if (!assessment) return null;
+    if (assessment.verdict === "unclear")
+        return !assessment.feedback && !assessment.rubric && !a && x.action !== "FINISH_LESSON"
+            ? x
+            : null;
+    if (!assessment.feedback) return null;
     if (
         a?.kind === "CorrectionBoard" &&
         (!(assessment.verdict === "minor" || assessment.verdict === "blocking") ||
@@ -171,8 +176,14 @@ export function* planTurn(s: State, input: unknown, strategy: Strategy = speakin
         const response = yield prompt;
         if (!response) throw new Error("NO_RESPONSE");
         const meter = Meter.parse(response.meter);
-        usage.inputTokens += meter.inputTokens;
-        usage.outputTokens += meter.outputTokens;
+        usage.inputTokens =
+            usage.inputTokens === null || meter.inputTokens === null
+                ? null
+                : usage.inputTokens + meter.inputTokens;
+        usage.outputTokens =
+            usage.outputTokens === null || meter.outputTokens === null
+                ? null
+                : usage.outputTokens + meter.outputTokens;
         usage.estimatedUsd =
             usage.estimatedUsd === null || meter.estimatedUsd === null
                 ? null
@@ -183,14 +194,18 @@ export function* planTurn(s: State, input: unknown, strategy: Strategy = speakin
             proposal = null;
         }
     } catch {
+        usage.inputTokens = null;
+        usage.outputTokens = null;
         usage.estimatedUsd = null;
     }
     const assessment = proposal?.assessment;
     const verdict = assessment?.verdict;
     const feedback = {
         answerId,
-        checked: Boolean(assessment),
-        text: assessment?.feedback ?? "I couldn't check that answer.",
+        checked: Boolean(assessment?.feedback),
+        text:
+            assessment?.feedback ??
+            (verdict === "unclear" ? "No assessment yet." : "I couldn't check that answer."),
     };
     const presented = proposal
         ? strategy.present(proposal, s.review, command)

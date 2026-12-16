@@ -14,7 +14,7 @@ export const Prose = z
     .trim()
     .min(1)
     .max(600)
-    .regex(/^[\p{L}\p{M}\p{N} .,!?…'’“”«»"()—–\-:;%]+$/u)
+    .regex(/^[\p{L}\p{M}\p{N} .,!?¿¡…'’“”«»"()—–\-:;%]+$/u)
     .refine(
         (s) =>
             !/(?:["”]\s*:|\b(?:json|cards|correctedMessage|followUp|systemPrompt|assessment|utterance|action|javascript|script|function|eval|alert|onerror|onclick|import|require|document|window|console)\s*[:(.=]|\b(?:const|let|var|function|return)\s+\w|^(?:system|assistant|developer)\s*:)/iu.test(

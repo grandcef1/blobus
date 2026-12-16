@@ -56,7 +56,7 @@ const DEFAULT_PROVIDERS = [
 const GLM_PROVIDERS = ["DeepInfra", "Venice", "Z.ai", "Mancer"] as const;
 
 /** Пул провайдеров под модель: у glm-4.7 свой, у остальных — дефолтный. */
-function providerOrderFor(model: string): readonly string[] {
+export function providerOrderFor(model: string): readonly string[] {
     return model === DEFAULT_MODEL_PRIMARY ? GLM_PROVIDERS : DEFAULT_PROVIDERS;
 }
 
@@ -81,7 +81,7 @@ export function resolveModelConfig(primary: string, fallback: string): ModelConf
     return { primary, fallback };
 }
 
-const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const REQUEST_TIMEOUT_MS = 30_000;
 // ARCHITECT: 600 токенов на 2–4 предложения и карточки: верхняя граница коридора 500–700 из ТЗ, ниже
 // которой карточки начинают обрезаться.

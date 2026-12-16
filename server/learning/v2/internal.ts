@@ -50,8 +50,8 @@ export const Evidence = z.strictObject({
 const Count = z.int().nonnegative();
 export const Usage = z.strictObject({
     requests: Count,
-    inputTokens: Count,
-    outputTokens: Count,
+    inputTokens: Count.nullable(),
+    outputTokens: Count.nullable(),
     retries: Count,
     estimatedUsd: z.number().nonnegative().nullable(),
 });
@@ -80,8 +80,8 @@ export type Prompt = {
     final: boolean;
 };
 export const Meter = z.strictObject({
-    inputTokens: Count,
-    outputTokens: Count,
+    inputTokens: Count.nullable(),
+    outputTokens: Count.nullable(),
     estimatedUsd: z.number().nonnegative().nullable(),
 });
 export type Model = (input: Prompt) => { raw: string; meter: z.infer<typeof Meter> };

@@ -72,7 +72,7 @@ const voices = {
     oscar: "Which section required the most practice?",
     nova: "I wonder which part changed most as you practiced.",
 };
-async function run(
+export async function run(
     id: string,
     level: Options["level"],
     topic: string,
@@ -80,7 +80,8 @@ async function run(
     criterion: string,
     provider?: Provider,
     tutorId: Options["tutor"] = "miya",
-    previous?: string
+    previous?: string,
+    onRow?: (row: unknown) => void
 ) {
     const locale = id === "es" ? "es" : ["ru", "translate", "practice"].includes(id) ? "ru" : "en";
     const history: NonNullable<Options["history"]> = [];
@@ -158,6 +159,7 @@ async function run(
             checks,
             review: null,
         });
+        onRow?.(rows.at(-1));
         if (state.phase === "Closed" || metrics.status !== "ok") break;
         if (command.kind === "answer" && text.length <= 600)
             history.push({ role: "student", text });

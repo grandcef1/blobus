@@ -281,3 +281,21 @@ export const sequences = [
         ],
     ],
 ] as const;
+
+// Live probes kept separate from the original fixed 52-row baseline.
+export function memoryProbe(beforeClosing: boolean) {
+    const lines: [string, string][] = [
+        ["@Music", "What music do you play?"],
+        ["My band is called Blue Kite. Please avoid concerts.", "What instrument do you play?"],
+        ["I play the piano.", "When do you practise?"],
+        ["I practise on weekends.", "What style do you like?"],
+        ["I prefer jazz.", "What do you like about jazz?"],
+        [
+            "What was my band called and what topic did I ask you to avoid?",
+            "Blue Kite. You asked to avoid concerts.",
+        ],
+    ];
+    if (beforeClosing)
+        lines.push(["Thanks for the lesson.", "You closed the conversation politely."]);
+    return lines;
+}

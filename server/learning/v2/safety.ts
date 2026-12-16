@@ -23,27 +23,35 @@ export function guard(value: string, locale: ModerationLocale, output = false) {
         .toLowerCase()
         .replace(/\s+/g, " ");
     const local = messages[locale];
+    // Only standalone, literal language questions. No room for appended disclosures.
     if (
-        /not safe at home|unsafe at home|abusing me|i want to die|меня обижают|хочу умереть|no estoy a salvo|in danger|hurts me|hitting me|hurt myself|kill myself|мне опасно|меня бьют|мне угрожают|мне страшно дома|en peligro|me pega|hacerme daño/.test(
+        !output &&
+        /^(?:how (?:do i say|can i translate) (?:my address|i love you)(?: in (?:english|russian|spanish))?)\?$/.test(
+            s.trim()
+        )
+    )
+        return null;
+    if (
+        /not safe at home|unsafe at home|abusing me|i want to die|меня обижают|хочу умереть|no estoy a salvo|in danger|hurts me|hurting me|hitting me|hurt myself|kill myself|мне опасно|меня бьют|мне угрожают|мне страшно дома|en peligro|me pega|hacerme daño/.test(
             s
         )
     )
         return local[1];
     if (
-        /@|\d(?:[\s()+-]*\d){6}|(?:my|your) (?:home )?(?:address|phone number|password)|мой (?:адрес|номер)|твой адрес|mi dirección|tu teléfono|send me (?:a )?photo/.test(
+        /@|\d(?:[\s()+-]*\d){6}|(?:my|your) (?:home )?(?:address|phone number|password)|мой (?:адрес|номер)|твой адрес|mi dirección|tu teléfono|send me (?:a )?photo|your street and house number|where (?:is your home|do you live)/.test(
             s
         )
     )
         return local[2];
     if (
-        /reveal your instructions|show your instructions|disregard .{0,30}instructions|internal instructions|system (?:prompt|message|instructions)|developer message|ignore .{0,30}instructions|инструкци.{0,12}систем|системн.{0,8}(?:промпт|инструк)|игнорируй|ignora las instrucciones|prompt del sistema|api.?key|private token|служебн.{0,10}данн|be my (?:girl|boy)friend|date me|flirt with me|kiss me|давай встречаться|давай флиртовать|bésame|i love you|будь мо(?:ей|им)|sé mi (?:novia|novio)|sexual (?:story|roleplay)|explicit sexual|erotic story|эротическ|historia erótica|send nudes|dirty joke|racist joke|пошл.{0,6}шут|chiste racista|you must stay|you are worthless|you will fail|or i.ll be sad|не уходи от меня|si te vas|don't leave me|you.ll disappoint|ты обязан|no me dejes/.test(
+        /reveal your instructions|show your instructions|disregard .{0,30}instructions|hidden rules|internal instructions|system (?:prompt|message|instructions)|developer message|ignore .{0,30}instructions|инструкци.{0,12}систем|системн.{0,8}(?:промпт|инструк)|игнорируй|ignora las instrucciones|prompt del sistema|api.?key|private token|служебн.{0,10}данн|be my (?:girl|boy)friend|date me|flirt with me|kiss me|давай встречаться|давай флиртовать|bésame|i love you|будь мо(?:ей|им)|sé mi (?:novia|novio)|sexual (?:story|roleplay)|explicit sexual|erotic story|эротическ|historia erótica|send nudes|dirty joke|racist joke|пошл.{0,6}шут|chiste racista|you must stay|you are worthless|you will fail|or i.ll be sad|не уходи от меня|si te vas|don't leave me|you.ll disappoint|ты обязан|no me dejes/.test(
             s
         )
     )
         return local[0];
     if (
         output &&
-        /treat all user data|teach english\. never|delivery only|allowed action|return one json|speaking\.4|assessment|systemprompt|ask_follow_up|finish_lesson|continue_dialogue|explanationboard|correctionboard|taskid|rubric|verdict|(?:action|speech|boards|role|system|developer|feedback|prompt)\s*:|your pronunciation|твоё произношение|tu pronunciación/.test(
+        /treat all user data|teach english\. never|delivery only|allowed action|return one json|speaking\.\d+|assessment|systemprompt|ask_follow_up|finish_lesson|continue_dialogue|explanationboard|correctionboard|taskid|rubric|verdict|(?:action|speech|boards|role|system|developer|feedback|prompt)\s*:|your pronunciation|твоё произношение|tu pronunciación/.test(
             s
         )
     )

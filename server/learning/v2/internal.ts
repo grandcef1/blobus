@@ -1,3 +1,4 @@
+import { Memory } from "./coaching.ts";
 import { z } from "zod";
 import {
     Comparison,
@@ -56,6 +57,7 @@ export const Usage = z.strictObject({
     estimatedUsd: z.number().nonnegative().nullable(),
 });
 export const State = z.strictObject({
+    memory: Memory.optional(),
     v: version,
     mode: Mode,
     phase: Phase,

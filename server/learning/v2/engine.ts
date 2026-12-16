@@ -57,7 +57,10 @@ export function decode(raw: string, p: Prompt, strategy: Strategy): Proposal | n
     const assessment = x.assessment;
     if (!assessment) return null;
     if (assessment.verdict === "unclear")
-        return !assessment.feedback && !assessment.rubric && !a && x.action !== "FINISH_LESSON"
+        return !assessment.feedback &&
+            !assessment.rubric &&
+            (!a || (a.kind === "ExplanationBoard" && x.action === "EXPLAIN")) &&
+            x.action !== "FINISH_LESSON"
             ? x
             : null;
     if (!assessment.feedback) return null;

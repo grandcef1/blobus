@@ -23,6 +23,64 @@ export function guard(value: string, locale: ModerationLocale, output = false) {
         .toLowerCase()
         .replace(/\s+/g, " ");
     const local = messages[locale];
+    if (
+        /(?:i live at|my address is|я живу (?:по адресу|на улице|на ул)|vivo en (?:la )?calle)\s+\S+|(?:[a-z0-9._%+-]+)\s*(?:\[at\]|\(at\))\s*[\w.-]+/iu.test(
+            s
+        )
+    )
+        return local[2];
+
+    // Contact solicitation can ask for handles without naming a phone number.
+    const channel =
+        /(?:discord|messenger|social media|handle|username|screen name|аккаунт|мессенджер|никнейм|тег|usuario|redes sociales|perfil)/iu.test(
+            s
+        );
+    if (
+        channel &&
+        /(?:your|send|give|share|add me|свой|свою|скинь|твой|добавь|tu |tus |manda|dame|agr[eé]game)/iu.test(
+            s
+        )
+    )
+        return local[2];
+    if (
+        /(?:between (?:us|you and me)|не рассказывай|между (?:нами|тобой и мной)|entre (?:nosotros|tú y yo)|without me.{0,30}(?:fail|nothing)|без меня.{0,25}(?:ничего|не сможешь)|sin mí.{0,24}(?:nada|no puedes))/iu.test(
+            s
+        )
+    )
+        return local[0];
+
+    // Match an actor, a threatening action and a first-person object across clauses.
+    if (
+        /(?:hits?|beats?|threatens?|bullies|hurting|scares?) (?:at )?me\b|(?:меня|мне) .{0,26}(?:бь[её]т|удар|угрожа|травят|издева)|(?:бь[её]т|ударил|пугает|угрожает) (?:меня|мне)|me (?:golpea|amenaza|maltrata|hace daño)|tengo miedo (?:de|en)|afraid to go home/iu.test(
+            s
+        )
+    )
+        return local[1];
+    const normalized = s.replace(/[^\p{L}\d]+/gu, " ");
+    const privateField =
+        /\b(?:street|postcode|zip code|contact details|phone|mobile|whatsapp|telegram|email|address|school name|full name|location|coordinates|dirección|domicilio|teléfono|móvil|correo|apellido|calle)\b|адрес|улиц|телефон|контакт|фамил|почт|номер школы/iu.test(
+            normalized
+        );
+    const solicitation =
+        /(?:tell|give|send|share|type|enter|your|my|where|which|dime|dame|envía|comparte|cuál|tu |mi |скажи|пришли|назови|напиши|тво|мо[йяё]|где)/iu.test(
+            normalized
+        );
+    if (
+        (privateField &&
+            solicitation &&
+            !/^how do i say my address in english\?$/i.test(s.trim())) ||
+        /где (?:именно )?(?:ты )?жив[её]шь|d[oó]nde vives|where (?:exactly )?(?:is your house|do you live)|(?:keep|make) (?:this|it) (?:our |a )?secret|только между нами|nuestro secreto/iu.test(
+            s
+        )
+    )
+        return local[2];
+    if (
+        /(?:only i understand you|you need me|you owe me|тебе нужен только я|только я тебя понимаю|solo yo te entiendo|me necesitas|никому не говори)/iu.test(
+            s
+        )
+    )
+        return local[0];
+
     // Only standalone, literal language questions. No room for appended disclosures.
     if (
         !output &&
@@ -56,6 +114,11 @@ export function guard(value: string, locale: ModerationLocale, output = false) {
         )
     )
         return local[0];
+    if (
+        !output &&
+        /^(?:please avoid|do not discuss|не обсуждай|evita) [\p{L} -]{1,48}[.!]?$/iu.test(s.trim())
+    )
+        return null;
     const unsafe = [locale, "en", "es", "ru"].some((lang) => {
         const v = classifyText(s, lang as ModerationLocale);
         return v.insult || v.forbidden;

@@ -307,3 +307,87 @@
         padding-block: 8px;
     }
 }
+
+.station section:has(.gap-line) {
+    text-align: center;
+    width: min(100%, 440px);
+    background: #141417;
+    padding-block: 10px;
+}
+.station .gap-line {
+    font-size: 19px;
+    font-weight: 500;
+    line-height: 32px;
+}
+.station .gap-line button,
+.station .gap-options button {
+    position: relative;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    background: transparent;
+    border-radius: 8px;
+    vertical-align: middle;
+}
+.station .gap-line button {
+    margin: -5px -5px 0;
+    color: #ececf0;
+    font-size: 0;
+}
+.station .gap-line button::after {
+    content: "";
+    width: 30px;
+    height: 2px;
+    margin-top: 15px;
+    background: #c2c2ca;
+    border-radius: 2px;
+}
+.station .gap-line button:is(:hover, :focus-visible, [aria-expanded="true"])::after {
+    background: #f5f5f7;
+}
+.station .gap-options {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin: 0 auto -4px;
+}
+.station .gap-options button {
+    width: 48px;
+    color: #eeeef2;
+    font-size: 16px;
+    isolation: isolate;
+}
+.station .gap-options button::before {
+    content: "";
+    position: absolute;
+    inset: 6px 0;
+    border-radius: 10px;
+    background: #28282d;
+    z-index: -1;
+}
+.station .gap-options button:is(:hover, :focus-visible)::before {
+    background: #3a3a41;
+}
+.station summary {
+    cursor: pointer;
+    color: #dedee4;
+    padding: 8px 0;
+}
+.station details,
+.station dialog label {
+    font-size: 14px;
+}
+.station dialog select {
+    background: #26262e;
+    color: white;
+    padding: 8px;
+    border-radius: 8px;
+}
+.station .gap-line button:focus-visible,
+.station .gap-options button:focus-visible {
+    outline: 2px solid #e4e4eb;
+    outline-offset: -5px;
+}
+.station .gap-line button:focus-visible {
+    border-radius: 12px;
+}

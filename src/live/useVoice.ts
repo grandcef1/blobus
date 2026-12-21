@@ -76,7 +76,7 @@ export function useVoice(
         };
     }, [active, stop]);
     const autoplay = useEffectEvent(() => {
-        if (!muted && !document.hidden) play();
+        if (index >= 0 && index !== 1 && !muted && !document.hidden) play();
         else stop("ready");
     });
     useEffect(() => {
@@ -160,6 +160,7 @@ export function useVoice(
     return {
         phase,
         muted,
+        canPlay: index >= 0 && index !== 1,
         play,
         start,
         stop,

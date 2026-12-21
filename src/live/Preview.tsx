@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import type { SettingsState } from "@/types/settings";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -18,7 +20,7 @@ import {
 import { Identity } from "./Identity";
 import { primaryTutorIds, getTutorIdentity } from "./profiles";
 import { useVoice } from "./useVoice";
-import { steps, closing, ticket } from "./ticket";
+import { classify, steps, closing, ticket } from "./ticket";
 import ru from "./ru.json";
 import en from "./en.json";
 import es from "./es.json";
@@ -26,23 +28,20 @@ import "./preview.css";
 
 type Tutor = (typeof primaryTutorIds)[number];
 type Help = "translate" | "explain" | "rephrase" | "scaffold";
-const hints = [
-    "Use I'd like to with a verb to make a polite request.",
-    "I'd like to go to York. The second to marks the destination.",
-    "Choose a departure time: nine or ten.",
-    "Start with I'd like. Add a verb and the new city.",
-    "I'd like to go to Bath.",
-];
-const feedback = [
-    "",
-    "",
-    "You used to before go.",
-    "You selected the ten o'clock train.",
-    "You used would like to go to change the destination to Bath.",
-];
+type Locale = "ru" | "es" | "en";
+type Fact =
+    | "choice"
+    | "repair"
+    | "shown"
+    | "model"
+    | "transfer"
+    | "short"
+    | "ticketNoun"
+    | "correct"
+    | "timeChosen";
 const paraphrases = [
     "Where are you going?",
-    "Can you say that again with ‘to’?",
+    "What goes between like and go?",
     "Nine or ten?",
     "How would you ask to go to Bath?",
     "Your ticket is ready.",
@@ -70,11 +69,29 @@ export default function Preview() {
     const [index, go] = useState(-1);
     const [revision, bump] = useState(0);
     const [draft, write] = useState("");
-    const [quote, setQuote] = useState("");
+
+    const [locale, setLocale] = useState<Locale | undefined>(
+        useQueryClient().getQueryData<SettingsState>(["settings"])?.preferences.explanationLocale
+    );
+    const x = { ru, en, es }[locale ?? lang];
+    const [facts, observe] = useState<{ key: Fact; detail: string }[]>([]);
+    const [result, resolve] = useState<"choice" | "repair" | "shown" | "model">();
+    const [open, expand] = useState(false);
+    const [misses, count] = useState(0);
+    const [nine, setNine] = useState(false);
+    const [attempt, tried] = useState(false);
+    const [error, warn] = useState<"unknown" | "missing" | "retryGap" | "askCity" | "attempt">();
+    const assisted = useRef(false);
+    function insert(text: string) {
+        assisted.current = true;
+        write(text);
+    }
+    function note(key: Fact, detail = "") {
+        observe((old) => [...old, { key, detail }]);
+    }
     const [history, save] = useState<{ name: string; text: string }[]>([]);
     const [help, show] = useState<Help>();
-    const [error, warn] = useState(false);
-    const input = useRef<HTMLTextAreaElement>(null);
+
     const notes = useRef<HTMLDialogElement>(null);
     const picker = useRef<HTMLDialogElement>(null);
     const more = useRef<HTMLDialogElement>(null);
@@ -83,64 +100,151 @@ export default function Preview() {
     const setup = index < 0,
         done = index >= 4,
         step = steps[index] ?? steps[4];
-    const speech = index === 5 ? closing : step.speech;
+
+    const correction = index === 1;
+    const pending = correction && !result;
+    const speech =
+        index === 5
+            ? closing
+            : result && correction
+              ? "York it is."
+              : index === 3 && nine
+                ? step.speech.replace("Ten", "Nine")
+                : index === 4 && (nine || facts[facts.length - 1]?.key !== "transfer")
+                  ? "Your ticket to Bath is ready."
+                  : step.speech;
+    const sample = index === 3 && !attempt ? "Bath, please." : step.sample;
     const name = (key: Tutor) => t[key];
-    const voice = useVoice(!setup, speech, revision, step.sample, write);
+    const voice = useVoice(!setup, speech, revision, sample, insert);
     const playing = voice.phase === "playing";
-    const correction = index === 1 && !!quote;
     const board = help || correction;
+    const hints = [x.destination, x.hint, x.timeHint, x.change];
     useEffect(() => {
         const viewport = window.visualViewport;
-        const resize = () =>
-            root.current?.style.setProperty(
-                "--screen",
-                (viewport?.height ?? window.innerHeight) + "px"
-            );
+        const resize = () => {
+            const height = viewport?.height ?? window.innerHeight;
+            root.current?.style.setProperty("--screen", height + "px");
+            if (height < 600 && floor.current) floor.current.scrollTop = floor.current.scrollHeight;
+        };
         resize();
         viewport?.addEventListener("resize", resize);
         return () => viewport?.removeEventListener("resize", resize);
     }, []);
     useEffect(() => {
-        if (voice.phase === "demoText") input.current?.focus();
-    }, [voice.phase]);
-    function advance(next: number, answer = "") {
+        const area = floor.current;
+        if (area && board) area.scrollTop = area.scrollHeight;
+    }, [board, open, result, error, help]);
+    function advance(next: number, answer = "", message = steps[next]?.speech ?? closing) {
         voice.stop("ready");
-        if (next < 0) save([]);
-        else
+        if (next < 0) {
+            save([]);
+            observe([]);
+            setNine(false);
+            count(0);
+        } else
             save((old) => [
                 ...old,
                 ...(answer ? [{ name: t.you, text: answer }] : []),
-                ...(feedback[next] ? [{ name: name(id), text: feedback[next] }] : []),
-                { name: name(id), text: steps[next]?.speech ?? closing },
+                { name: name(id), text: message },
             ]);
         by(id);
         go(next);
         bump((n) => n + 1);
         write("");
         show(undefined);
-        warn(false);
-        setQuote(next === 1 ? answer : "");
+        warn(undefined);
+        resolve(undefined);
+        expand(false);
+        tried(false);
+        assisted.current = false;
         floor.current?.scrollTo(0, 0);
     }
-    function submit() {
-        if (!draft.trim() || voice.locked || done || setup) return;
-        const answer = draft
-            .trim()
-            .replace(/[.!]+$/u, "")
-            .toLowerCase()
-            .replace("’", "'")
-            .replace("i would", "i'd");
-        if (index < 2 && answer === "i'd like go to york") advance(1, draft);
-        else if (index < 2 && answer === "i'd like to go to york") advance(2, draft);
-        else if (index === 2 && /^(?:ten|10)(?:,? please)?$/u.test(answer)) advance(3, draft);
-        else if (index === 3 && answer === "i'd like to go to bath") advance(4, draft);
+    function solve(key: NonNullable<typeof result>, answer = "") {
+        if (!pending || voice.locked) return;
+        voice.stop("ready");
+        resolve(key);
+        note(key, key === "model" ? "York" : "");
+        expand(false);
+        show(undefined);
+        warn(undefined);
+        write("");
+        by(id);
+        save((old) => [
+            ...old,
+            ...(answer ? [{ name: t.you, text: answer }] : []),
+            { name: name(id), text: steps[1].sample },
+        ]);
+    }
+    function miss(answer: string, fromField = false) {
+        if (misses) solve("shown", answer);
         else {
-            warn(true);
-            show("scaffold");
+            count(1);
+            if (fromField) write("");
+            warn("retryGap");
+            show(undefined);
+            save((old) => [...old, { name: t.you, text: answer }]);
         }
+    }
+    function submit() {
+        if (!draft.trim() || voice.locked || done || setup || result) return;
+        const answer = classify(draft);
+        const aided = assisted.current;
+        tried(true);
+        show(undefined);
+        if (index === 2 && (answer === "nine" || answer === "ten")) {
+            const early = answer === "nine";
+            setNine(early);
+            note(aided ? "model" : "timeChosen", early ? "09:00" : "10:00");
+            return advance(
+                3,
+                draft,
+                early ? steps[3].speech.replace("Ten", "Nine") : steps[3].speech
+            );
+        }
+        if (index === 0 && answer === "ticket") return warn("askCity");
+        if (pending && /^(?:i would|i[’']d) like (?:for|at) go to york[.!]?$/iu.test(draft.trim()))
+            return miss(draft, true);
+        if (
+            typeof answer !== "object" ||
+            index === 2 ||
+            answer.city !== (index === 3 ? "bath" : "york")
+        )
+            return warn("unknown");
+        if (answer.kind === "missing") {
+            if (index === 0) {
+                if (aided) note("model", "York");
+                return advance(1, draft);
+            }
+            if (pending) return miss(draft, true);
+            return warn("missing");
+        }
+        if (pending) {
+            if (answer.kind !== "verb") return warn("unknown");
+            return solve(aided ? "model" : "repair", draft);
+        }
+        const key = aided
+            ? "model"
+            : answer.kind === "verb"
+              ? index === 3
+                  ? "transfer"
+                  : "correct"
+              : answer.kind;
+        note(key, key === "short" || aided ? (index === 3 ? "Bath" : "York") : "");
+        if (index === 0) return advance(2, draft);
+        advance(
+            4,
+            draft,
+            !nine && key === "transfer" ? steps[4].speech : "Your ticket to Bath is ready."
+        );
     }
     function assist(key: Help) {
         more.current?.close();
+        if (voice.capturing) return;
+        if (pending && key === "scaffold") return solve("shown");
+        if (key === "scaffold") {
+            if (index === 3 && !attempt) return warn("attempt");
+            assisted.current = true;
+        }
         show(help === key ? undefined : key);
     }
     return (
@@ -199,7 +303,6 @@ export default function Preview() {
                     ) : (
                         <>
                             {author !== id && <p>{name(author)}</p>}
-                            {feedback[index] && <p lang="en">{feedback[index]}</p>}
                             <h1 lang="en" aria-live="polite">
                                 {speech}
                             </h1>
@@ -207,7 +310,7 @@ export default function Preview() {
                                 <button
                                     title={t.againVoice}
                                     aria-label={t.againVoice}
-                                    disabled={voice.locked}
+                                    disabled={voice.locked || !voice.canPlay}
                                     onClick={voice.play}
                                 >
                                     <RotateCcw />
@@ -220,7 +323,7 @@ export default function Preview() {
                                 >
                                     {voice.muted ? <VolumeX /> : <Volume2 />}
                                 </button>
-                                {!done && (
+                                {!done && !(correction && result) && (
                                     <>
                                         <button
                                             aria-pressed={help === "translate"}
@@ -247,18 +350,64 @@ export default function Preview() {
                                 )}
                             </div>
                             {board && (
-                                <section aria-live="polite">
+                                <section aria-live="polite" aria-atomic="true">
                                     {correction && (
                                         <>
-                                            <small>{t.original}</small>
-                                            <div>{quote}</div>
-                                            <small>{t.better}</small>
-                                            <div>
-                                                I'd like <strong>to</strong> go to York.
+                                            <div lang="en" className="gap-line">
+                                                I'd like{" "}
+                                                {result ? (
+                                                    <strong>to</strong>
+                                                ) : (
+                                                    <button
+                                                        lang={lang}
+                                                        aria-label={t.gap}
+                                                        aria-expanded={open}
+                                                        disabled={voice.locked}
+                                                        onClick={() => expand(!open)}
+                                                    >
+                                                        …
+                                                    </button>
+                                                )}{" "}
+                                                go to York.
                                             </div>
-                                            <p>
-                                                Use <b>to</b> before the verb. {t.retry}
-                                            </p>
+                                            {open && (
+                                                <div className="gap-options">
+                                                    {["for", "to", "at"].map((word) => (
+                                                        <button
+                                                            lang="en"
+                                                            key={word}
+                                                            disabled={voice.locked}
+                                                            onClick={(e) => {
+                                                                if (e.detail >= 2 || voice.locked)
+                                                                    return;
+                                                                if (word === "to")
+                                                                    solve("choice", word);
+                                                                else miss(word);
+                                                            }}
+                                                        >
+                                                            {word}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            {result && (
+                                                <div lang={locale ?? lang}>
+                                                    <p>
+                                                        {x[result]} {x.rule}
+                                                    </p>
+                                                    <details
+                                                        onToggle={() => {
+                                                            const area = floor.current;
+                                                            if (area)
+                                                                area.scrollTop = area.scrollHeight;
+                                                        }}
+                                                    >
+                                                        <summary>{x.noun}</summary>
+                                                        {x.nounRule}{" "}
+                                                        <span lang="en">I'd like a ticket.</span>
+                                                    </details>
+                                                </div>
+                                            )}
                                         </>
                                     )}
                                     {help && (
@@ -268,12 +417,18 @@ export default function Preview() {
                                                 {help === "translate"
                                                     ? lang === "en"
                                                         ? speech
-                                                        : step[lang]
+                                                        : nine && index === 3
+                                                          ? step[lang]
+                                                                .replace("десять", "девять")
+                                                                .replace("diez", "nueve")
+                                                          : step[lang]
                                                     : help === "explain"
                                                       ? hints[index]
                                                       : help === "rephrase"
                                                         ? paraphrases[index]
-                                                        : steps[index === 0 ? 1 : index].sample}
+                                                        : index === 0
+                                                          ? steps[1].sample
+                                                          : step.sample}
                                             </div>
                                         </>
                                     )}
@@ -282,7 +437,13 @@ export default function Preview() {
                             {done && (
                                 <section>
                                     <small>{index === 4 ? t.doneVoice : t.student}</small>
-                                    {t.voiceGoal}
+                                    {!facts.length && x.empty}
+                                    {facts.map(({ key, detail }, i) => (
+                                        <p key={i}>
+                                            {x[key]}
+                                            {detail && " · " + detail}
+                                        </p>
+                                    ))}
                                 </section>
                             )}
                         </>
@@ -295,23 +456,28 @@ export default function Preview() {
                         <button className="station-topic" onClick={() => advance(-1)}>
                             {t.new}
                         </button>
+                    ) : result ? (
+                        <button className="station-topic" onClick={() => advance(2)}>
+                            {t.resume}
+                            <ArrowRight size={18} />
+                        </button>
                     ) : (
                         <>
                             <div className="station-info" role="status">
-                                {voice.phase === "micError" ||
-                                voice.phase === "audioError" ||
-                                voice.phase === "demoText"
-                                    ? t[voice.phase]
-                                    : error
-                                      ? t.retry
+                                {error
+                                    ? x[error]
+                                    : voice.phase === "micError" ||
+                                        voice.phase === "audioError" ||
+                                        voice.phase === "demoText"
+                                      ? t[voice.phase]
                                       : t.noStt}
-                                {!draft.trim() && !voice.capturing && (
+                                {!draft.trim() && !voice.capturing && (index !== 3 || attempt) && (
                                     <button
                                         disabled={playing}
                                         onClick={() => {
                                             voice.stop("demoText");
-                                            write(step.sample);
-                                            input.current?.focus();
+                                            warn(undefined);
+                                            insert(step.sample);
                                         }}
                                     >
                                         {t.sample}
@@ -351,7 +517,6 @@ export default function Preview() {
                                 ) : (
                                     <>
                                         <textarea
-                                            ref={input}
                                             rows={1}
                                             maxLength={2000}
                                             aria-label={t.answer}
@@ -359,7 +524,7 @@ export default function Preview() {
                                             value={draft}
                                             onChange={(e) => {
                                                 write(e.target.value);
-                                                warn(false);
+                                                warn(undefined);
                                                 if (voice.phase === "demoText") voice.stop("ready");
                                             }}
                                             onKeyDown={(e) => {
@@ -388,7 +553,10 @@ export default function Preview() {
                                                 title={t.record}
                                                 aria-label={t.record}
                                                 disabled={playing}
-                                                onClick={() => void voice.start()}
+                                                onClick={() => {
+                                                    warn(undefined);
+                                                    void voice.start();
+                                                }}
                                             >
                                                 <Mic />
                                             </button>
@@ -433,6 +601,17 @@ export default function Preview() {
                 <button aria-label={t.close} onClick={() => more.current?.close()}>
                     <X />
                 </button>
+                <label>
+                    {t.explanationLanguage}{" "}
+                    <select
+                        value={locale ?? lang}
+                        onChange={(e) => setLocale(e.target.value as Locale)}
+                    >
+                        <option value="ru">Русский</option>
+                        <option value="en">English</option>
+                        <option value="es">Español</option>
+                    </select>
+                </label>
                 <button onClick={() => assist("rephrase")}>{t.rephrase}</button>
                 <button onClick={() => assist("scaffold")}>{t.scaffold}</button>
             </dialog>

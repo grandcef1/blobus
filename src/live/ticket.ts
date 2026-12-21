@@ -7,10 +7,10 @@ export const steps = [
         es: "¡Bienvenido a la estación! ¿Adónde quiere ir?",
     },
     {
-        speech: "York, of course! After would like, put to before the verb. Can you try again?",
+        speech: "York, of course. One word is missing. Can you add it?",
         sample: "I'd like to go to York.",
-        ru: "В Йорк, конечно! После would like перед глаголом нужно to. Попробуете ещё раз?",
-        es: "¡A York, claro! Después de would like, usa to antes del verbo. ¿Lo intentas de nuevo?",
+        ru: "В Йорк, конечно. Пропущено одно слово. Добавите его?",
+        es: "A York, claro. Falta una palabra. ¿Puedes añadirla?",
     },
     {
         speech: "One ticket to York. The train leaves at nine or ten. Which works for you?",
@@ -33,3 +33,27 @@ export const steps = [
 ];
 export const stepFor = (speech: string) => steps.findIndex((step) => step.speech === speech);
 export const closing = "Lesson complete.";
+export function classify(text: string) {
+    const answer = text
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/gu, " ")
+        .replace(/[.!?]+$/u, "")
+        .replace("’", "'")
+        .replace(/^i would /u, "i'd ")
+        .replace(/,? please$/u, "");
+    if (/^(9|nine)$/u.test(answer)) return "nine";
+    if (/^(10|ten)$/u.test(answer)) return "ten";
+    if (answer === "i'd like a ticket") return "ticket";
+    const match = /^(?:(i'd like (?:(?:to )?go|a ticket) to) )?(york|bath)$/u.exec(answer);
+    if (!match) return;
+    const [, prefix, city] = match;
+    const kind = !prefix
+        ? "short"
+        : prefix === "i'd like go to"
+          ? "missing"
+          : prefix === "i'd like a ticket to"
+            ? "ticketNoun"
+            : "verb";
+    return { city, kind } as const;
+}

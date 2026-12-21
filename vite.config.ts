@@ -3,8 +3,22 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 
+const stationPreview =
+    process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "codex/phase-17b";
 export default defineConfig({
     plugins: [react(), tailwindcss()],
+    define: {
+        ...(stationPreview
+            ? {
+                  "import.meta.env.VITE_USE_MOCKS": JSON.stringify("true"),
+                  "import.meta.env.VITE_AUTH_MODE": JSON.stringify("mock"),
+                  "import.meta.env.VITE_SENTRY_DSN": JSON.stringify(""),
+              }
+            : {}),
+        __STAGE_PREVIEW__: JSON.stringify(
+            stationPreview || (!process.env.VERCEL_ENV && process.env.NODE_ENV !== "production")
+        ),
+    },
     resolve: {
         alias: {
             "@": path.resolve(__dirname, "./src"),

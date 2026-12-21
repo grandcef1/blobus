@@ -1,0 +1,309 @@
+.station {
+    height: var(--screen, 100dvh);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    color: #f5f5fa;
+    background: #09090c;
+    border-radius: 22px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    line-height: 1.45;
+}
+.station button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 42px;
+    min-width: 40px;
+    padding: 0 12px;
+    border-radius: 16px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    transition: background 0.15s;
+}
+.station button:is(:hover, [aria-pressed="true"]) {
+    background: #ffffff12;
+    color: white;
+}
+.station button:focus-visible,
+.station form:focus-within {
+    outline: 2px solid #afaaff;
+    outline-offset: 2px;
+}
+.station button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+.station i {
+    height: 10px;
+    width: 10px;
+    border-radius: 50%;
+}
+.station-bar,
+.station-tools,
+.station-info,
+.station form {
+    display: flex;
+    align-items: center;
+}
+.station-bar {
+    width: 100%;
+    padding: 16px 22px;
+    gap: 6px;
+    color: #ceced8;
+}
+.station-bar button:first-child {
+    color: white;
+    background: #ffffff0d;
+    font-size: 16px;
+}
+.station-bar span {
+    margin-right: auto;
+    margin-left: 10px;
+    font-size: 14px;
+    color: #aaaab6;
+}
+.station-floor {
+    width: 100%;
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 140px;
+    scrollbar-width: thin;
+}
+.station-center {
+    width: min(94%, 680px);
+    margin: auto;
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+    text-align: center;
+    padding: 12px 0 24px;
+    gap: 12px;
+}
+.station .live-tutor {
+    width: min(100%, 420px);
+    height: 320px;
+}
+.station h1 {
+    font-size: clamp(21px, 2vw, 29px);
+    font-weight: 550;
+    line-height: 1.33;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+}
+.station p,
+.station small,
+.station-info {
+    color: #b4b4c0;
+    font-size: 14px;
+}
+.station-tools {
+    justify-content: center;
+    flex-wrap: wrap;
+    color: #c1c1ce;
+}
+.station-tools svg {
+    width: 18px;
+}
+.station section {
+    background: #17171d;
+    border-radius: 20px;
+    text-align: left;
+    width: min(100%, 510px);
+    padding: 14px 22px;
+    overflow-wrap: anywhere;
+    font-size: 17px;
+}
+.station section small {
+    display: block;
+    margin: 6px 0 2px;
+}
+.station section strong {
+    color: #b6fad6;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.station section p {
+    margin-top: 8px;
+}
+.station-bottom {
+    width: min(94%, 680px);
+    padding: 6px 0 max(28px, env(safe-area-inset-bottom));
+    text-align: center;
+}
+.station-info {
+    justify-content: space-between;
+    padding-left: 12px;
+    min-height: 42px;
+    text-align: left;
+}
+.station-info button {
+    color: #cbc9ff;
+}
+.station form {
+    border-radius: 28px;
+    padding: 8px 10px 8px 20px;
+    gap: 10px;
+    background: #1b1b22;
+    border: 1px solid #363640;
+    justify-content: space-between;
+    min-height: 64px;
+}
+.station textarea {
+    flex: 1;
+    min-width: 0;
+    outline: none;
+    resize: none;
+    font-size: 16px;
+    field-sizing: content;
+    max-height: 90px;
+    background: transparent;
+}
+.station form button:last-child,
+.station button.station-topic {
+    background: #f5f5fa;
+    color: #131318;
+    border-radius: 30px;
+    min-height: 44px;
+    min-width: 44px;
+}
+.station button.station-topic {
+    padding: 0 24px;
+    font-size: 16px;
+    margin: 12px 0;
+}
+.station form button.station-stop {
+    background: #ff617e;
+}
+.station dialog {
+    margin: auto;
+    background: #202027;
+    color: white;
+    border: 1px solid #ffffff20;
+    border-radius: 22px;
+    width: min(92%, 380px);
+    padding: 18px;
+}
+.station dialog::backdrop {
+    background: #000a;
+}
+.station dialog button {
+    display: flex;
+    justify-content: flex-start;
+    width: 100%;
+}
+.station dialog button:first-child {
+    margin-left: auto;
+    width: auto;
+}
+.station dialog p {
+    margin: 10px;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 767px) {
+    .station {
+        height: calc(var(--screen, 100dvh) - 64px);
+    }
+    .station-bar {
+        padding: 10px 8px;
+        gap: 0;
+    }
+    .station-bar button,
+    .station-tools button {
+        padding: 0 6px;
+        font-size: 13px;
+        gap: 4px;
+        min-width: 34px;
+    }
+    .station-bar span {
+        font-size: 12px;
+        margin-left: 6px;
+    }
+    .station-tools svg {
+        width: 16px;
+    }
+    .station .live-tutor {
+        height: 220px;
+    }
+    .station-center {
+        gap: 7px;
+        padding: 4px 0 12px;
+    }
+    .station-info,
+    .station-info button {
+        font-size: 12px;
+    }
+    .station-bottom {
+        padding-bottom: max(14px, env(safe-area-inset-bottom));
+    }
+    .station section {
+        font-size: 16px;
+        padding: 10px 16px;
+    }
+    .station section small,
+    .station section p {
+        font-size: 13px;
+    }
+    .station-tools button[aria-pressed] svg {
+        display: none;
+    }
+}
+@media (max-height: 500px) {
+    .station-bar {
+        padding-block: 2px;
+    }
+    .station-bottom {
+        padding-block: 2px;
+    }
+    .station-floor {
+        min-height: 80px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .station button {
+        transition: none;
+    }
+}
+
+.station .live-tutor__identity {
+    transform-origin: center;
+    scale: 1.21;
+}
+.station .live-tutor__waves {
+    stroke-width: 1.35;
+}
+.station-floor:not(:has(section)) .station-center {
+    margin-bottom: min(8vh, 64px);
+}
+
+.station:not(:has(.station-bottom)) .station-center {
+    margin: auto;
+}
+
+@media (max-width: 767px) and (max-height: 780px) {
+    .station-center:has(section) {
+        gap: 4px;
+        padding-block: 0 4px;
+    }
+    .station-center:has(section) .live-tutor {
+        height: 198px;
+    }
+}
+@media (min-width: 768px) and (max-height: 840px) {
+    .station-center:has(section) {
+        gap: 6px;
+        padding-block: 4px;
+    }
+    .station-center:has(section) .live-tutor {
+        height: 280px;
+    }
+    .station-center:has(section) section {
+        padding-block: 8px;
+    }
+}

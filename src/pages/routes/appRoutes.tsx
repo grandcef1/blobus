@@ -21,6 +21,7 @@ import { SettingsSkeleton } from "@/components/dashboard/skeletons/SettingsSkele
 import { AppShellSkeleton } from "@/components/dashboard/skeletons/AppShellSkeleton";
 import {
     AppLayout,
+    StagePreview,
     BillingPage,
     ChatPage,
     DashboardPage,
@@ -34,7 +35,8 @@ import {
 
 // ARCHITECT: оболочка панели ленива, поэтому посетитель лендинга её код не скачивает; гейт
 // авторизации стоит до Suspense, и неавторизованный посетитель чанк оболочки не запрашивает.
-export const appRoutes = (
+
+const protectedRoutes = (
     <Route
         path="/app"
         element={
@@ -120,4 +122,32 @@ export const appRoutes = (
             }
         />
     </Route>
+);
+
+// Only compiled for the Vercel-authenticated preview branch and local development.
+// Production routes keep their normal application session guard.
+declare const __STAGE_PREVIEW__: boolean;
+export const appRoutes = (
+    <>
+        {protectedRoutes}
+        {typeof __STAGE_PREVIEW__ !== "undefined" && __STAGE_PREVIEW__ && (
+            <Route
+                path="/app/stage-preview"
+                element={
+                    <Suspense fallback={<AppShellSkeleton />}>
+                        <AppLayout />
+                    </Suspense>
+                }
+            >
+                <Route
+                    index
+                    element={
+                        <Suspense fallback={<AppShellSkeleton />}>
+                            <StagePreview />
+                        </Suspense>
+                    }
+                />
+            </Route>
+        )}
+    </>
 );

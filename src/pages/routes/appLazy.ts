@@ -48,3 +48,4 @@ export const SettingsPage = lazy(() =>
 export const AppLayout = lazy(() =>
     import("@/pages/AppLayout").then((module) => ({ default: module.AppLayout }))
 );
+export const StagePreview = lazy(() => import("@/live/Preview"));

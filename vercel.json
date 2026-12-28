@@ -5,6 +5,10 @@
             "destination": "/api"
         },
         {
+            "source": "/practice",
+            "destination": "/practice/index.html"
+        },
+        {
             "source": "/privacy",
             "destination": "/privacy/index.html"
         },

@@ -1,0 +1,101 @@
+import { useRef } from "react";
+import { ChevronDown, Globe, History, RotateCcw, X } from "lucide-react";
+import { getTutorIdentity, primaryTutorIds } from "../live/profiles";
+import type { Locale, Tutor } from "../../server/learning/v2/public";
+import type { Labels } from "./copy";
+import type { Entry } from "./useLesson";
+
+interface BarProps {
+    t: Labels;
+    lang: Locale;
+    change: (lang: Locale) => void;
+    id: Tutor;
+    pick: (id: Tutor) => void;
+    history: Entry[];
+    restart: () => void;
+    starting: boolean;
+    locked: boolean;
+}
+
+export function Bar({ t, lang, change, id, pick, history, restart, starting, locked }: BarProps) {
+    const tutors = useRef<HTMLDialogElement>(null);
+    const notes = useRef<HTMLDialogElement>(null);
+    return (
+        <header className="station-bar">
+            <button
+                id="tutors"
+                aria-label={t.tutor}
+                aria-haspopup="dialog"
+                disabled={locked}
+                onClick={() => tutors.current?.showModal()}
+            >
+                <i style={{ background: getTutorIdentity(id, undefined, true)?.color }} />
+                {t[id]} <ChevronDown size={15} />
+            </button>
+            <span>{t.topic} · A2</span>
+            <label title={t.language}>
+                <Globe size={16} aria-hidden />
+                <select
+                    id="ui-locale"
+                    aria-label={t.language}
+                    value={lang}
+                    onChange={(e) => change(e.target.value as Locale)}
+                >
+                    <option value="ru">RU</option>
+                    <option value="en">EN</option>
+                    <option value="es">ES</option>
+                </select>
+            </label>
+            <button
+                id="history"
+                aria-label={t.notes}
+                title={t.notes}
+                aria-haspopup="dialog"
+                onClick={() => notes.current?.showModal()}
+            >
+                <History size={19} />
+            </button>
+            <button
+                id="restart"
+                title={t.restart}
+                aria-label={t.restart}
+                disabled={starting}
+                onClick={(event) => {
+                    if (event.detail < 2) restart();
+                }}
+            >
+                <RotateCcw size={18} />
+                <b>{t.restart}</b>
+            </button>
+            <dialog ref={tutors} aria-label={t.tutor}>
+                <button aria-label={t.close} onClick={() => tutors.current?.close()}>
+                    <X size={18} />
+                </button>
+                {primaryTutorIds.map((key) => (
+                    <button
+                        key={key}
+                        data-tutor={key}
+                        aria-pressed={id === key}
+                        onClick={() => {
+                            tutors.current?.close();
+                            if (key !== id) pick(key);
+                        }}
+                    >
+                        <i style={{ background: getTutorIdentity(key, undefined, true)?.color }} />
+                        {t[key]}
+                    </button>
+                ))}
+            </dialog>
+            <dialog ref={notes} aria-label={t.notes}>
+                <button aria-label={t.close} onClick={() => notes.current?.close()}>
+                    <X size={18} />
+                </button>
+                {history.map((line, i) => (
+                    <p key={i}>
+                        <b>{t[line.author]}</b> · <span lang={line.language}>{line.text}</span>
+                    </p>
+                ))}
+            </dialog>
+        </header>
+    );
+}

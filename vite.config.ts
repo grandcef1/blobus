@@ -5,9 +5,18 @@ import path from "path";
 
 export default defineConfig({
     plugins: [react(), tailwindcss()],
+    // ARCHITECT: The practice scene has its own entry and never loads app services.
+    build: {
+        rolldownOptions: {
+            input: {
+                index: path.resolve(import.meta.dirname, "index.html"),
+                practice: path.resolve(import.meta.dirname, "practice/index.html"),
+            },
+        },
+    },
     resolve: {
         alias: {
-            "@": path.resolve(__dirname, "./src"),
+            "@": path.resolve(import.meta.dirname, "./src"),
         },
     },
     // ARCHITECT: прокси только для dev-браузера (5173 → 8787): в проде запросы идут на тот же origin.

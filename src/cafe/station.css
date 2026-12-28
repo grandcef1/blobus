@@ -1,0 +1,575 @@
+/* ARCHITECT: локальная точка входа не загружает Tailwind и AppLayout.
+   Базовые правила 17C ограничены сценой. */
+body {
+    margin: 0;
+    background: #09090c;
+    font-family: "Segoe UI", Arial, sans-serif;
+    color-scheme: dark;
+}
+.station,
+.station * {
+    box-sizing: border-box;
+}
+.station :where(h1, p, form, dialog) {
+    margin: 0;
+}
+.station :is(button, textarea, select) {
+    font: inherit;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    background: transparent;
+}
+.station :is(h1, [data-board]) {
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+.station label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 14px;
+}
+.station select {
+    min-width: 44px;
+    min-height: 44px;
+    cursor: pointer;
+}
+.station option {
+    background: #17171d;
+}
+.station-bar > button b {
+    font-weight: inherit;
+}
+.station-bar dialog span {
+    color: #eeeef2;
+}
+.station .station-bar > button:first-child {
+    white-space: nowrap;
+}
+.station .station-info .demo {
+    font-size: 13px;
+}
+.station-info select {
+    color: #d3d1ff;
+}
+.station-info label {
+    white-space: nowrap;
+}
+.station [role="alert"] {
+    color: #ffb4c3;
+    margin-bottom: 6px;
+}
+.station [data-board="LessonSummary"] p {
+    color: #e0e0e6;
+    font-size: 16px;
+}
+.station .gap-options + [data-board],
+.station .gap-line ~ [data-board] {
+    margin-top: 10px;
+}
+.station-tools {
+    gap: 4px;
+}
+@media (max-width: 767px) {
+    .station-info {
+        flex-wrap: wrap-reverse;
+        justify-content: center;
+        padding-left: 0;
+    }
+    .station .station-info .demo {
+        width: 100%;
+        text-align: center;
+        font-size: 12px;
+        margin-bottom: 6px;
+        text-wrap: balance;
+    }
+    .station label {
+        font-size: 13px;
+    }
+    .station-bar > span {
+        white-space: nowrap;
+    }
+}
+@media (max-height: 500px) {
+    .station-info .demo {
+        display: none;
+    }
+}
+
+.station {
+    height: var(--screen, 100dvh);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    color: #f5f5fa;
+    background: #09090c;
+    overflow-y: auto;
+    overflow-x: hidden;
+    line-height: 1.45;
+}
+.station button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
+    border-radius: 16px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    transition: background 0.15s;
+}
+.station button:is(:hover, [aria-pressed="true"]) {
+    background: #ffffff12;
+    color: white;
+}
+.station :is(button, select):focus-visible,
+.station form:focus-within {
+    outline: 2px solid #afaaff;
+    outline-offset: 2px;
+}
+.station button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+.station i {
+    height: 10px;
+    width: 10px;
+    border-radius: 50%;
+}
+.station-bar,
+.station-tools,
+.station-info,
+.station form {
+    display: flex;
+    align-items: center;
+}
+.station-bar {
+    width: 100%;
+    padding: 16px 22px;
+    gap: 6px;
+    color: #ceced8;
+}
+.station-bar button:first-child {
+    color: white;
+    background: #ffffff0d;
+    font-size: 16px;
+}
+.station-bar > span {
+    margin-right: auto;
+    margin-left: 10px;
+    font-size: 14px;
+    color: #aaaab6;
+}
+.station-floor {
+    width: 100%;
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 140px;
+    scrollbar-width: thin;
+}
+.station-center {
+    width: min(94%, 680px);
+    margin: auto;
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+    text-align: center;
+    padding: 12px 0 24px;
+    gap: 12px;
+}
+.station .live-tutor {
+    width: min(100%, 420px);
+    height: 320px;
+}
+.station h1 {
+    font-size: clamp(21px, 2vw, 29px);
+    font-weight: 550;
+    line-height: 1.33;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+}
+.station p,
+.station small,
+.station-info {
+    color: #b4b4c0;
+    font-size: 14px;
+}
+.station-tools {
+    justify-content: center;
+    flex-wrap: wrap;
+    color: #c1c1ce;
+}
+.station-tools svg {
+    width: 18px;
+}
+.station section {
+    background: #17171d;
+    border-radius: 20px;
+    text-align: left;
+    width: min(100%, 510px);
+    padding: 14px 22px;
+    overflow-wrap: anywhere;
+    font-size: 17px;
+}
+.station section small {
+    display: block;
+    margin: 6px 0 2px;
+}
+.station section strong {
+    color: #b6fad6;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.station section p {
+    margin-top: 8px;
+}
+.station-bottom {
+    width: min(94%, 680px);
+    padding: 6px 0 max(28px, env(safe-area-inset-bottom));
+    text-align: center;
+}
+.station-info {
+    justify-content: space-between;
+    padding-left: 12px;
+    min-height: 44px;
+    text-align: left;
+}
+.station-info button {
+    color: #cbc9ff;
+}
+.station form {
+    border-radius: 28px;
+    padding: 8px 10px 8px 20px;
+    gap: 10px;
+    background: #1b1b22;
+    border: 1px solid #363640;
+    justify-content: space-between;
+    min-height: 64px;
+}
+.station textarea {
+    flex: 1;
+    min-width: 0;
+    outline: none;
+    resize: none;
+    font-size: 16px;
+    field-sizing: content;
+    max-height: 90px;
+    background: transparent;
+}
+.station form button:last-child,
+.station button.station-topic {
+    background: #f5f5fa;
+    color: #131318;
+    border-radius: 30px;
+    min-height: 44px;
+    min-width: 44px;
+}
+.station button.station-topic {
+    padding: 0 24px;
+    font-size: 16px;
+    margin: 12px 0;
+}
+.station dialog {
+    margin: auto;
+    background: #202027;
+    color: white;
+    border: 1px solid #ffffff20;
+    border-radius: 22px;
+    width: min(92%, 380px);
+    padding: 18px;
+}
+.station dialog::backdrop {
+    background: #000a;
+}
+.station dialog button {
+    display: flex;
+    justify-content: flex-start;
+    width: 100%;
+}
+.station dialog button:first-child {
+    margin-left: auto;
+    width: auto;
+}
+.station dialog p {
+    margin: 10px;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 767px) {
+    .station-bar {
+        padding: 10px 8px;
+        gap: 0;
+    }
+    .station-bar button,
+    .station-tools button {
+        padding: 0 6px;
+        font-size: 13px;
+        gap: 4px;
+        min-width: 44px;
+    }
+    .station-bar > span {
+        font-size: 12px;
+        margin-left: 6px;
+    }
+    .station-tools svg {
+        width: 16px;
+    }
+    .station .live-tutor {
+        height: 220px;
+    }
+    .station-center {
+        gap: 7px;
+        padding: 4px 0 12px;
+    }
+    .station-info,
+    .station-info button {
+        font-size: 12px;
+    }
+    .station-bottom {
+        padding-bottom: max(14px, env(safe-area-inset-bottom));
+    }
+    .station section {
+        font-size: 16px;
+        padding: 10px 16px;
+    }
+    .station section small,
+    .station section p {
+        font-size: 13px;
+    }
+    .station-tools button svg,
+    #restart b {
+        display: none;
+    }
+}
+@media (max-height: 500px) {
+    .station-bar {
+        padding-block: 2px;
+    }
+    .station-bottom {
+        padding-block: 2px;
+    }
+    .station-floor {
+        min-height: 80px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .station button {
+        transition: none;
+    }
+}
+
+.station .live-tutor__identity {
+    transform-origin: center;
+    scale: 1.21;
+}
+.station .live-tutor__waves {
+    stroke-width: 1.35;
+}
+.station-floor:not(:has(section)) .station-center {
+    margin-bottom: min(8vh, 64px);
+}
+
+.station:not(:has(.station-bottom)) .station-center {
+    margin: auto;
+}
+
+@media (max-width: 767px) and (max-height: 780px) {
+    .station-center:has(section) {
+        gap: 4px;
+        padding-block: 0 4px;
+    }
+    .station-center:has(section) .live-tutor {
+        height: 198px;
+    }
+}
+@media (min-width: 768px) and (max-height: 840px) {
+    .station-center:has(section) {
+        gap: 6px;
+        padding-block: 4px;
+    }
+    .station-center:has(section) .live-tutor {
+        height: 280px;
+    }
+    .station-center:has(section) section {
+        padding-block: 8px;
+    }
+}
+
+.station section:has(.gap-line) {
+    text-align: center;
+    width: min(100%, 440px);
+    background: #141417;
+    padding-block: 10px;
+}
+.station .gap-line {
+    font-size: 19px;
+    font-weight: 500;
+    line-height: 32px;
+}
+.station .gap-line button,
+.station .gap-options button {
+    position: relative;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    background: transparent;
+    border-radius: 8px;
+    vertical-align: middle;
+}
+.station .gap-line button {
+    margin: -5px -5px 0;
+    color: #ececf0;
+    font-size: 0;
+}
+.station .gap-line button::after {
+    content: "";
+    width: 30px;
+    height: 2px;
+    margin-top: 15px;
+    background: #c2c2ca;
+    border-radius: 2px;
+}
+.station .gap-line button:is(:hover, :focus-visible, [aria-expanded="true"])::after {
+    background: #f5f5f7;
+}
+.station .gap-options {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin: 0 auto -4px;
+}
+.station .gap-options button {
+    width: 48px;
+    color: #eeeef2;
+    font-size: 16px;
+    isolation: isolate;
+}
+.station .gap-options button::before {
+    content: "";
+    position: absolute;
+    inset: 6px 0;
+    border-radius: 10px;
+    background: #28282d;
+    z-index: -1;
+}
+.station .gap-options button:is(:hover, :focus-visible)::before {
+    background: #3a3a41;
+}
+.station .gap-line button:focus-visible,
+.station .gap-options button:focus-visible {
+    outline: 2px solid #e4e4eb;
+    outline-offset: -5px;
+}
+.station .gap-line button:focus-visible {
+    border-radius: 12px;
+}
+
+.station .practice-mode {
+    color: #bdb9ff;
+    font-weight: 500;
+    padding: 2px 6px;
+}
+.station .practice-setup {
+    border: 0;
+    padding: 0;
+    margin: 4px 0 0;
+    display: grid;
+    gap: 12px;
+    max-width: 100%;
+    min-width: 0;
+}
+.practice-switch,
+.practice-config,
+.practice-choices {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.practice-switch {
+    padding: 4px;
+    border-radius: 18px;
+    background: #19191f;
+}
+.station .practice-switch button {
+    flex: 1;
+    color: #c5c5d2;
+}
+.station .practice-switch button[aria-pressed="true"] {
+    background: #d3d0ff;
+    color: #17142e;
+}
+.station .practice-config label {
+    display: grid;
+    text-align: left;
+    gap: 2px;
+    font-size: 13px;
+    color: #c5c5d2;
+}
+.station .practice-config select,
+.station .practice-choices button {
+    color: #e4e3fa;
+    padding: 5px 10px;
+    min-height: 40px;
+    border: 1px solid #44445a;
+    border-radius: 12px;
+}
+.station-floor:has(.practice-setup) .live-tutor {
+    height: clamp(100px, 26dvh, 260px);
+}
+@media (max-width: 600px) {
+    .station .practice-switch {
+        gap: 2px;
+    }
+    .station .practice-switch button,
+    .station .practice-choices button {
+        font-size: 13px;
+        padding: 4px;
+    }
+    .station .practice-choices button {
+        padding: 5px 10px;
+    }
+    .station .practice-config select {
+        padding: 5px;
+        max-width: 140px;
+    }
+    .station-floor:has(.practice-setup) .live-tutor {
+        height: min(18dvh, 124px);
+    }
+}
+@media (max-height: 620px), (max-width: 400px) and (max-height: 770px) {
+    .station-floor:has(.practice-setup) .live-tutor {
+        display: none;
+    }
+    .station-floor:has(.practice-setup) .station-center {
+        padding: 6px 0 12px;
+    }
+}
+
+.station-center:has(.practice-mode, .practice-setup) .live-tutor {
+    max-width: 80%;
+}
+.station-center:has(.practice-mode, .practice-setup) .live-tutor__identity {
+    max-width: 100%;
+}
+.station-center:has(.practice-mode, .practice-setup) .practice-mode {
+    margin: 0;
+}
+@media (max-height: 740px) {
+    .station-center:has(.practice-mode) .live-tutor {
+        height: min(28dvh, 154px);
+    }
+    .station-center:has(.practice-mode, .practice-setup) {
+        gap: 6px;
+    }
+    .station-center:has(.practice-mode, .practice-setup) h1 {
+        font-size: 19px;
+    }
+}

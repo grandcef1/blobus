@@ -22,6 +22,8 @@ import { Seo } from "@/components/shared/Seo";
 import { OnboardingShell } from "@/components/onboarding/OnboardingShell";
 import { OnboardingStepView } from "@/components/onboarding/OnboardingStepView";
 
+import { primaryTutorIds } from "../../server/activeTutors";
+
 export type OnboardingFlow = "full" | "session";
 
 interface OnboardingProps {
@@ -39,6 +41,10 @@ export function Onboarding({ flow = "full" }: OnboardingProps) {
     const { startSession } = useStartSession();
     const [searchParams] = useSearchParams();
     const stepOrder = STEP_ORDERS[flow];
+    const selected =
+        flow === "session"
+            ? primaryTutorIds.find((id) => id === searchParams.get("tutor"))
+            : undefined;
     // ARCHITECT: глубокий переход (?step=assessment) открывает мастер сразу на тесте уровня — так после
     // регистрации не показывается приветствие. Значение вне текущего флоу игнорируется: мастер начнётся
     // с первого шага, а не с чужого экрана.
@@ -46,11 +52,11 @@ export function Onboarding({ flow = "full" }: OnboardingProps) {
         resolveOnboardingStep(
             stepOrder,
             searchParams.get("step"),
-            flow === "session" ? "blobatar-selection" : "intro"
+            selected ? "mode-selection" : flow === "session" ? "blobatar-selection" : "intro"
         )
     );
     const [onboardingData, setOnboardingData] = useState<OnboardingData>({
-        blobatarId: null,
+        blobatarId: selected ?? null,
         learningMode: null,
         englishLevel: null,
         schedule: null,

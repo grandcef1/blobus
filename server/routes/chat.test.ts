@@ -3,6 +3,7 @@
 // подменяется только для openrouter.ai, поэтому транспорт работает как есть, а Supabase идёт на локальный
 // стек (§16.14: негативные проверки обязательны).
 import { randomUUID } from "node:crypto";
+import { simulate } from "../../scripts/practice-simulate.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_MODEL_FALLBACK, DEFAULT_MODEL_PRIMARY } from "../ai/openrouter.ts";
@@ -163,7 +164,11 @@ function deltaText(events: readonly SseEvent[]): string {
 /** Пользователь с сессией: чат требует и сессию, и результат теста уровня. */
 async function userWithSession(
     baseUrl: string,
-    options: { readonly placement?: boolean; readonly locale?: "ru" | "en" | "es" } = {}
+    options: {
+        readonly placement?: boolean;
+        readonly locale?: "ru" | "en" | "es";
+        readonly mode?: string;
+    } = {}
 ): Promise<{ readonly id: string; readonly jar: Jar; readonly sessionId: string }> {
     const email = `${EMAIL_PREFIX}-${randomUUID()}@example.test`;
     const id = await createConfirmedUser(email, PASSWORD);
@@ -190,7 +195,7 @@ async function userWithSession(
     const created = await postJson(
         baseUrl,
         "/api/sessions",
-        { tutorId: "miya", mode: "speaking" },
+        { tutorId: "miya", mode: options.mode ?? "speaking" },
         mutationHeaders(jar, baseUrl)
     );
 
@@ -609,6 +614,173 @@ afterEach(() => {
     configureCookies({ secure: true });
     vi.unstubAllGlobals();
 });
+describe("Classroom V2 on existing chat sessions", () => {
+    type Packet = {
+        id: string;
+        revision: number;
+        practice: { course: unknown; topic: string };
+        result: { phase: string; stage: { boards: { kind: string }[] } };
+        history: { author: string; text: string }[];
+    };
+    type Student = Awaited<ReturnType<typeof userWithSession>>;
+    const path = "/api/chat/practice";
+    const read = (app: RunningApp, me: Student, id = me.sessionId) =>
+        getJson(app.baseUrl, path + "?sessionId=" + id, me.jar);
+    const send = (
+        app: RunningApp,
+        me: Student,
+        view: { id: string; revision: number; practice: { course: unknown } },
+        text: string,
+        extra: Record<string, unknown> = {}
+    ) =>
+        postJson(
+            app.baseUrl,
+            path,
+            {
+                sessionId: me.sessionId,
+                id: view.id,
+                revision: view.revision,
+                course: view.practice.course,
+                action: { kind: "answer", text },
+                ...extra,
+            },
+            mutationHeaders(me.jar, app.baseUrl)
+        );
+    function provider(body: Record<string, unknown>) {
+        const messages = body.messages as { content: string }[];
+        return Response.json({
+            model: "z-ai/glm-4.7",
+            provider: "DeepInfra",
+            usage: { is_byok: false, prompt_tokens: 500, completion_tokens: 85, cost: 0.00029 },
+            choices: [
+                {
+                    finish_reason: "stop",
+                    message: { content: JSON.stringify(simulate(JSON.parse(messages[1].content))) },
+                },
+            ],
+        });
+    }
+    it.each([
+        ["general", "Booking a hotel room"],
+        ["speaking", "Weekend cycling"],
+        ["interview", "Museum guide"],
+        ["grammar", "Past Simple"],
+    ])(
+        "restores %s after a cold start, records usage, then closes without another model call",
+        async (mode, topic) => {
+            await withApp(async (app) => {
+                const me = await userWithSession(app.baseUrl, { mode });
+                const start = await read(app, me);
+                expect(start.status).toBe(200);
+                const first = (await start.json()) as Packet;
+                expect(first).toMatchObject({
+                    engine: "practice-v2",
+                    level: "B1",
+                    tutor: "miya",
+                    practice: { course: { mode } },
+                    result: { phase: "Setup" },
+                });
+                expect(sentBodies).toHaveLength(0);
+                openRouterReply = provider;
+                const answer = await send(app, me, first, topic);
+                expect(answer.status).toBe(200);
+                const second = (await answer.json()) as Packet;
+                expect(second.practice).toMatchObject({ accepted: true, topic, mode: "live" });
+                expect(second.revision).toBe(first.revision + 1);
+                expect(sentBodies).toHaveLength(1);
+                expect(sentBodies[0]).toMatchObject({
+                    model: "z-ai/glm-4.7",
+                    stream: false,
+                    provider: { only: ["deepinfra/fp4"], allow_fallbacks: false, zdr: true },
+                    response_format: { type: "json_schema" },
+                });
+                expect(await dbUsage(me.id)).toMatchObject({ messages_used: 1, tokens_used: 585 });
+                const restored = (await (await read(app, me)).json()) as Packet;
+                expect(restored.result).toEqual(second.result);
+                expect(restored.history.at(-2)).toEqual({ author: "you", text: topic });
+                expect(restored).not.toHaveProperty("checkpoint");
+                expect((await send(app, me, first, topic)).status).toBe(409);
+                const closed = await send(app, me, restored, "Finish.");
+                expect(closed.status).toBe(200);
+                const summary = (await closed.json()) as Packet;
+                expect(summary.result.phase).toBe("Closed");
+                expect(
+                    summary.result.stage.boards.some(
+                        (b: { kind: string }) => b.kind === "LessonSummary"
+                    )
+                ).toBe(true);
+                expect(((await (await read(app, me)).json()) as Packet).result).toEqual(
+                    summary.result
+                );
+                expect((await send(app, me, summary, "Another answer.")).status).toBe(409);
+                expect(sentBodies).toHaveLength(1);
+                expect(await dbUsage(me.id)).toMatchObject({ messages_used: 1, tokens_used: 585 });
+            });
+        },
+        30000
+    );
+    it("blocks forged modes, identities, missing CSRF, foreign history and concurrent orders", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            const other = await userWithSession(app.baseUrl);
+            const first = (await (await read(app, me)).json()) as Packet;
+            expect((await read(app, other, me.sessionId)).status).toBe(404);
+            expect(
+                (await send(app, other, first, "Travel", { sessionId: me.sessionId })).status
+            ).toBe(404);
+            expect(
+                (await send(app, me, first, "Travel", { course: { mode: "grammar" } })).status
+            ).toBe(400);
+            expect(
+                (await send(app, me, first, "Travel", { level: "A1", tutorId: "kai" })).status
+            ).toBe(400);
+            expect(
+                (
+                    await fetch(app.baseUrl + path, {
+                        method: "POST",
+                        headers: {
+                            cookie: cookieHeader(me.jar),
+                            "content-type": "application/json",
+                        },
+                        body: "{}",
+                    })
+                ).status
+            ).toBe(403);
+            expect(sentBodies).toHaveLength(0);
+            openRouterReply = provider;
+            const attempts = await Promise.all([
+                send(app, me, first, "Weekend cycling"),
+                send(app, me, first, "Weekend cycling"),
+            ]);
+            expect(attempts.map((r) => r.status).sort()).toEqual([200, 409]);
+            expect(sentBodies).toHaveLength(1);
+            expect(await dbUsage(me.id)).toMatchObject({ messages_used: 1, tokens_used: 585 });
+        });
+    }, 30000);
+    it("keeps the previous dialogue in history, releases quota on failure and refuses stale clients", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl);
+            const old = await sendMessage(app, me.jar, me.sessionId);
+            expect(old.status).toBe(200);
+            await old.text();
+            const first = (await (await read(app, me)).json()) as Packet;
+            expect(first.history).toContainEqual({ author: "you", text: MESSAGE });
+            const before = await dbUsage(me.id);
+            openRouterReply = () => new Response(null, { status: 503 });
+            expect((await send(app, me, first, "Weekend cycling")).status).toBe(503);
+            expect(await dbUsage(me.id)).toEqual(before);
+            const same = (await (await read(app, me)).json()) as Packet;
+            expect(same.revision).toBe(first.revision);
+            openRouterReply = provider;
+            expect((await send(app, me, same, "Weekend cycling")).status).toBe(200);
+            expect((await sendMessage(app, me.jar, me.sessionId)).status).toBe(409);
+            const restored = (await (await read(app, me)).json()) as Packet;
+            expect(restored.history).toContainEqual({ author: "you", text: MESSAGE });
+            expect(restored.practice.topic).toBe("Weekend cycling");
+        });
+    }, 30000);
+});
+
 describe("POST /api/chat", () => {
     it("1: отвечает 401 без куки сессии и на поддельную куку, не светя токен", async () => {
         await withApp(async (app) => {

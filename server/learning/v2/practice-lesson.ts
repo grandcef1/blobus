@@ -38,12 +38,13 @@ import type { Model, Prompt, Proposal, State } from "./internal.ts";
 import type { Action, View } from "./cafe-public.ts";
 
 type Turn = {
-    request: Prompt & { tutor: "miya"; level: "A2" };
+    request: Prompt & Pick<Options, "tutor" | "level">;
     state: State;
     history: NonNullable<Options["history"]>;
     prepared: ReturnType<typeof prepare>;
 };
 export interface PracticeTransport {
+    profile?: Pick<Options, "tutor" | "level" | "ui" | "explain">;
     live?: boolean;
     model?: "z-ai/glm-4.7" | "z-ai/glm-5.3";
     topicIssue?: (course: ReturnType<typeof courseFor>, topic: string) => string | undefined;
@@ -83,6 +84,12 @@ export async function practiceLesson(
     length: "drill" | "lesson" = "drill"
 ) {
     const live = provider.live;
+    const { level, tutor, ui, explain } = provider.profile ?? {
+        level: "A2",
+        tutor: "miya",
+        ui: "ru",
+        explain: "ru",
+    };
     const full = length === "lesson";
     const maxCalls = full ? (live ? 25 : 48) : live ? 17 : 24;
     const course = courseFor(selection);
@@ -176,7 +183,7 @@ export async function practiceLesson(
                 ]
               : undefined;
         return {
-            tutor: "miya",
+            tutor,
             practice: {
                 course,
                 task: currentTask(state),
@@ -234,7 +241,7 @@ export async function practiceLesson(
         if (isFinish(input)) return finish();
         const reject = (message = "Не удалось разобрать фразу. Попробуй сказать иначе.") =>
             view(message, false);
-        const blockedInput = guard(input, "ru", false, state.memory?.avoid);
+        const blockedInput = guard(input, explain, false, state.memory?.avoid);
         if (blockedInput) return reject(blockedInput);
         if (action.kind === "answer" && !Prose.safeParse(input).success) return reject();
         const contribution = topic ? finalContribution(input) : undefined;
@@ -282,14 +289,14 @@ export async function practiceLesson(
             intent = "open";
             struggles = 0;
             topic = detail = question = resume = "";
-            if (!target || guard(target, "ru", true, preference.memory.avoid))
+            if (!target || guard(target, explain, true, preference.memory.avoid))
                 return view(nextPrompt, true);
         }
         const query = !target ? languageQuery(text) : undefined;
         const word = query?.terms.length === 1 ? query.terms[0] : undefined;
         const repeat = repeatsQuestion({ v: 2, kind: "answer", source: "text", text });
         if (topic && repeat && !free) {
-            const blocked = guard(state.previousSpeech, "ru", true, state.memory?.avoid);
+            const blocked = guard(state.previousSpeech, explain, true, state.memory?.avoid);
             if (blocked) return reject(blocked);
             resume = "";
             return view(state.previousSpeech, true);
@@ -326,7 +333,7 @@ export async function practiceLesson(
         const aid =
             action.kind === "help" || helpType({ v: 2, kind: "answer", source: "text", text });
         const ambiguous =
-            !target && !aid && !repeat && !stuck && clarifyInput(text, question, "ru");
+            !target && !aid && !repeat && !stuck && clarifyInput(text, question, explain);
         const support = !target && !!(query || repeat || stuck || aid || ambiguous);
         const ask = free && !target && !support && initiative(text);
         const split =
@@ -489,8 +496,8 @@ export async function practiceLesson(
               : strategy;
         const plan = planTurn(state, command, activeStrategy, {
             live: true,
-            locale: "ru",
-            level: "A2",
+            locale: explain,
+            level,
             repair: needsModel ? "assisted" : fixed || revising ? confirmRevision : undefined,
             rejected(error, raw) {
                 if (error instanceof Rejection && error.message === "semantic")
@@ -545,15 +552,15 @@ export async function practiceLesson(
         }
         const prompt = first.value;
         const prepared = prepare(prompt, state, {
-            level: "A2",
-            tutor: "miya",
-            ui: "ru",
-            explain: "ru",
+            level,
+            tutor,
+            ui,
+            explain,
             history: recent,
         });
         if (prepared.blocked) return reject();
         attempts++;
-        const request = { ...prompt, tutor: "miya" as const, level: "A2" as const };
+        const request = { ...prompt, tutor, level };
         const response = await provider.generate({ request, state, history: recent, prepared });
         const step = resolveTurn(plan, response);
         if (!step.accepted) {
@@ -735,5 +742,69 @@ export async function practiceLesson(
     const initial = start
         ? await act({ kind: "answer", text: start })
         : view(strategy.opening ?? "Выбери тему. Напиши её по-английски.", true);
-    return { initial, act, calls: () => attempts };
+    // Serverless requests may land on different instances. Serialize only lesson data.
+    // The provider, access credentials and budget never travel with this checkpoint.
+    function checkpoint() {
+        return structuredClone({
+            state,
+            topic,
+            question,
+            intent,
+            independent,
+            questions,
+            credits,
+            helps,
+            attempts,
+            contributions,
+            detail,
+            resume,
+            corrections,
+            assisted,
+            practised,
+            pending,
+            reviewForm,
+            repair,
+            retryCode,
+            example,
+            assistedExample,
+            struggles,
+            facts,
+            exchanges,
+            history,
+            seen: [...seen],
+        });
+    }
+    function restore(saved: ReturnType<typeof checkpoint>) {
+        const copy = structuredClone(saved);
+        ({
+            state,
+            topic,
+            question,
+            intent,
+            independent,
+            questions,
+            credits,
+            helps,
+            attempts,
+            contributions,
+            detail,
+            resume,
+            corrections,
+            assisted,
+            practised,
+            pending,
+            reviewForm,
+            repair,
+            retryCode,
+            example,
+            assistedExample,
+            struggles,
+        } = copy);
+        facts.splice(0, facts.length, ...copy.facts);
+        exchanges.splice(0, exchanges.length, ...copy.exchanges);
+        history.splice(0, history.length, ...copy.history);
+        seen.clear();
+        for (const key of copy.seen) seen.add(key);
+    }
+    return { initial, act, calls: () => attempts, checkpoint, restore };
 }

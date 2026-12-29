@@ -10,7 +10,9 @@ export function resolveReturnTo(state: unknown): string | null {
     if (typeof state !== "object" || state === null) return null;
 
     const { from } = state as { from?: unknown };
-    if (typeof from !== "string" || !from.startsWith(APP_SEGMENT_PREFIX)) return null;
+    if (typeof from !== "string") return null;
+    if (from === "/session/new") return from;
+    if (!from.startsWith(APP_SEGMENT_PREFIX)) return null;
 
     return from;
 }

@@ -1,6 +1,6 @@
 /* ARCHITECT: локальная точка входа не загружает Tailwind и AppLayout.
    Базовые правила 17C ограничены сценой. */
-body {
+html[data-cafe] body {
     margin: 0;
     background: #09090c;
     font-family: "Segoe UI", Arial, sans-serif;
@@ -73,15 +73,15 @@ body {
 }
 @media (max-width: 767px) {
     .station-info {
-        flex-wrap: wrap-reverse;
-        justify-content: center;
+        flex-wrap: nowrap;
+        justify-content: space-between;
         padding-left: 0;
     }
     .station .station-info .demo {
-        width: 100%;
-        text-align: center;
+        width: auto;
+        text-align: left;
         font-size: 12px;
-        margin-bottom: 6px;
+        margin-bottom: 0;
         text-wrap: balance;
     }
     .station label {
@@ -97,6 +97,17 @@ body {
     }
 }
 
+.station.classroom {
+    --topbar: 0px;
+    height: calc(var(--screen, 100dvh) - var(--topbar));
+    color-scheme: dark;
+    font-family: "Segoe UI", Arial, sans-serif;
+}
+@media (max-width: 767px) {
+    .station.classroom {
+        --topbar: 4rem;
+    }
+}
 .station {
     height: var(--screen, 100dvh);
     display: flex;
@@ -545,8 +556,8 @@ body {
     }
 }
 @media (max-height: 620px), (max-width: 400px) and (max-height: 770px) {
-    .station-floor:has(.practice-setup) .live-tutor {
-        display: none;
+    .station.classroom .station-floor:has(.practice-setup) .live-tutor {
+        height: clamp(72px, 17dvh, 118px);
     }
     .station-floor:has(.practice-setup) .station-center {
         padding: 6px 0 12px;

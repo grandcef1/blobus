@@ -443,7 +443,12 @@ export interface LessonDocument {
     readonly state: LessonState | null;
 }
 
-const DocumentSchema = z.strictObject({ plan: z.unknown(), state: z.unknown().optional() });
+const DocumentSchema = z.strictObject({
+    plan: z.unknown(),
+    state: z.unknown().optional(),
+    practiceV2: z.unknown().optional(),
+    practiceLease: z.string().optional(),
+});
 
 /**
  * Разбор jsonb урока: сначала форма документа, затем старая плоская форма плана. null — строка чужая или

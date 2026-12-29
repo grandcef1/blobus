@@ -9,18 +9,30 @@ import type { Labels } from "./copy";
 import type { Entry } from "./useLesson";
 
 interface BarProps {
+    level?: string;
+    newSession: () => void;
     t: Labels;
     lang: Locale;
     change: (lang: Locale) => void;
     id: Tutor;
     pick: (id: Tutor) => void;
     history: Entry[];
-    restart: () => void;
     starting: boolean;
     locked: boolean;
 }
 
-export function Bar({ t, lang, change, id, pick, history, restart, starting, locked }: BarProps) {
+export function Bar({
+    level = "A2",
+    newSession,
+    t,
+    lang,
+    change,
+    id,
+    pick,
+    history,
+    starting,
+    locked,
+}: BarProps) {
     const tutors = useRef<HTMLDialogElement>(null);
     const [open, setOpen] = useState(
         () => new URLSearchParams(location.search).get("pick") === "1"
@@ -40,6 +52,7 @@ export function Bar({ t, lang, change, id, pick, history, restart, starting, loc
         tutors.current?.close();
     };
     const notes = useRef<HTMLDialogElement>(null);
+    const restartTitle = { ru: "Новая сессия", en: "New session", es: "Nueva sesión" }[lang];
     return (
         <header className="station-bar">
             <button
@@ -52,7 +65,9 @@ export function Bar({ t, lang, change, id, pick, history, restart, starting, loc
                 <i style={{ background: getTutorIdentity(id, undefined, true)?.color }} />
                 {t[id]} <ChevronDown size={15} />
             </button>
-            <span>{t.topic} · A2</span>
+            <span>
+                {t.topic} · {level}
+            </span>
             <label title={t.language}>
                 <Globe size={16} aria-hidden />
                 <select
@@ -77,15 +92,15 @@ export function Bar({ t, lang, change, id, pick, history, restart, starting, loc
             </button>
             <button
                 id="restart"
-                title={t.restart}
-                aria-label={t.restart}
+                title={restartTitle}
+                aria-label={restartTitle}
                 disabled={starting}
                 onClick={(event) => {
-                    if (event.detail < 2) restart();
+                    if (event.detail < 2) newSession();
                 }}
             >
                 <RotateCcw size={18} />
-                <b>{t.restart}</b>
+                <b>{restartTitle}</b>
             </button>
             {createPortal(
                 <dialog

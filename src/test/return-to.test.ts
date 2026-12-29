@@ -5,6 +5,11 @@ import { describe, expect, it } from "vitest";
 import { resolveReturnTo } from "@/lib/return-to";
 
 describe("resolveReturnTo", () => {
+    it("после входа возвращает в мастер урока только по точному пути", () => {
+        expect(resolveReturnTo({ from: "/session/new" })).toBe("/session/new");
+        expect(resolveReturnTo({ from: "/session/new/../login" })).toBeNull();
+        expect(resolveReturnTo({ from: "/session/new?redirect=//example.test" })).toBeNull();
+    });
     it("возвращает внутренний путь приложения", () => {
         expect(resolveReturnTo({ from: "/app/settings" })).toBe("/app/settings");
     });

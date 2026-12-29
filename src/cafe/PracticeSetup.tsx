@@ -19,30 +19,33 @@ const choices: Record<Mode, string[]> = {
     interview: ["Customer support", "Junior developer"],
 };
 type Props = {
+    fixedMode?: boolean;
     course: Course;
     busy: boolean;
     select: (c: Course) => void;
     start: (topic: string) => void;
 };
-export function PracticeSetup({ course, busy, select, start }: Props) {
+export function PracticeSetup({ course, busy, select, start, fixedMode }: Props) {
     return (
         <fieldset className="practice-setup" disabled={busy} aria-label="Настройки занятия">
-            <div className="practice-switch" role="group" aria-label="Режим">
-                {Object.values(courses).map((c) => (
-                    <button
-                        type="button"
-                        lang="en"
-                        key={c.mode}
-                        data-course={c.mode}
-                        aria-pressed={course.mode === c.mode}
-                        onClick={() => {
-                            if (course.mode !== c.mode) select(c);
-                        }}
-                    >
-                        {modeLabel(c.mode)}
-                    </button>
-                ))}
-            </div>
+            {!fixedMode && (
+                <div className="practice-switch" role="group" aria-label="Режим">
+                    {Object.values(courses).map((c) => (
+                        <button
+                            type="button"
+                            lang="en"
+                            key={c.mode}
+                            data-course={c.mode}
+                            aria-pressed={course.mode === c.mode}
+                            onClick={() => {
+                                if (course.mode !== c.mode) select(c);
+                            }}
+                        >
+                            {modeLabel(c.mode)}
+                        </button>
+                    ))}
+                </div>
+            )}
             {course.mode === "interview" && (
                 <div className="practice-config">
                     <label>

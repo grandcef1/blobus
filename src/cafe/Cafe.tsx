@@ -1,60 +1,34 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Languages, Lightbulb, MessageSquareText } from "lucide-react";
-import type { Locale, Tutor } from "../../server/learning/v2/public";
+import { ArrowUp, Lightbulb } from "lucide-react";
+import type { Locale } from "../../server/learning/v2/public";
 import { Identity } from "../live/Identity";
 import { copy } from "./copy";
 import { Bar } from "./Bar";
 import { Board } from "./Board";
 import { PracticeSetup } from "./PracticeSetup";
-import { modeLabel as courseName, useLesson, type Speak, type StartPractice } from "./useLesson";
+import { ChatNotFound } from "@/components/chat/ChatNotFound";
+import { modeLabel as courseName, useLesson } from "./useLesson";
+import "./station.css";
 
-interface CafeProps {
-    speak?: Speak;
-    preview?: StartPractice;
-    initialTutor?: Tutor;
-}
-
-export function Cafe({ speak, preview, initialTutor }: CafeProps) {
+export function Cafe({ sessionId }: { sessionId: string }) {
     const [lang, change] = useState<Locale>("ru");
-    const { notice, rephrase, lesson, pending, failed, retry, draft, write, send } = useLesson(
-        speak,
-        preview,
-        initialTutor
-    );
+    const { notice, lesson, pending, draft, write, send, missing, newSession } =
+        useLesson(sessionId);
     const t = copy[lang];
-    const city = document.documentElement.dataset.cafe === "city";
-    const realPractice = document.documentElement.dataset.cafe === "practice-live";
-    const free = realPractice || document.documentElement.dataset.cafe === "practice";
-    const modeLabel = realPractice
-        ? lesson?.view.practice?.model === "z-ai/glm-5.3"
-            ? "OpenRouter · GLM-5.3 · A2"
-            : "OpenRouter · GLM-4.7 · A2"
-        : free
-          ? "Имитация · Без сети"
-          : city
-            ? "Имитация · День в городе"
-            : document.documentElement.dataset.cafe === "mock"
-              ? "Тестовый поставщик"
-              : document.documentElement.dataset.cafe === "live"
-                ? "OpenRouter · GLM-4.7 · A2"
-                : t.demo;
+    const level = lesson?.view.level;
+    const modeLabel = level ? "GLM-4.7 · " + level : "Blobus";
+    const failed = !lesson && pending === null;
     const root = useRef<HTMLElement>(null);
     const floor = useRef<HTMLDivElement>(null);
     const view = lesson?.view;
     const speech = lesson?.speech;
     const course = view?.practice?.course;
     const simulation = course?.mode === "interview" && course.format === "simulation";
-    const configuring = !!course && !realPractice && view?.result.phase === "Setup";
-    const id = view?.tutor ?? initialTutor ?? "miya";
+    const configuring = !!course && view?.result.phase === "Setup";
+    const id = view?.tutor ?? "miya";
     const busy = pending !== null;
     const done = view?.result.stage.boards.some((b) => b.kind === "LessonSummary");
     const board = !!(view?.gap || view?.result.stage.boards.length);
-
-    useEffect(() => {
-        document.documentElement.lang = lang;
-        if (free)
-            document.title = "Blobus · " + (course ? courseName(course.mode) : "Практика") + " A2";
-    }, [lang, free, course]);
     useEffect(() => {
         const viewport = window.visualViewport;
         function resize() {
@@ -87,31 +61,28 @@ export function Cafe({ speak, preview, initialTutor }: CafeProps) {
               : "textarea";
         root.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
     }, [view, busy, done]);
-
+    if (missing) return <ChatNotFound />;
     return (
-        <main className="station" ref={root}>
+        <section
+            className="station classroom"
+            aria-label="Урок"
+            data-engine="practice-v2"
+            ref={root}
+            lang={lang}
+        >
             <Bar
-                t={
-                    free
-                        ? {
-                              ...t,
-                              topic:
-                                  view?.practice?.topic ||
-                                  (course ? courseName(course.mode) : "Практика"),
-                          }
-                        : city
-                          ? { ...t, topic: "День в городе" }
-                          : t
-                }
+                t={{
+                    ...t,
+                    topic: view?.practice?.topic || (course ? courseName(course.mode) : "Практика"),
+                }}
                 lang={lang}
                 change={change}
                 id={id}
+                level={level ?? "…"}
                 history={lesson?.history ?? []}
-                restart={() => {
-                    if (!busy && !realPractice) send();
-                }}
-                starting={busy || realPractice}
-                locked={(free && !preview) || city || failed || busy || !!done || !view}
+                newSession={newSession}
+                starting={busy}
+                locked={failed || busy || !view}
                 pick={(tutor) => send({ kind: "tutor", tutor })}
             />
             <div className="station-floor" ref={floor}>
@@ -124,7 +95,7 @@ export function Cafe({ speak, preview, initialTutor }: CafeProps) {
                             busy ? "thinking" : done ? "finished" : board ? "explaining" : "waiting"
                         }
                     />
-                    {course && !configuring && (
+                    {course && (
                         <p className="practice-mode">
                             {courseName(course.mode)}
                             {course.mode === "interview"
@@ -146,6 +117,7 @@ export function Cafe({ speak, preview, initialTutor }: CafeProps) {
                     {view?.practice?.resume && <p lang="en">{view.practice.resume}</p>}
                     {configuring && (
                         <PracticeSetup
+                            fixedMode
                             course={course}
                             busy={busy || failed}
                             select={(choice) => send(undefined, choice)}
@@ -154,32 +126,21 @@ export function Cafe({ speak, preview, initialTutor }: CafeProps) {
                     )}
                     {view &&
                         !simulation &&
-                        (!free || view.practice?.topic) &&
+                        view.practice?.topic &&
                         !done &&
                         view.result.phase !== "Closing" && (
                             <div className="station-tools">
-                                {(free
-                                    ? (["scaffold"] as const)
-                                    : (["translate", "explain", "scaffold"] as const)
-                                ).map((request) => (
-                                    <button
-                                        key={request}
-                                        id={request}
-                                        disabled={busy || failed}
-                                        onClick={(event) => {
-                                            if (event.detail < 2) send({ kind: "help", request });
-                                        }}
-                                    >
-                                        {request === "translate" ? (
-                                            <Languages />
-                                        ) : request === "explain" ? (
-                                            <Lightbulb />
-                                        ) : (
-                                            <MessageSquareText />
-                                        )}
-                                        {free ? "Подсказка" : t[request]}
-                                    </button>
-                                ))}
+                                <button
+                                    id="scaffold"
+                                    disabled={busy}
+                                    onClick={(event) => {
+                                        if (event.detail < 2)
+                                            send({ kind: "help", request: "scaffold" });
+                                    }}
+                                >
+                                    <Lightbulb />
+                                    {{ ru: "Подсказка", en: "Hint", es: "Pista" }[lang]}
+                                </button>
                             </div>
                         )}
                     {view && (
@@ -198,33 +159,6 @@ export function Cafe({ speak, preview, initialTutor }: CafeProps) {
                 {notice && (
                     <p role="alert" lang="ru">
                         {notice}
-                    </p>
-                )}
-                {rephrase && (
-                    <p role="alert">
-                        Ответ не принят. Напиши короткую фразу без кода и разметки. Задание осталось
-                        тем же.
-                    </p>
-                )}
-                {failed && (
-                    <p role="alert">
-                        {retry ? (
-                            <>
-                                {t.saved}{" "}
-                                <button
-                                    type="button"
-                                    className="station-topic"
-                                    id="retry"
-                                    onClick={() => send({ kind: "answer", text: retry })}
-                                >
-                                    {t.resend}
-                                </button>
-                            </>
-                        ) : view ? (
-                            t.stopped
-                        ) : (
-                            t.failure
-                        )}
                     </p>
                 )}
                 {done || !view ? (
@@ -246,35 +180,14 @@ export function Cafe({ speak, preview, initialTutor }: CafeProps) {
                             <span className="demo" role="status">
                                 {busy ? t.Thinking : modeLabel}
                             </span>
-                            {city || free ? (
-                                <button
-                                    type="button"
-                                    id={free ? "finish-practice" : "finish-city"}
-                                    disabled={busy || failed}
-                                    onClick={() => send({ kind: "answer", text: "Finish." })}
-                                >
-                                    Завершить
-                                </button>
-                            ) : (
-                                <label>
-                                    {t.explanationLanguage}
-                                    <select
-                                        id="locale"
-                                        value={lesson.locale}
-                                        disabled={busy || failed}
-                                        onChange={(e) =>
-                                            send({
-                                                kind: "locale",
-                                                locale: e.target.value as Locale,
-                                            })
-                                        }
-                                    >
-                                        <option value="ru">RU</option>
-                                        <option value="en">EN</option>
-                                        <option value="es">ES</option>
-                                    </select>
-                                </label>
-                            )}
+                            <button
+                                type="button"
+                                id="finish-practice"
+                                disabled={busy}
+                                onClick={() => send({ kind: "answer", text: "Finish." })}
+                            >
+                                {{ ru: "Завершить", en: "Finish", es: "Terminar" }[lang]}
+                            </button>
                         </div>
                         <form
                             aria-busy={busy || failed}
@@ -286,11 +199,11 @@ export function Cafe({ speak, preview, initialTutor }: CafeProps) {
                         >
                             <textarea
                                 rows={1}
-                                maxLength={2000}
+                                maxLength={600}
                                 value={draft}
                                 aria-label={t.answer}
                                 placeholder={
-                                    free && !view.practice?.topic
+                                    !view.practice?.topic
                                         ? course?.mode === "interview"
                                             ? "Должность на английском"
                                             : course?.mode === "grammar"
@@ -325,6 +238,6 @@ export function Cafe({ speak, preview, initialTutor }: CafeProps) {
                     </>
                 )}
             </footer>
-        </main>
+        </section>
     );
 }

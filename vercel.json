@@ -1,12 +1,12 @@
 {
+    "redirects": [
+        { "source": "/practice", "destination": "/session/new", "permanent": false },
+        { "source": "/practice/index.html", "destination": "/session/new", "permanent": false }
+    ],
     "rewrites": [
         {
             "source": "/api/(.*)",
             "destination": "/api"
-        },
-        {
-            "source": "/practice",
-            "destination": "/practice/index.html"
         },
         {
             "source": "/privacy",

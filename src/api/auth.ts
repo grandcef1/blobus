@@ -38,8 +38,8 @@ const AUTH_ENV = import.meta.env as ImportMetaEnv & {
     readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string;
 };
 
-/** true — парольный вход идёт в реальный /api/auth; false — моки (по умолчанию). */
-export const USE_REAL_AUTH = AUTH_ENV.VITE_AUTH_MODE === "real";
+/** Releases use the server session. Mock credentials are local fixtures only. */
+export const USE_REAL_AUTH = import.meta.env.PROD || AUTH_ENV.VITE_AUTH_MODE === "real";
 
 // ARCHITECT: для PKCE-танца нужны только публичные значения — URL проекта и publishable-ключ. Секретный ключ
 // Supabase сюда попадать не должен никогда (§16.3): в клиентском коде живёт ровно один ключ — публикуемый, и

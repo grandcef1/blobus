@@ -1,3 +1,4 @@
+import { classroom } from "./practice.ts";
 import { withQuizTranslation } from "../chat/quizTranslation.ts";
 // ARCHITECT: роутер чата — единственный вход модели: сообщение принимается только от владельца сессии,
 // уровень берётся из placement_results, квота — из entitlements, а карточки и usage пишутся в
@@ -587,6 +588,8 @@ async function persistLesson(
     const base = client
         .from("lessons")
         .update({ plan: { plan, state: next } })
+        .is("plan->>practiceV2", null)
+        .is("plan->>practiceLease", null)
         .eq("id", lessonId);
     const filter = stateRevFilter(state.rev);
     const updated = await (
@@ -1010,7 +1013,10 @@ async function sessionLessonClosed(client: ServiceClient, sessionId: string): Pr
 
     if (row.error !== null) throw row.error;
 
-    return readLessonDocument(row.data?.plan)?.state?.closed === true;
+    const plan = row.data?.plan;
+    if (plan && typeof plan === "object" && ("practiceV2" in plan || "practiceLease" in plan))
+        return true;
+    return readLessonDocument(plan)?.state?.closed === true;
 }
 
 /** Кандидат в словарь: не служебное слово и не короче трёх букв — «it» и «of» словарём не считаются. */
@@ -1548,6 +1554,39 @@ export function createChatRouter(options: {
             ? { id: row.data.id, document: readLessonDocument(row.data.plan) }
             : null;
     };
+
+    const practice = classroom({
+        env,
+        ownedSession,
+        readModeration,
+        writeModeration,
+        cooldownSecondsLeft,
+        readMonthTokens,
+        readEntitlementLimits,
+        releaseMessage,
+        isQuotaExhausted,
+        async start(db, userId, session) {
+            const tutor = getTutorById(session.tutor_id);
+            if (!tutor) return "FORBIDDEN";
+            const quota = await reserveLesson(db, userId);
+            if (quota) return quota;
+            let created = false;
+            try {
+                const started = await startNextLesson(db, {
+                    userId,
+                    sessionId: session.id,
+                    tutor,
+                    mode: session.mode,
+                });
+                created = started !== null;
+                return created ? null : "FORBIDDEN";
+            } finally {
+                if (!created) await releaseLesson(db, userId);
+            }
+        },
+    });
+    router.get("/practice", verify, historyLimiter, practice);
+    router.post("/practice", verify, burstLimiter, validateCsrf, practice);
 
     // ARCHITECT: новый урок внутри той же сессии: он начинается только когда предыдущий закрыт — иначе перебил
     // бы идущий урок. План ведёт дорожная карта, а в сообщения нового урока

@@ -230,7 +230,7 @@ export function TutorGallery({
                             onClick={() =>
                                 onChoose
                                     ? onChoose(id)
-                                    : window.location.assign("/practice/?tutor=" + id)
+                                    : window.location.assign("/session/new?tutor=" + id)
                             }
                         >
                             {action ?? t.start}

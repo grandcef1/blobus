@@ -81,7 +81,7 @@ export function resolveModelConfig(primary: string, fallback: string): ModelConf
     return { primary, fallback };
 }
 
-const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const REQUEST_TIMEOUT_MS = 30_000;
 // ARCHITECT: 600 токенов на 2–4 предложения и карточки: верхняя граница коридора 500–700 из ТЗ, ниже
 // которой карточки начинают обрезаться.

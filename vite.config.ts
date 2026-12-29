@@ -5,15 +5,6 @@ import path from "path";
 
 export default defineConfig({
     plugins: [react(), tailwindcss()],
-    // ARCHITECT: The practice scene has its own entry and never loads app services.
-    build: {
-        rolldownOptions: {
-            input: {
-                index: path.resolve(import.meta.dirname, "index.html"),
-                practice: path.resolve(import.meta.dirname, "practice/index.html"),
-            },
-        },
-    },
     resolve: {
         alias: {
             "@": path.resolve(import.meta.dirname, "./src"),

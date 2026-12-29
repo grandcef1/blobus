@@ -1,5 +1,6 @@
 import { palette, traits, type TraitOverrides } from "blobatar";
 import { _marks } from "blobatar/internal";
+import { primaryTutorIds } from "../../server/activeTutors";
 import { MOCK_BLOBATARS } from "@/api/mocks/blobatars";
 
 export const profiles = MOCK_BLOBATARS.map((profile) => {
@@ -8,10 +9,10 @@ export const profiles = MOCK_BLOBATARS.map((profile) => {
     return { ...profile, color };
 });
 
-export const primaryTutorIds = ["miya", "kai", "oscar", "nova", "luna"] as const;
+export { primaryTutorIds };
 export const identityVariants = ["a", "b"] as const;
 export type IdentityVariant = (typeof identityVariants)[number];
-type PrimaryTutorId = (typeof primaryTutorIds)[number];
+export type PrimaryTutorId = (typeof primaryTutorIds)[number];
 
 interface ShapeDesign {
     head: string;
@@ -233,8 +234,12 @@ const designs: Record<PrimaryTutorId, TutorDesign> = {
     },
 };
 
-// Scripted preview only. Keep the original name as Blobatar's deterministic seed.
-const preview = {
+export function primaryTutor(value?: string | null) {
+    return primaryTutorIds.find((id) => id === value) ?? primaryTutorIds[0];
+}
+
+// Keep the original name as Blobatar's deterministic seed.
+export const preview = {
     miya: ["#F72585", "#C32C69", "#34152B", 3, 5700],
     kai: ["#F1E000", "#C79200", "#201D10", -5, 2900],
     oscar: ["#2563FF", "#2356C4", "#07132D", 0, 7400],

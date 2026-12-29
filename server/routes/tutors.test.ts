@@ -55,15 +55,10 @@ const CSRF_HEADER = "x-csrf-token";
 // их или переименовал.
 const EXPECTED_TUTORS: readonly { readonly id: string; readonly name: string }[] = [
     { id: "miya", name: "Мия" },
-    { id: "oscar", name: "Оскар" },
-    { id: "luna", name: "Луна" },
-    { id: "max", name: "Макс" },
-    { id: "alex", name: "Алекс" },
-    { id: "zoe", name: "Зои" },
-    { id: "nova", name: "Нова" },
     { id: "kai", name: "Кай" },
-    { id: "lira", name: "Лира" },
-    { id: "orion", name: "Орион" },
+    { id: "oscar", name: "Найджел" },
+    { id: "nova", name: "Нова" },
+    { id: "luna", name: "Луна" },
 ];
 
 // ARCHITECT: строгие наборы ключей DTO: значения отсортированы так, как их отдаёт Object.keys().sort(),
@@ -310,7 +305,19 @@ describe("GET /api/tutors", () => {
 
             expect(response.status).toBe(200);
             expect(Object.keys(body)).toEqual(["tutors"]);
-            expect(body.tutors.length).toBeGreaterThan(0);
+            expect(body.tutors).toHaveLength(5);
+            expect(TUTORS.map(({ id }) => id)).toEqual([
+                "miya",
+                "oscar",
+                "luna",
+                "max",
+                "alex",
+                "zoe",
+                "nova",
+                "kai",
+                "lira",
+                "orion",
+            ]);
             // ARCHITECT: сверка с перенесённым клиентским списком: порядок, состав и имена.
             expect(body.tutors.map((tutor) => ({ id: tutor.id, name: tutor.name }))).toEqual(
                 EXPECTED_TUTORS

@@ -73,14 +73,22 @@ describe("fetchTutors", () => {
         expect(tutors.map((tutor) => tutor.id)).toEqual(["nova"]);
     });
 
-    it("3.3 мок-ветка: прежний локальный каталог, сеть не поднимается", async () => {
+    it("3.3 мок-ветка: только пять активных репетиторов, сеть не поднимается", async () => {
         const { fetchTutors } = await import("@/api/tutors");
         const { MOCK_BLOBATARS } = await import("@/api/mocks/blobatars");
         const tutors = await fetchTutors();
 
         expect(apiFetchMock).not.toHaveBeenCalled();
-        expect(tutors).toHaveLength(MOCK_BLOBATARS.length);
-        expect(tutors.map((tutor) => tutor.id)).toEqual(MOCK_BLOBATARS.map((tutor) => tutor.id));
+        expect(tutors).toHaveLength(5);
+        expect(tutors.map((tutor) => tutor.id)).toEqual(["miya", "kai", "oscar", "nova", "luna"]);
+        expect(tutors.map((tutor) => tutor.name)).toEqual([
+            "Мия",
+            "Кай",
+            "Найджел",
+            "Нова",
+            "Луна",
+        ]);
+        expect(MOCK_BLOBATARS.map(({ id }) => id)).toEqual([...BLOBATAR_IDS]);
     });
 
     it("3.4 allowlist совпадает с каталогом моков: один список id на клиенте", async () => {

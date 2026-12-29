@@ -540,9 +540,17 @@ test("выбор репетитора", async ({ page }, testInfo) => {
     await expect(switchButton).toBeVisible();
     await switchButton.click();
 
-    // Каталог — 10 репетиторов: radiogroup с десятью radio.
+    // Все пять персонажей доступны в одном и том же порядке и с клавиатуры.
     await expect(page.getByRole("radiogroup")).toBeVisible();
-    await expect(page.getByRole("radio")).toHaveCount(10);
+    const roster = page.getByRole("radio");
+    await expect(roster).toHaveCount(5);
+    for (const [i, name] of ["Мия", "Кай", "Найджел", "Нова", "Луна"].entries())
+        await expect(roster.nth(i)).toHaveAccessibleName(name);
+    await roster.first().click();
+    await page.keyboard.press("ArrowLeft");
+    await expect(roster.last()).toBeChecked();
+    await page.keyboard.press("ArrowRight");
+    await expect(roster.first()).toBeChecked();
 
     await page.screenshot({
         path: `.visual/${testInfo.project.name}-tutor-picker.png`,

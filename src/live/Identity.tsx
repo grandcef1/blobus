@@ -49,9 +49,10 @@ export interface IdentityProps {
     name?: string;
     variant?: IdentityVariant;
     scripted?: boolean;
+    direction?: number;
 }
 
-export function Identity({ id, state, name, variant, scripted }: IdentityProps) {
+export function Identity({ id, state, name, variant, scripted, direction = 0 }: IdentityProps) {
     const identity = useMemo(
         () => getTutorIdentity(id, variant, scripted),
         [id, variant, scripted]
@@ -130,8 +131,16 @@ export function Identity({ id, state, name, variant, scripted }: IdentityProps) 
                         className="live-tutor__identity"
                         data-preview={layer.drift ? layer.id : undefined}
                         aria-hidden="true"
-                        initial={layers.previous ? { opacity: 0, scale: 0.96 } : false}
-                        animate={current ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 1.04 }}
+                        initial={
+                            layers.previous
+                                ? { opacity: 0, scale: direction ? 0.93 : 0.96, x: direction * 68 }
+                                : false
+                        }
+                        animate={
+                            current
+                                ? { opacity: 1, scale: 1, x: 0 }
+                                : { opacity: 0, scale: direction ? 0.94 : 1.04, x: -direction * 68 }
+                        }
                         transition={animate ? crossfade : { duration: 0 }}
                         onAnimationComplete={() => {
                             if (current) return;

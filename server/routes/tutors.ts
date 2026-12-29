@@ -11,6 +11,7 @@ import { errorEnvelope } from "../http.ts";
 import { createRateLimiter } from "../rate-limit.ts";
 import type { RateLimitStore } from "../rate-limit.ts";
 import type { SupabaseEnv } from "../supabase.ts";
+import { activeTutors } from "../activeTutors.ts";
 import { TUTORS } from "../tutorCatalog.ts";
 import type {
     Tutor,
@@ -91,7 +92,7 @@ export function createTutorsRouter(options: {
             return;
         }
 
-        res.status(200).json({ tutors: TUTORS.map(toTutorDto) });
+        res.status(200).json({ tutors: activeTutors(TUTORS).map(toTutorDto) });
     });
 
     return router;

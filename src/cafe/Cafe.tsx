@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Languages, Lightbulb, MessageSquareText } from "lucide-react";
-import type { Locale } from "../../server/learning/v2/public";
+import type { Locale, Tutor } from "../../server/learning/v2/public";
 import { Identity } from "../live/Identity";
 import { copy } from "./copy";
 import { Bar } from "./Bar";
@@ -11,13 +11,15 @@ import { modeLabel as courseName, useLesson, type Speak, type StartPractice } fr
 interface CafeProps {
     speak?: Speak;
     preview?: StartPractice;
+    initialTutor?: Tutor;
 }
 
-export function Cafe({ speak, preview }: CafeProps) {
+export function Cafe({ speak, preview, initialTutor }: CafeProps) {
     const [lang, change] = useState<Locale>("ru");
     const { notice, rephrase, lesson, pending, failed, retry, draft, write, send } = useLesson(
         speak,
-        preview
+        preview,
+        initialTutor
     );
     const t = copy[lang];
     const city = document.documentElement.dataset.cafe === "city";
@@ -43,7 +45,7 @@ export function Cafe({ speak, preview }: CafeProps) {
     const course = view?.practice?.course;
     const simulation = course?.mode === "interview" && course.format === "simulation";
     const configuring = !!course && !realPractice && view?.result.phase === "Setup";
-    const id = view?.tutor ?? "miya";
+    const id = view?.tutor ?? initialTutor ?? "miya";
     const busy = pending !== null;
     const done = view?.result.stage.boards.some((b) => b.kind === "LessonSummary");
     const board = !!(view?.gap || view?.result.stage.boards.length);
@@ -109,7 +111,7 @@ export function Cafe({ speak, preview }: CafeProps) {
                     if (!busy && !realPractice) send();
                 }}
                 starting={busy || realPractice}
-                locked={free || city || failed || busy || !!done || !view}
+                locked={(free && !preview) || city || failed || busy || !!done || !view}
                 pick={(tutor) => send({ kind: "tutor", tutor })}
             />
             <div className="station-floor" ref={floor}>

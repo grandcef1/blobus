@@ -157,7 +157,11 @@ export function Onboarding({ flow = "full" }: OnboardingProps) {
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -16 }}
                     transition={{ duration: 0.4, ease: "easeOut" }}
-                    className={cn("w-full", !isFullBleed && "mx-auto max-w-4xl px-6 py-16")}
+                    className={cn(
+                        "w-full",
+                        !isFullBleed && "mx-auto max-w-4xl px-6 py-16",
+                        "has-[.tutor-gallery]:max-w-5xl has-[.tutor-gallery]:px-3 has-[.tutor-gallery]:py-5"
+                    )}
                 >
                     {stepView}
                 </motion.div>

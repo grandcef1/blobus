@@ -1,6 +1,7 @@
 // ARCHITECT: ростер репетиторов через модуль-хранилище: страница «Репетиторы» показывает скелетон,
 // пока список в пути. Синхронный мок остаётся источником данных для мастера и чата.
 
+import { activeTutors } from "../../server/activeTutors";
 import { apiFetch } from "@/api/client";
 import { MOCK_BLOBATARS } from "@/api/mocks/blobatars";
 import { delayMock } from "@/api/mockDelay";
@@ -35,10 +36,12 @@ export async function fetchTutors(): Promise<Blobatar[]> {
     if (USE_MOCKS) {
         await delayMock();
 
-        return MOCK_BLOBATARS;
+        return activeTutors(MOCK_BLOBATARS);
     }
 
     const { tutors } = await apiFetch<{ tutors: TutorDto[] }>("/tutors");
 
-    return tutors.map(toBlobatar).filter((tutor): tutor is Blobatar => tutor !== null);
+    return activeTutors(
+        tutors.map(toBlobatar).filter((tutor): tutor is Blobatar => tutor !== null)
+    );
 }

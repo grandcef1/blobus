@@ -83,7 +83,7 @@ function accept(previous: Lesson | undefined, view: ResponseView, action?: Actio
     return { view, speech, locale, history };
 }
 
-export function useLesson(speak?: Speak, preview?: StartPractice) {
+export function useLesson(speak?: Speak, preview?: StartPractice, initialTutor?: Tutor) {
     const [notice, setNotice] = useState<string>();
     const [rephrase, setRephrase] = useState(false);
     const [lesson, setLesson] = useState<Lesson>();
@@ -167,12 +167,24 @@ export function useLesson(speak?: Speak, preview?: StartPractice) {
             async function previewView(start: StartPractice): Promise<ResponseView> {
                 if (action) {
                     if (!view || !local.current) throw new Error("NO_LESSON");
+                    if (action.kind === "tutor")
+                        return { ...view, tutor: action.tutor, revision: view.revision + 1 };
                     const result = await local.current.act(action);
-                    return { ...result, id: view.id, revision: view.revision + 1 };
+                    return {
+                        ...result,
+                        tutor: view.tutor,
+                        id: view.id,
+                        revision: view.revision + 1,
+                    };
                 }
                 const session = await start(course ?? view?.practice?.course);
                 if (!job.signal.aborted) local.current = session;
-                return { ...session.initial, id: crypto.randomUUID(), revision: 0 };
+                return {
+                    ...session.initial,
+                    tutor: view?.tutor ?? initialTutor ?? session.initial.tutor,
+                    id: crypto.randomUUID(),
+                    revision: 0,
+                };
             }
             const next = await (preview ? previewView(preview) : remoteView());
             if (!next || job.signal.aborted) return;

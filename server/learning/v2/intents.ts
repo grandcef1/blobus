@@ -15,6 +15,7 @@ function direct(text: string) {
 }
 
 const finish = [
+    /^(?:goodbye|bye(?: bye)?|see you (?:later|tomorrow|next time)|пока|до свидания|до встречи|adiós|hasta (?:luego|mañana))$/iu,
     /^(?:(?:let's|let us|can we|could we|i (?:want|need) to|i'd like to|i would like to) )?(?:stop|end|wrap up|finish) (?:(?:our|the|this|my) )?(?:(?:english|practice|mock|training|speaking|grammar) ){0,2}(?:practice|interview|lesson|conversation|class|session)(?: here)?(?: today| for today| now| right now)?$/iu,
     /^(?:закончите|завершите|заверши|закончим|заканчивай(?:те)?|давай(?:те)? закончим)(?: (?:этот |наше |нашу )?(?:занятие|урок|практику|интервью|разговор))?(?: на сегодня| сейчас)?$/iu,
     /^(?:стоп|заканчиваем|хочу закончить на сегодня|заверши(?:ть)? практику|закончить практику|закончим практику|давай закончим практику)$/iu,
@@ -393,10 +394,15 @@ export function languageQuery(input: string): LanguageQuery | undefined {
 function singleQuery(input: string): LanguageQuery | undefined {
     const t = requestText(input);
     if (!t || t.length > 260) return;
+    // A reference to the conversation scopes the explanation. Keep it
+    // in the original query for the tutor, outside the span it must explain.
+    const contextSuffix =
+        /\s+(?:в (?:этой|той|данной|предыдущей|твоей|последней) (?:фразе|реплике|ситуации|строке)|в (?:этом|том|данном|предыдущем|твоём|твоем|последнем) (?:контексте|предложении|примере|вопросе|ответе|диалоге)|in (?:this|that|your|the previous|the last) (?:context|sentence|phrase|example|reply|question|answer)|en (?:esta|esa|tu) (?:frase|pregunta|respuesta)|en (?:este|ese) (?:contexto|ejemplo))$/iu;
     function parse(kind: LanguageQuery["kind"], ...raw: string[]): LanguageQuery | undefined {
         const terms = raw.map((v) =>
             v
                 .trim()
+                .replace(contextSuffix, "")
                 .replace(/^["'“«](.+)["'”»]$/u, "$1")
                 .trim()
         );

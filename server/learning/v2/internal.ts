@@ -81,19 +81,35 @@ export const Usage = z.strictObject({
     retries: Count,
     estimatedUsd: z.number().nonnegative().nullable(),
 });
-const Study = z.strictObject({
-    version: z.literal(1),
-    course: Course,
-    step: z.int().min(0).max(3),
-    tries: Count,
-    helps: Count,
-    // Older snapshots only identify completed answers. New interviews include
-    // all evaluated attempts from their own start, even after reloading.
-    evidenceFrom: Count.optional(),
-    // At most one short, verified sample per skill. Never store raw completions.
-    samples: z.array(z.strictObject({ answerId: Id, skill: Skill, text: Prose })).max(3),
-    shown: z.array(Prose).max(6).optional(),
-});
+const Study = z
+    .strictObject({
+        version: z.literal(1),
+        course: Course,
+        extended: z.literal(true).optional(),
+        step: z.int().min(0).max(12),
+        tries: Count,
+        helps: Count,
+        // Older snapshots only identify completed answers. New interviews include
+        // all evaluated attempts from their own start, even after reloading.
+        evidenceFrom: Count.optional(),
+        // One verified sample per completed checkpoint. Never store raw completions.
+        samples: z
+            .array(
+                z.strictObject({
+                    answerId: Id,
+                    skill: Skill,
+                    text: Prose,
+                    reply: Prose.optional(),
+                    attempts: Count.optional(),
+                })
+            )
+            .max(12),
+        shown: z.array(Prose).max(16).optional(),
+        contrast: z.tuple([Prose, Prose]).optional(),
+        revising: Prose.optional(),
+        revision: z.strictObject({ before: Prose, after: Prose }).optional(),
+    })
+    .refine((study) => !!study.extended || (study.step <= 3 && study.samples.length <= 3));
 export type Study = z.infer<typeof Study>;
 export const State = z.strictObject({
     study: Study.optional(),
@@ -120,6 +136,14 @@ export const State = z.strictObject({
 });
 export type State = z.infer<typeof State>;
 export type Directive = {
+    practice?: {
+        criterion?: string;
+        recall: string[];
+        exchange?: { learner: string; partner: string }[];
+        retry?: string;
+        contrast?: string[];
+        total: number;
+    };
     skill: Skill;
     task: string;
     eligible: boolean;

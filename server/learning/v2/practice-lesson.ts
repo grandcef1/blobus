@@ -1,9 +1,11 @@
+import { conversationalFocus, conversationMoves } from "./practice-course.ts";
 import { clarifyInput } from "./dialogue.ts";
 import { includesPhrase, words } from "./evidence.ts";
 import { Rejection } from "./validation.ts";
 import { retrySlot } from "./retry-slot.ts";
 import {
     checkPractice,
+    verifiedEdit,
     content,
     evidenceKey,
     answersQuestion,
@@ -25,6 +27,7 @@ import {
     finalContribution,
     isFinish,
     helpType,
+    learningPart,
     topicRequest,
     languageQuery,
     repeatsQuestion,
@@ -47,9 +50,17 @@ export interface PracticeTransport {
     generate: (turn: Turn) => Promise<ReturnType<Model> | null>;
     rejected?: (error: unknown, raw: string) => void;
 }
-const topicOK = (t: string) =>
+// Validate a quoted target expression with the same alphabet, length and
+// safety policy as an unquoted title. Keep quotes as an explicit teaching cue.
+const topicOK = (t: string, grammar = false) =>
+    t.length <= 80 &&
     /^(?=[\p{Script=Latin}\p{M}\d ,.'’-]{1,80}$)(?=.*\p{Script=Latin})[\p{Script=Latin}\d]/u.test(
-        t
+        grammar
+            ? t.replace(
+                  /^(?:"([^"]+)"|“([^”]+)”|«([^»]+)»|‘([^’]+)’|'([^']+)')(?=\s|$)/u,
+                  "$1$2$3$4$5"
+              )
+            : t
     ) &&
     Prose.safeParse(t).success &&
     !guard(t, "ru", true);
@@ -68,14 +79,17 @@ function topicName(text: string) {
 export async function practiceLesson(
     start: string,
     provider: PracticeTransport,
-    selection: CourseInput = "speaking"
+    selection: CourseInput = "speaking",
+    length: "drill" | "lesson" = "drill"
 ) {
     const live = provider.live;
-    const maxCalls = live ? 17 : 24;
+    const full = length === "lesson";
+    const maxCalls = full ? (live ? 25 : 48) : live ? 17 : 24;
     const course = courseFor(selection);
     const strategy = strategyFor(course.mode);
     const free = course.mode === "speaking";
     let state = setup(free ? maxCalls : maxCalls - 1, 1, course);
+    if (full && state.study) state.study.extended = true;
     let topic = "",
         question = "",
         intent = "open",
@@ -84,6 +98,7 @@ export async function practiceLesson(
         credits = 0,
         helps = 0,
         attempts = 0;
+    let contributions = 0;
     let detail = "",
         resume = "",
         corrections = 0,
@@ -245,7 +260,7 @@ export async function practiceLesson(
                 topic: null,
                 last: null,
                 previousSpeech: nextPrompt,
-                ...(state.study ? { study: newStudy(course, state.evidence.length) } : {}),
+                ...(state.study ? { study: newStudy(course, state.evidence.length, full) } : {}),
             };
             delete state.example;
             delete state.assisted;
@@ -259,6 +274,7 @@ export async function practiceLesson(
                 }
             }
             if (!free) independent = credits = helps = assisted = 0;
+            contributions = 0;
             facts.length = history.length = exchanges.length = 0;
             pending = undefined;
             reviewForm = undefined;
@@ -291,7 +307,7 @@ export async function practiceLesson(
             target &&
             (repeat ||
                 stuck ||
-                !topicOK(target) ||
+                !topicOK(target, course.mode === "grammar") ||
                 nonAnswer(target) ||
                 (!requestTopic.requested && languageQuery(text)))
         )
@@ -313,7 +329,30 @@ export async function practiceLesson(
             !target && !aid && !repeat && !stuck && clarifyInput(text, question, "ru");
         const support = !target && !!(query || repeat || stuck || aid || ambiguous);
         const ask = free && !target && !support && initiative(text);
-        const closing = !support && !target && (ends || attempts + 1 >= maxCalls);
+        const split =
+            free && !target && !support
+                ? learningPart({ v: 2, kind: "answer", source: "text", text })
+                : undefined;
+        // A management question can accompany a genuine answer. Keep it
+        // visible to the tutor, but never count it as part of learner evidence.
+        const learner = split?.mixed && split.practice ? split.practice : text;
+        const wrap =
+            free &&
+            full &&
+            !state.assisted &&
+            !/[а-яё]/iu.test(text) &&
+            !history.some((h) => h.role === "tutor" && includesPhrase(h.text, text)) &&
+            !ends &&
+            !ask &&
+            !support &&
+            !target &&
+            !pending &&
+            !reviewForm &&
+            contributions >= conversationMoves.length &&
+            !!evidenceKey(text) &&
+            !seen.has(evidenceKey(text)) &&
+            answersQuestion(text, question);
+        const closing = !support && !target && (wrap || ends || attempts + 1 >= maxCalls);
         const nextTopic = target || topic;
         const command = target
             ? { v: 2, kind: "topic", topic: target }
@@ -340,20 +379,16 @@ export async function practiceLesson(
             formRevision(reviewForm.before, text, reviewForm.clue)
         );
         const confirmRevision = ({ assessment: a }: Pick<Proposal, "assessment">) =>
-            a?.verdict === "relevant" &&
-            a.rubric?.relevant === "yes" &&
-            a.rubric.grammarCorrect === "yes" &&
-            a.rubric.understandable === "yes" &&
-            a.rubric.needsClarification === "no" &&
-            a.rubric.independent === "yes"
-                ? ("selfCorrection" as const)
-                : undefined;
+            verifiedEdit(a, fixed) ? ("selfCorrection" as const) : undefined;
         const fixed = !!(trying && pending && repaired(pending, text));
         const needsModel = trying && pending && !fixed && triesForm(pending, text);
         const focus = trying
             ? pending
             : free && !support && !target && !ask && !closing && !practised
-              ? focusFor(text)
+              ? (focusFor(text) ??
+                (full && !initiative(text)
+                    ? focusFor(text.split(/(?<=[.!])\s+/).at(-1) ?? "")
+                    : undefined))
               : undefined;
         function intentForTurn() {
             if (target) return "open";
@@ -378,12 +413,16 @@ export async function practiceLesson(
                   topic: nextTopic,
                   intent: nextIntent,
                   lastIntent: intent,
+                  ...(full && nextIntent === "develop"
+                      ? { conversation: conversationalFocus(contributions, struggles) }
+                      : {}),
                   question: target ? "" : question,
                   word,
                   query,
                   allowed,
                   ...(support && !query && !repeat && text ? { difficulty: text } : {}),
                   ...(revising && reviewForm ? { revising: reviewForm.before } : {}),
+                  ...(fixed && pending ? { revising: pending.text } : {}),
                   ...(nextIntent === "develop" && !practised && !state.assisted
                       ? { canCoach: true }
                       : {}),
@@ -398,6 +437,7 @@ export async function practiceLesson(
                         }
                       : {}),
                   ...(closing ? { closing: true } : {}),
+                  ...(wrap ? { recap: true } : {}),
                   ...(retryCode ? { retry: retryCode } : {}),
                   ...(!target && detail ? { detail } : {}),
                   ...(!target && !support && exchanges.length
@@ -412,20 +452,46 @@ export async function practiceLesson(
         }
         // ARCHITECT: Ground personal assertions only in accepted student turns, never
         // in a question from the tutor, a glossary request or a quoted prompt.
-        const sources = target ? [] : [...facts, ...(!support && !ask ? [text] : [])];
+        const sources = target
+            ? []
+            : [...facts, ...(!support && (!ask || split?.mixed) ? [learner] : [])];
         let assessment: Proposal["assessment"];
+        const retry = retryCode;
         retryCode = undefined;
-        const plan = planTurn(state, command, strategy, {
+        // Only the engine may close a lesson. A model cannot shorten the
+        // session by emitting a final action, and help never advances it.
+        const recapAccepted = (a: Proposal["assessment"]) => {
+            const r = a?.rubric;
+            return (
+                r?.understandable === "yes" &&
+                r.independent === "yes" &&
+                r.relevant === "yes" &&
+                r.needsClarification === "no" &&
+                ["relevant", "minor"].includes(a?.verdict ?? "")
+            );
+        };
+        const activeStrategy = wrap
+            ? {
+                  ...strategy,
+                  complete: (next: State) =>
+                      next.evidence.at(-1)?.source?.kind === "independent" &&
+                      recapAccepted(assessment),
+              }
+            : retry && full && strategy.plan
+              ? {
+                    ...strategy,
+                    plan: (...args: Parameters<NonNullable<typeof strategy.plan>>) => {
+                        const directive = strategy.plan!(...args);
+                        if (directive.practice) directive.practice.retry = retry;
+                        return directive;
+                    },
+                }
+              : strategy;
+        const plan = planTurn(state, command, activeStrategy, {
             live: true,
             locale: "ru",
             level: "A2",
-            repair: fixed
-                ? "selfCorrection"
-                : needsModel
-                  ? "assisted"
-                  : revising
-                    ? confirmRevision
-                    : undefined,
+            repair: needsModel ? "assisted" : fixed || revising ? confirmRevision : undefined,
             rejected(error, raw) {
                 if (error instanceof Rejection && error.message === "semantic")
                     retryCode = error.code;
@@ -438,6 +504,19 @@ export async function practiceLesson(
                 if (!free) return;
                 if (query?.terms.some((term) => !includesPhrase(p.speech, term)))
                     throw new Rejection("semantic", "speech", "word_meaning");
+                // One-off exercises may deliberately reuse an open question.
+                // In a conversation, seek a fresh detail after an answered prompt.
+                const followUp = questionPart(p.speech);
+                if (
+                    full &&
+                    nextIntent === "develop" &&
+                    followUp &&
+                    (words(followUp) === words(question) ||
+                        exchanges.some((e) => words(e.question) === words(followUp))) &&
+                    p.assessment?.rubric?.relevant === "yes"
+                ) {
+                    throw new Rejection("semantic", "speech", "repeated_question");
+                }
                 checkPractice(p, {
                     topic: nextTopic,
                     question,
@@ -448,8 +527,9 @@ export async function practiceLesson(
                     word,
                     focus: support ? pending : focus,
                     support,
-                    closing,
+                    closing: closing && (!wrap || recapAccepted(p.assessment)),
                     initiative: ask,
+                    recalling: split?.control === "memory",
                 });
                 assessment = p.assessment;
             },
@@ -512,7 +592,7 @@ export async function practiceLesson(
             if (ends || attempts >= maxCalls) return finish(!ends, speech);
             return view(speech, true, step.result);
         }
-        const key = evidenceKey(text);
+        const key = evidenceKey(learner);
         const r = assessment?.rubric;
         const evidence = step.state.evidence.at(-1);
         const source = evidence?.answerId === prompt.answerId ? evidence.source?.kind : undefined;
@@ -522,28 +602,29 @@ export async function practiceLesson(
         const original =
             source &&
             source !== "repetition" &&
-            !history.some((h) => h.role === "tutor" && includesPhrase(h.text, text));
+            !history.some((h) => h.role === "tutor" && includesPhrase(h.text, learner));
         // A self-initiated question demonstrates independent speech, but does
         // not answer the pending task. Never count an echo or a hint request.
         if (
             ask &&
+            !split?.mixed &&
             original &&
             source === "independent" &&
             r?.independent === "yes" &&
             understood &&
             relevant &&
-            !/[а-яё]/iu.test(text) &&
-            /[a-z]{2}/iu.test(text)
+            !/[а-яё]/iu.test(learner) &&
+            /[a-z]{2}/iu.test(learner)
         ) {
-            const id = "question:" + words(text);
+            const id = "question:" + words(learner);
             if (!seen.has(id)) {
                 seen.add(id);
                 independent++;
                 questions++;
-                if (!example) example = text;
+                if (!example) example = learner;
             }
         }
-        if (!support && !target && understood && !ask) {
+        if (!support && !target && understood && (!ask || split?.mixed)) {
             if (
                 revising &&
                 reviewForm &&
@@ -553,10 +634,17 @@ export async function practiceLesson(
                 confirmRevision({ assessment })
             ) {
                 corrections++;
-                repair = { before: reviewForm.before, after: text, issue: "open form" };
-            } else if (fixed && pending && source === "selfCorrection" && relevant && original) {
+                repair = { before: reviewForm.before, after: learner, issue: "open form" };
+            } else if (
+                fixed &&
+                pending &&
+                source === "selfCorrection" &&
+                relevant &&
+                original &&
+                verifiedEdit(assessment, true)
+            ) {
                 corrections++;
-                repair = { before: pending.text, after: text, issue: pending.issue };
+                repair = { before: pending.text, after: learner, issue: pending.issue };
             } else if (
                 !fixed &&
                 !revising &&
@@ -564,30 +652,37 @@ export async function practiceLesson(
                 original &&
                 key &&
                 !seen.has(key) &&
-                !/[а-яё]/iu.test(text)
+                !/[а-яё]/iu.test(learner)
             ) {
                 seen.add(key);
-                const onTask = relevant && answersQuestion(text, question);
+                const onTask = relevant && answersQuestion(learner, question);
                 if (source === "independent" && r.independent === "yes") {
                     independent++;
-                    if (onTask || !example) example = text;
+                    if (onTask || !example) example = learner;
                 } else if (source === "assisted") {
                     assisted++;
-                    assistedExample = text;
+                    assistedExample = learner;
                 }
-                if (onTask) credits++;
+                if (onTask) {
+                    credits++;
+                    if (source === "independent" && r.independent === "yes") contributions++;
+                }
             }
             if (relevant && !needsModel && source !== "repetition") {
-                facts.push(text);
+                facts.push(learner);
                 const edited = fixed ? pending?.text : revising ? reviewForm?.before : undefined;
                 if (edited && exchanges.at(-1)?.answer === edited)
-                    exchanges[exchanges.length - 1].answer = text;
-                else if (!edited && original && question && answersQuestion(text, question))
-                    exchanges.push({ question, answer: text });
-                if (!detail && content(text).length && !fixed && !needsModel) detail = text;
+                    exchanges[exchanges.length - 1].answer = learner;
+                else if (!edited && original && question && answersQuestion(learner, question))
+                    exchanges.push({ question, answer: learner });
+                if (!detail && content(learner).length && !fixed && !needsModel) detail = learner;
             }
         }
         state = step.state;
+        if (state.phase === "Closed") {
+            question = resume = "";
+            return view(speech, true, step.result);
+        }
         topic = nextTopic;
         intent = nextIntent;
         if (support) {
@@ -599,8 +694,12 @@ export async function practiceLesson(
             }
             resume = !speech.includes(question) ? question : "";
         } else {
-            resume = "";
+            resume =
+                split?.control === "memory" && !split.mixed && !questionPart(speech)
+                    ? question
+                    : "";
             if (questionPart(speech)) question = questionPart(speech);
+            else if (full && !ask && !pending && relevant && !support) question = "";
             struggles = assessment?.verdict === "unclear" ? struggles + 1 : 0;
             if (reviewForm) reviewForm = undefined;
             if (
@@ -625,6 +724,7 @@ export async function practiceLesson(
         }
         if (target) {
             facts.length = exchanges.length = 0;
+            contributions = 0;
             detail = "";
             practised = false;
         } else if (text) history.push({ role: "student", text });

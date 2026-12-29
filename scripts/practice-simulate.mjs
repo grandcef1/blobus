@@ -1,7 +1,14 @@
-import { selectedForm } from "../server/learning/v2/practice-modes.ts";
+import { conversationMoves } from "../server/learning/v2/practice-course.ts";
+import { selectedForm, practiceTask } from "../server/learning/v2/practice-modes.ts";
 import { practiceLesson } from "../server/learning/v2/practice-lesson.ts";
 import { words } from "../server/learning/v2/evidence.ts";
-import { fitsTask, initiative, tokens, overlap } from "../server/learning/v2/practice-language.ts";
+import {
+    content,
+    fitsTask,
+    initiative,
+    tokens,
+    overlap,
+} from "../server/learning/v2/practice-language.ts";
 
 // A small bilingual fixture for exercising the wire contract offline.
 // It makes no claim to know arbitrary words or to diagnose grammar.
@@ -92,6 +99,100 @@ const details = (t) =>
                 x
             )
     );
+
+const functionWord =
+    /^(?:only|his|her|their|your|its|some|any|each|other|then|than|who|which|how|when|where|why|should|could|must|might|been|being|not|never|does|did|don't|doesn't|don't|into|out|up|down|off|over|under)$/i;
+const timeWord =
+    /^(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter|noon|midnight|morning|afternoon|evening|night|monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|weekend|month|year|today|tomorrow|yesterday|spring|summer|autumn|winter|january|february|march|april|may|june|july|august|september|october|november|december)$/i;
+const markedComparison =
+    /\bmore\s+(?:cheap|fast|slow|small|large|big|short|long|old|young|high|low|hard|easy|hot|cold|warm|tall|wide|deep|bright|light|heavy|happy|busy|good|bad|better|worse)\s+than\b/i;
+function placeIn(text) {
+    for (const match of text.matchAll(
+        /\b(in|near|by|at|along|around|to)\s+(?:(a|an|the|my|his|her|our|their)\s+)?([a-z]+)(?:\s+([a-z]+))?/gi
+    )) {
+        const [, prep, article, head, next] = match;
+        if (
+            timeWord.test(head) ||
+            functionWord.test(head) ||
+            /^(?:be|do|go|play|work|walk|run|swim|ride|read|learn|help|make|see|visit|meet|eat|sleep|take|get|have|buy|try|find|talk|cook|paint|draw|write)$/i.test(
+                head
+            )
+        )
+            continue;
+        const noun =
+            /^(?:new|old|small|large|quiet|local|public|nearby|front|back)$/i.test(head) &&
+            next &&
+            !functionWord.test(next)
+                ? head + " " + next
+                : head;
+        return {
+            noun,
+            phrase:
+                prep.toLowerCase() +
+                " " +
+                (article ? article.toLowerCase() + " " : "") +
+                noun.toLowerCase(),
+        };
+    }
+}
+function recalledAnswer(text, goal) {
+    const who = /\bwho\b.*\b(?:i|we)\b.*\bwith\b/i.test(text);
+    const where = /\bwhere\b.*\b(?:i|we)\b/i.test(text);
+    const when = /\b(?:when|what time|which day|how often)\b.*\b(?:i|we)\b/i.test(text);
+    if (!who && !where && !when) return;
+    const facts = [...(goal.answered ?? []).map((entry) => entry.answer), goal.detail]
+        .filter(Boolean)
+        .reverse();
+    for (const fact of facts) {
+        // Recall assertions only. A question, wish or negation is not an established fact.
+        if (/\?|\b(?:not|never|don't|doesn't|didn't|would|want|wish|hope|if)\b/i.test(fact))
+            continue;
+        if (
+            when &&
+            fact.length <= 125 &&
+            (tokens(fact).some((t) => timeWord.test(t)) ||
+                /\b(?:before|after|during)\b\s+\w+/i.test(fact))
+        ) {
+            return "You mentioned “" + fact.replace(/[.!]$/, "") + "”.";
+        }
+        const person = fact
+            .match(/\bwith\s+([^,.!?]+)/i)?.[1]
+            .split(
+                /\s+(?:at|in|on|near|by|along|around|to|every|because|after|before|and|when)\b/i
+            )[0]
+            .trim();
+        if (who && person && tokens(person).length <= 4)
+            return "You mentioned " + person.replace(/^(?:my|our)\b/i, "your") + ".";
+        const place = placeIn(fact);
+        if (where && place) return "You mentioned " + place.phrase.replace(/\bmy\b/i, "your") + ".";
+    }
+    return "That detail is not available in this practice.";
+}
+function roleBackground(text, topic) {
+    if (
+        overlap(text, topic) ||
+        /\b(?:this role|this job|at work|experience|skill|project|course|training|team|customers?|clients?|studied|develop\w*|manag\w*|support\w*|design\w*|build|built)\b/i.test(
+            text
+        )
+    )
+        return true;
+    const fields = [
+        [
+            /\b(?:teach\w*|tutor|education|school)\b/i,
+            /\b(?:teach\w*|taught|pupils?|students?|children|class\w*|lessons?|education|learning)\b/i,
+        ],
+        [
+            /\b(?:architect\w*|interior|construction)\b/i,
+            /\b(?:draw\w*|drew|plans?|buildings?|houses?|rooms?|kitchens?|construction|spaces?)\b/i,
+        ],
+        [
+            /\b(?:nurs\w*|doctor|medical|care\w*)\b/i,
+            /\b(?:patients?|health|hospital|care|medicine)\b/i,
+        ],
+        [/\b(?:bak\w*|chef|cook\w*)\b/i, /\b(?:bak\w*|bread|cakes?|food|cook\w*|kitchen)\b/i],
+    ];
+    return fields.some(([role, evidence]) => role.test(topic) && evidence.test(text));
+}
 
 // The offline tutor models the wire format only. It never advances the lesson.
 // These contrasts are teaching material, not a list of expected student replies.
@@ -355,6 +456,7 @@ function clauseSignal(topic, line, short) {
 function localForm(topic, text) {
     if (grammarSignal(topic, text) !== true) return false;
     const s = text.toLowerCase().replaceAll("’", "'");
+    if (/\b(?:comparativ\w*|comparisons?)\b/i.test(topic) && markedComparison.test(s)) return false;
     if (
         /\b(?:i|they|he|she|we|you|it) (?:very|green|blue|red|good|happy|because|and|but|the|my|a|an)\b/i.test(
             s
@@ -440,8 +542,111 @@ function practicalReply(text) {
         return "The next time available is tomorrow at three. Would that work for you?";
     return "I need to check that detail. If it works out, could we arrange it for tomorrow afternoon instead?";
 }
+function detailAnswer(text) {
+    if (/\b(?:fee|price|cost|how much|charge|pay|deposit)\b/i.test(text))
+        return "For this practice, the price is ten euros.";
+    if (/\b(?:where|location|address|place)\b/i.test(text))
+        return "For this practice, we can meet at the front desk.";
+    if (/\b(?:how long|duration|minutes|hours)\b/i.test(text))
+        return "It takes about an hour in this situation.";
+    if (/\b(?:morning|afternoon|evening)\b/i.test(text))
+        return "We can consider that time as an alternative.";
+    if (/\b(?:when|day|date|time|available|open|free|slot)\b/i.test(text))
+        return "The next available time is tomorrow at three.";
+    return "I do not have that detail in this practice.";
+}
+// Local practice estimates only the shape of the reply. The live transport
+// instead checks meaning against the active criterion in the common planner.
+function observedShape(task, text, grammar, topic) {
+    if (grammar && !localForm(topic, text)) return false;
+    const terms = content(text);
+    const isQuestion = asksForDetail(text);
+    const clauses = text
+        .split(
+            /[.!?;]+|\b(?:so|because|if|when|while|and|but|although|since|then|as|which|until|that|therefore)\b/iu
+        )
+        .filter((part) => tokens(part).length >= 2);
+    switch (task.shape) {
+        case "question":
+            return isQuestion;
+        case "reason":
+            return (
+                clauses.length >= 2 ||
+                (terms.length >= 2 && /^(?:because|since|to|for)\b/i.test(text))
+            );
+        case "recap":
+            return new Set(terms).size >= 4 && tokens(text).length >= 7;
+        case "pair":
+            return clauses.length >= 2 && new Set(terms).size >= 3;
+        case "form":
+            return grammar && tokens(text).length >= 3;
+        case "detail":
+            return terms.length >= 1 && tokens(text).length >= 3;
+        default:
+            return false;
+    }
+}
+
+// No topic-specific answer keys in full practice. In the disconnected
+// version, estimate observable form and conversational links only. The
+// semantic judgement belongs to the provider when a live lesson is used.
+function estimate(data, task, contrast) {
+    const { mode, study, previous, topic, command } = data;
+    const text = command.text ?? "";
+    const terms = content(text);
+    const count = tokens(text).length;
+    const context = [topic, previous, study.detail, ...study.practice.recall]
+        .filter(Boolean)
+        .join(" ");
+    const linked = overlap(context, text);
+    const speaker = /\b(?:i|we|me|us|my|our|mine|ours)\b/i.test(text);
+    const reference =
+        /\b(?:it|this|that|them|these|those|instead|then|they|there|another|other)\b/i.test(text);
+    const dialogue = /\b(?:you|your|please|can|could|would|may|should|must|shall)\b/i.test(text);
+    const subject = linked || speaker || reference || dialogue;
+    const grammar = mode === "grammar";
+    if (task.shape) {
+        if (!observedShape(task, text, grammar, topic)) return false;
+        if (grammar || task.shape === "question") return true;
+        if (task.shape === "recap") return linked;
+        return (
+            subject ||
+            task.shape === "reason" ||
+            (mode === "interview" && (study.skill === "outcome" || /\b[a-z]{3,}ed\b/i.test(text)))
+        );
+    }
+    switch (study.skill) {
+        case "recognize":
+            return !!contrast && tokens(selectedForm(text)).join(" ") === contrast[0];
+        case "produce":
+        case "transfer":
+            return grammar && localForm(topic, text);
+        case "request":
+            return (
+                terms.length > 0 &&
+                (dialogue ||
+                    linked ||
+                    (speaker && count >= 4) ||
+                    (/^(?:a|an|some|\d+)\b/i.test(text) && count <= 8))
+            );
+        case "clarify":
+            return asksForDetail(text) && (terms.length > 0 || count <= 3 || reference);
+        case "confirm":
+            return subject && terms.length > 0 && !/^(?:what|when|who|why|where)\b/i.test(text);
+        case "background":
+            return terms.length >= 2 && (linked || (speaker && count >= 6));
+        case "example":
+            return speaker && terms.length >= 2 && count >= 4;
+        case "outcome":
+            return terms.length >= 2 && count >= 4 && (subject || /\b[a-z]{3,}ed\b/i.test(text));
+        default:
+            return false;
+    }
+}
+
 function simulateStudy(data) {
     const { study: d, topic, command, mode } = data;
+    const task = d.practice && practiceTask(mode, d.step);
     const opening = command.kind === "topic";
     const text = command.text ?? "";
     const previous = data.previous ?? "";
@@ -449,16 +654,24 @@ function simulateStudy(data) {
         speech,
         assessment,
         action = speech.endsWith("?") ? "ASK_FOLLOW_UP" : "CONTINUE_DIALOGUE"
-    ) => ({ v: 2, speech, action, boards: [], ...(assessment ? { assessment } : {}) });
+    ) => ({
+        v: 2,
+        speech,
+        action,
+        boards: [],
+        ...(assessment ? { assessment } : {}),
+    });
     if (d.assistance) {
         const aid =
-            d.assistance === "translate" && !d.query
-                ? "Смысл задания в имитации передан кратко. " + taskMeaning[d.skill]
-                : d.query && d.query.kind !== "example"
-                  ? explainLanguage(d.query)
-                  : d.query?.kind === "example"
-                    ? exampleHint(d, topic)
-                    : tips[d.skill];
+            task && !d.query
+                ? task.tip
+                : d.assistance === "translate" && !d.query
+                  ? "Смысл задания в имитации передан кратко. " + taskMeaning[d.skill]
+                  : d.query && d.query.kind !== "example"
+                    ? explainLanguage(d.query)
+                    : d.query?.kind === "example"
+                      ? exampleHint(d, topic)
+                      : tips[d.skill];
         return reply(
             aid,
             command.kind === "answer" ? { verdict: "unclear" } : undefined,
@@ -471,7 +684,7 @@ function simulateStudy(data) {
     const coaching = d.format === "training";
     const challenging = d.difficulty === "challenging";
     const hotel = /\b(?:hotel|room|accommodation|hostel)\b/i.test(topic);
-    const meeting = /\b(?:meeting|appointment|call|visit|time)\b/i.test(topic);
+    const meeting = /\b(?:meeting|appointment|call)\b/i.test(topic);
     const experience =
         d.experience === "lead"
             ? "leading a team"
@@ -506,53 +719,56 @@ function simulateStudy(data) {
         );
     }
     // Local checks are deliberately conservative when the fixture cannot judge a claim.
-    const relation = {
-        recognize: contrast && tokens(selectedForm(text)).join(" ") === contrast[0],
-        produce: grammar && localForm(topic, text),
-        transfer: grammar && localForm(topic, text),
-        example:
-            /\b(?:i|my|we|our)\b/i.test(text) &&
-            /\b(?:[a-z]{3,}ed|(?:over|fore)?saw|(?:re)?built|took|drove|wrote|led|won|got|made|ran|gave|sent|found|taught|set up|chose|sold|did|put|created|manage|organize|lead|design|write|maintain|solve|use|support)\b/i.test(
-                text
-            ),
-        outcome:
-            /\b(?:[a-z]{3,}ed|result|change|impact|learnt|faster|less|more|so|grew|dropped|up|down|could|able|now|better|cut|won|found|got|became|understood|\d+)\b/i.test(
-                text
-            ),
-        request:
-            /\b(?:(?:i|we)(?:['’]d| would) (?:like|prefer|love)|(?:can|may|could) (?:i|we|you)|would (?:you|it)|is it possible|(?:i|we) (?:want|need|suggest|propose|plan|have to)|let['’]?s|how about|please|shall we|looking for|wondering|hoping|possible to|is there|any chance|available)\b/i.test(
-                text
-            ) &&
-            ((!hotel && !meeting) ||
-                (hotel
-                    ? /\b(?:room|book|night|bed|single|double|stay|reservation|hotel)\b/i
-                    : /\b(?:meeting|move|day|earlier|later|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|afternoon|morning|schedule|postpone|reschedule|instead|time|\d+)\b/i
-                ).test(text)),
-        clarify:
-            asksForDetail(text) &&
-            ((!hotel && !meeting) ||
-                (hotel
-                    ? /\b(?:room|cost|price|much|included|breakfast|wifi|check|available|time|pay|night)\b/i
-                    : /\b(?:meeting|when|where|time|hour|day|place|room|long|start|free|available|work|morning|afternoon|earlier|later|\d+)\b/i
-                ).test(text)),
-        confirm:
-            /\b(?:yes|sure|agreed|works?|suits?|fits?|fine|okay|ok|instead|confirm|accept|deal|great|perfect|sounds? good|(?:can|could|shall) we|(?:i|we)(?:['’]ll| would| can| will| prefer| agree| accept| cannot| can['’]?t|['’]d))\b/i.test(
-                text
-            ) &&
-            ((!hotel && !meeting) ||
-                /\b(?:room|double|single|bed|price|pay|night|tomorrow|morning|afternoon|time|instead|four|friday|thursday|two|meeting|another|later|earlier|\d+)\b/i.test(
-                    text
-                )),
-        background:
-            (!/\b(?:hobby|hobbies|spare time|free time|on weekends|for fun)\b/i.test(text) ||
-                overlap(text, topic) ||
-                /\b(?:this role|this job|at work|experience|skill|because|so that)\b/i.test(
-                    text
-                )) &&
-            /\b(?:like|enjoy|love|interest\w*|study|studied|role|job|want|work\w*|experience|skill\w*|course|learn\w*|help\w*|build|built|team|project\w*|can|good|develop\w*|lead|design\w*|support|customers?|training|manag\w*)\b/i.test(
-                text
-            ),
-    };
+    const relation = task
+        ? { [d.skill]: estimate(data, task, contrast) }
+        : {
+              recognize: contrast && tokens(selectedForm(text)).join(" ") === contrast[0],
+              produce: grammar && localForm(topic, text),
+              transfer: grammar && localForm(topic, text),
+              example:
+                  /\b(?:i|my|we|our)\b/i.test(text) &&
+                  /\b(?:[a-z]{3,}ed|(?:over|fore)?saw|(?:re)?built|took|drove|drew|wrote|led|won|got|made|ran|gave|sent|found|taught|set up|chose|sold|did|put|created|manage|organize|lead|design|write|maintain|solve|use|support)\b/i.test(
+                      text
+                  ),
+              outcome:
+                  /\b(?:[a-z]{3,}ed|result|change|impact|learnt|faster|less|more|so|grew|dropped|up|down|could|able|now|better|cut|won|found|got|became|understood|\d+)\b/i.test(
+                      text
+                  ),
+              request:
+                  /\b(?:(?:i|we)(?:['’]d| would) (?:like|prefer|love)|(?:can|may|could) (?:i|we|you)|would (?:you|it)|is it possible|(?:i|we) (?:want|need|suggest|propose|plan|have to)|let['’]?s|how about|please|shall we|looking for|wondering|hoping|possible to|is there|any chance|available)\b/i.test(
+                      text
+                  ) &&
+                  ((!hotel && !meeting) ||
+                      (hotel
+                          ? /\b(?:room|book|night|bed|single|double|stay|reservation|hotel)\b/i
+                          : /\b(?:meeting|move|day|earlier|later|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|afternoon|morning|schedule|postpone|reschedule|instead|time|\d+)\b/i
+                      ).test(text)),
+              clarify:
+                  asksForDetail(text) &&
+                  ((!hotel && !meeting) ||
+                      (hotel
+                          ? /\b(?:room|cost|price|much|included|breakfast|wifi|check|available|time|pay|night)\b/i
+                          : /\b(?:meeting|when|where|time|hour|day|place|room|long|start|free|available|work|morning|afternoon|evening|earlier|later|price|cost|fee|much|\d+)\b/i
+                      ).test(text)),
+              confirm:
+                  /\b(?:yes|sure|agreed|works?|suits?|fits?|fine|okay|ok|instead|confirm|accept|deal|great|perfect|sounds? good|(?:can|could|may|shall) (?:we|i)|(?:i|we)(?:['’]ll| would| can| will| prefer| agree| accept| cannot| can['’]?t|['’]d))\b/i.test(
+                      text
+                  ) &&
+                  ((!hotel && !meeting) ||
+                      /\b(?:room|double|single|bed|price|pay|night|tomorrow|morning|afternoon|evening|time|instead|four|friday|thursday|two|meeting|another|later|earlier|\d+)\b/i.test(
+                          text
+                      )),
+              background:
+                  roleBackground(text, topic) &&
+                  (!/\b(?:hobby|hobbies|spare time|free time|on weekends|for fun)\b/i.test(text) ||
+                      overlap(text, topic) ||
+                      /\b(?:this role|this job|at work|experience|skill|because|so that)\b/i.test(
+                          text
+                      )) &&
+                  /\b(?:like|enjoy|love|interest\w*|study|studied|role|job|want|work\w*|experience|skill\w*|course|learn\w*|help\w*|build|built|draw\w*|drew|teach\w*|taught|team|project\w*|can|good|develop\w*|lead|design\w*|support|customers?|training|manag\w*)\b/i.test(
+                      text
+                  ),
+          };
     const accepted = d.eligible && relation[d.skill] !== false;
     const rubric = {
         relevant: accepted ? "yes" : "no",
@@ -580,6 +796,54 @@ function simulateStudy(data) {
             "FINISH_LESSON"
         );
     const say = (speech) => reply(speech, assessment);
+    if (d.practice) {
+        const { cue, shape } = task;
+        const nextCue = practiceTask(mode, d.step + 1)?.cue;
+        if (accepted && nextCue) {
+            const response =
+                mode === "general" && d.skill === "clarify" ? detailAnswer(text) + " " : "";
+            const lead =
+                interview && coaching && d.skill === "outcome"
+                    ? "Keep the result linked to your action. "
+                    : "";
+            const followUp =
+                mode === "general" && shape === "question"
+                    ? nextCue.split(/(?<=[.!]) /).at(-1)
+                    : nextCue;
+            return say(response + lead + followUp);
+        }
+        if (accepted && d.next === null)
+            return say(
+                interview
+                    ? "Thank you for your time and for sharing your experience."
+                    : grammar
+                      ? "Thank you for sharing your final example."
+                      : "Thank you for confirming the plan."
+            );
+        if (!accepted && cue) {
+            if (d.format === "simulation")
+                return say(
+                    d.tries % 2
+                        ? cue
+                        : "Could you give me a more specific example related to that question?"
+                );
+            if (data.assisted) return say("Now try on your own. " + cue);
+            if (d.focus || (grammar && !localForm(topic, text)))
+                return say(
+                    "Check the target form in your example. Could you try that sentence again?"
+                );
+            if (d.tries % 2) return say(cue);
+            const clarify = {
+                question: "What specific question could you ask to get the missing detail?",
+                detail: "Could you give one concrete detail in your own words?",
+                reason: "Could you connect your choice to a reason?",
+                pair: "Can you connect two different ideas in your example?",
+                recap: "Could you bring two of the main details together?",
+                form: "Can you change the details and give a new example?",
+            };
+            return say(clarify[shape] ?? cue);
+        }
+    }
     if (!accepted) {
         if (d.initiative && interview)
             return say(
@@ -627,8 +891,12 @@ function simulateStudy(data) {
                 "What did you learn from that experience?",
             ],
         }[d.skill];
+        if (mode === "general" && asksForDetail(text))
+            return say(detailAnswer(text) + " " + retry[0]);
         if (d.focus === "future condition")
             return say("Look at the verb after if. Can you use the present form there?");
+        if (markedComparison.test(text) && grammar)
+            return say("Check how you form the comparison. Can you change the adjective?");
         if (d.focus === "article sound")
             return say("Check the sound after the article. Which article fits that sound?");
         const stem =
@@ -689,6 +957,18 @@ function simulateStudy(data) {
             );
         return say(practicalReply(text));
     }
+    if (/\?/.test(text)) {
+        const proposed = text.match(
+            /\b(?:in the (?:morning|afternoon|evening)|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|at (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|noon))\b/i
+        )?.[0];
+        return say(
+            proposed
+                ? "We can arrange it " +
+                      proposed.toLowerCase() +
+                      ". Thanks for suggesting that option."
+                : "I can check that alternative. Thanks for telling me what you need."
+        );
+    }
     return say("Thanks for letting me know what works for you.");
 }
 
@@ -735,7 +1015,7 @@ export function simulate(data) {
     const text = data.command.text
         .replace(/\b(?:frend|freind)\b/gi, "friend")
         .replace(/\brivr\b/gi, "river");
-    const terms = details(text);
+    const terms = details(text).filter((term) => !functionWord.test(term) && !timeWord.test(term));
     const raw =
         terms.find(
             (t) =>
@@ -748,14 +1028,13 @@ export function simulate(data) {
     const kin = text.match(
         /\bmy (brother|sister|friend|friends|mother|father|dad|mum|mom|cousin|partner|dog)\b/i
     )?.[1];
-    const place = text.match(
-        /\b(?:in|near|by|at|along|around|to) (?:a |the )?([a-z]+)(?:[.! ]|$)/i
-    )?.[1];
+    const location = placeIn(text);
+    const place = location?.noun;
     const related =
         intent === "repaired" ||
         intent === "notice" ||
         intent === "model" ||
-        fitsTask(text, topic, question);
+        fitsTask(data.practice ?? text, topic, question);
     const rubric = {
         independent: "yes",
         relevant: related ? "yes" : "no",
@@ -770,22 +1049,77 @@ export function simulate(data) {
         vocabularyCorrect: "unknown",
         levelAppropriate: "unknown",
     };
-    const assessment = {
-        verdict: !related ? "irrelevant" : rubric.grammarCorrect === "no" ? "minor" : "relevant",
-        feedback: focus ? "A detail about " + focus + "." : "A short reply to the question.",
-        rubric,
-    };
+    const assessment =
+        data.recall && !data.practice
+            ? { verdict: "unclear" }
+            : {
+                  verdict: !related
+                      ? "irrelevant"
+                      : rubric.grammarCorrect === "no"
+                        ? "minor"
+                        : "relevant",
+                  feedback: data.practice
+                      ? '"' + data.practice + '"'
+                      : focus
+                        ? "A detail about " + focus + "."
+                        : "A short reply to the question.",
+                  rubric,
+              };
     const say = (speech) =>
         reply(speech, speech.endsWith("?") ? "ASK_FOLLOW_UP" : "CONTINUE_DIALOGUE", assessment);
+    if (goal.recap && !related)
+        return say("How could you connect that to our conversation about " + topic + "?");
     if (goal.closing) {
+        if (goal.recap) return say("Thanks for sharing that story about " + topic + ".");
         if (kin) return say("Thanks for sharing that about your " + kin + ".");
-        if (place) return say("Thanks for telling me about the " + place + ".");
+        if (place) return say("Thanks for telling me about that place.");
+        if (
+            /\b(?:at|by|around|before|after)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|noon|midnight)\b|\b(?:in the|every) (?:morning|afternoon|evening|night)\b/i.test(
+                text
+            )
+        )
+            return say("Thanks for sharing when you do that.");
         const preference = text.match(
             /^i (?:like|enjoy|love|prefer) (?:the |a |an )?([a-z ]{2,48})[.!]?$/i
         )?.[1];
         if (preference)
             return say("The " + preference + " sounds interesting. Thanks for sharing that.");
-        return say("Thanks for sharing that about " + (focus ?? topic) + ".");
+        return say("Thanks for sharing that about " + topic + ".");
+    }
+    if (goal.conversation) {
+        if (!related) return say("How does that connect to " + topic + "?");
+        const asked = new Set([question, ...(goal.answered ?? []).map((pair) => pair.question)]);
+        // Vary the invitation using the learner's own meaning-bearing span.
+        // Never turn a question, a wish or a negated claim into a fact.
+        const index = goal.conversation.index;
+        const activity = text.match(
+            /^(?:i|we) (?:really )?(?:like|love|enjoy|prefer) ([a-z][a-z' -]{2,52})[.!]?$/i
+        )?.[1];
+        const safe =
+            activity && !/\b(?:that|because|if|when|while|not|never|to|but|you)\b/i.test(activity);
+        const phrasing = safe ? activity.replace(/\b(?:my|our)\b/gi, "your") : null;
+        const latest = text.replace(/[.!]+$/, "");
+        const fragment =
+            /^(?:only |mostly |usually )?(?:before|after|during|at|near|with|on|by|in|around) [a-z][a-z' -]{1,39}$/i.test(
+                latest
+            ) && tokens(latest).length <= 6;
+        const options = [];
+        if (index < 3 && phrasing) options.push("What do you like most about " + phrasing + "?");
+        if (index < 3 && fragment && !kin) options.push("What makes that a good choice for you?");
+        if (index < 6 && kin && /\bwith my\b/i.test(text))
+            options.push("What is it like doing that with your " + kin + "?");
+        if (index === 3 && !/\b(?:yesterday|last|ago)\b/i.test(text))
+            options.push("When was the last time you did something like that?");
+        if (index === 6)
+            options.push("Thinking back to " + topic + ", what would you change if you could?");
+        if (index === 9) options.push("What else would you like to explore about " + topic + "?");
+        const tailored = options.find((q) => !asked.has(q));
+        if (tailored) return say(tailored);
+        const order = conversationMoves
+            .slice(goal.conversation.index)
+            .concat(conversationMoves.slice(0, goal.conversation.index));
+        const next = order.find(([, cue]) => !asked.has(cue));
+        return say(next?.[1] ?? "What would you like to add about that?");
     }
     if (intent === "notice") {
         const { subject, issue } = goal.focus;
@@ -803,6 +1137,10 @@ export function simulate(data) {
                 (kin ? "How often do you do that with your " + kin + "?" : "What happened next?")
         );
     if (initiative(text)) {
+        const recalled = recalledAnswer(text, goal);
+        if (data.recall) return say(recalled ?? "I am not sure which detail you mean.");
+        if (recalled)
+            return say(recalled + " What else would you like to share about " + topic + "?");
         if (/\b(?:why|what) do you (?:like|love|enjoy)\b/i.test(text))
             return say("I think the best part would be trying something new. What about you?");
         const personal = /\b(?:you|your)\b/i.test(text);
@@ -851,6 +1189,12 @@ export function simulate(data) {
         )
     )
         return say("What part do you enjoy most about it?");
+    if (
+        /\b(?:at|by|around|before|after)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|noon|midnight)\b/i.test(
+            text
+        )
+    )
+        return say("Why does that time work for you?");
     if (!focus && !/^(?:yes|no|sure|yeah)/i.test(text))
         return reply("Could you explain that in another way?", "ASK_FOLLOW_UP", {
             verdict: "unclear",
@@ -874,7 +1218,7 @@ export function simulate(data) {
                 : "What else do you need for that?";
         if (/\bwant\b/i.test(text)) return "Who could join you for that?";
         if (kin) return "What do you like doing with your " + kin + "?";
-        if (place) return "What do you like about the " + place + "?";
+        if (place) return "What do you like about that place?";
         if (/\b(?:make|made|build|built|paint|painted|create|created)\b/i.test(text))
             return "How long does it take to do that?";
         if (/\b(?:riding|ride|walking|walk|playing|swimming)\b/i.test(text))
@@ -900,7 +1244,7 @@ simulate.topicIssue = (course, topic) =>
 
 // ARCHITECT: The browser supplies only a course and learner actions. It
 // cannot select an upstream transport, and no credentials are needed.
-export function previewLesson(course) {
+export function previewLesson(course, length = "drill") {
     return practiceLesson(
         "",
         {
@@ -913,6 +1257,11 @@ export function previewLesson(course) {
                 };
             },
         },
-        course
+        course,
+        length
     );
+}
+
+export function fullLesson(course) {
+    return previewLesson(course, "lesson");
 }

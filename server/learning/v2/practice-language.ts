@@ -313,6 +313,43 @@ export function triesForm(focus: Focus, text: string) {
     );
 }
 
+// ARCHITECT: A revision is evidence only when the learner, the
+// local comparison and the independent assessment agree on the edit.
+export function verifiedEdit(a: Proposal["assessment"], exact = false) {
+    return !!(
+        a &&
+        (a.verdict === "relevant" || (exact && a.verdict === "minor")) &&
+        a.rubric?.understandable === "yes" &&
+        a.rubric.relevant === "yes" &&
+        a.rubric.needsClarification === "no" &&
+        a.rubric.grammarCorrect === "yes" &&
+        a.rubric.independent === "yes"
+    );
+}
+
+// Validate the whole feedback field. A specific inflection may be assessed,
+// but a second claim, a different word or a broader skill grade may not.
+function describesEdit(field: string, focus: Focus) {
+    const line = field.trim().replace(/[.!]$/u, "").toLowerCase();
+    const match = line.match(
+        /^(?:the |this |your )?(.+?) (?:is|was) (?:now )?(?:grammatically )?(?:right|correct)(?: now| here| this time)?$/u
+    );
+    if (!match) return false;
+    const target = match[1];
+    if (/^(?:verb(?: form| ending)?|revised sentence|sentence|correction)$/u.test(target))
+        return true;
+    if (
+        /^(?:subject[- ]verb agreement|third[- ]person(?: singular)?(?: ending| form)?)$/u.test(
+            target
+        )
+    )
+        return focus.issue === "subject and verb";
+    if (/^(?:past tense|past form|past tense form)$/u.test(target))
+        return focus.issue === "past time";
+    const word = target.match(/^(?:verb |form )?['"‘“]?([a-z]+)['"’”]?$/u)?.[1];
+    return word === focus.change;
+}
+
 const praise =
     /\b(?:perfect(?:ly)?|flawless|mastered|passed|points|score|credit|no (?:mistakes|errors)|well done|great job|full marks|you did it|(?:is|are|was|were|absolutely|totally|completely|that's|grammatically) (?:right|correct)|correct (?:answer|grammar|sentence)|excellent (?:grammar|english))\b|(?<!\p{L})(?:верно|правильно|зач[её]т|без ошибок)(?!\p{L})/iu;
 // ARCHITECT: A comparison of two forms ("X instead of Y") is not a request to
@@ -425,15 +462,18 @@ function sameQuestion(a: string, b: string, topic: string) {
 // An exact reference to the pending question is a quotation, not an answer.
 function teachingAssertion(text: string, question: string, word?: string) {
     const source = question.trim().replace(/[.?]$/u, "");
-    if (
-        source &&
-        tokens(source).length >= 3 &&
-        /^(?:в (?:этом )?(?:вопросе|предложении|примере)|в (?:этой )?фразе|фраза|вопрос|здесь)\s/iu.test(
-            text
-        )
-    ) {
+    // The tutor may quote the previous question anywhere in an explanation.
+    // Mask exactly that span only. Check both the prefix and any added claim.
+    if (source && tokens(source).length >= 3) {
         const index = text.toLowerCase().indexOf(source.toLowerCase());
-        if (index >= 0) return text.slice(0, index) + text.slice(index + source.length);
+        const end = index + source.length;
+        if (
+            index >= 0 &&
+            !/[a-z]/i.test(text[index - 1] ?? "") &&
+            !/[a-z]/i.test(text[end] ?? "")
+        ) {
+            text = text.slice(0, index) + " " + text.slice(end);
+        }
     }
     const example = text.match(
         /^(?:например|пример(?: употребления)?|к примеру|for example|example)[, :—–-]+[«"“']?(i [a-z][a-z'’ ,-]{1,88})[»"”']?[.!]?$/iu
@@ -450,6 +490,31 @@ function teachingAssertion(text: string, question: string, word?: string) {
     return text;
 }
 
+// A short answer can borrow its activity from the question. Only restore
+// topic words shared with that question, never a new participant, frequency,
+// possession or polarity. A tutor question on its own is not evidence.
+function recallsFragment(
+    claim: string,
+    topic: string,
+    prior: readonly { question: string; answer: string }[]
+) {
+    const activity = content(topic);
+    return prior.some(({ question, answer }) => {
+        if (
+            !/^(?:(?:only|just|usually|sometimes) )?(?:before|after|on|at|near|by|in|during|from|with|without|around|until)\b/i.test(
+                answer
+            ) ||
+            !/\byou\b/i.test(question) ||
+            /\b(?:or|if|would|could|imagine)\b/i.test(question) ||
+            negation.test(question) ||
+            !overlap(answer, claim)
+        )
+            return false;
+        const shared = content(question).filter((w) => activity.includes(w));
+        return shared.length > 0 && groundedClaim(claim, [answer + " " + shared.join(" ")]);
+    });
+}
+
 export function checkPractice(
     p: Proposal,
     c: {
@@ -464,6 +529,7 @@ export function checkPractice(
         support: boolean;
         closing: boolean;
         initiative: boolean;
+        recalling?: boolean;
     }
 ) {
     const { speech, assessment } = p;
@@ -482,26 +548,23 @@ export function checkPractice(
     // a broader skill claim, unverified model praise or a second compliment
     // must still pass the original checks in both fields.
     const confirmedEdit =
-        c.intent === "repaired" &&
-        c.focus &&
-        repaired(c.focus, c.text) &&
-        assessment?.verdict === "relevant" &&
-        assessment.rubric?.understandable === "yes" &&
-        assessment.rubric.relevant === "yes" &&
-        assessment.rubric.needsClarification === "no" &&
-        assessment.rubric.grammarCorrect === "yes" &&
-        assessment.rubric.independent === "yes";
+        c.intent === "repaired" && c.focus && repaired(c.focus, c.text) && verifiedEdit(assessment);
     for (const [path, field] of [
         ["speech", speech],
         ["assessment.feedback", assessment?.feedback ?? ""],
     ]) {
         const toCheck =
-            confirmedEdit && path === "speech"
-                ? field.replace(
-                      /^(?:well done|great job|you did it|perfect|that(?: is|['’]s) (?:right|correct))[.!](?: |$)/iu,
-                      ""
-                  )
-                : field;
+            confirmedEdit &&
+            c.focus &&
+            path === "assessment.feedback" &&
+            describesEdit(field, c.focus)
+                ? ""
+                : confirmedEdit && path === "speech"
+                  ? field.replace(
+                        /^(?:well done|great job|you did it|perfect|that(?: is|['’]s) (?:right|correct))[.!](?: |$)/iu,
+                        ""
+                    )
+                  : field;
         if (
             praise.test(
                 toCheck.replace(
@@ -512,7 +575,11 @@ export function checkPractice(
         )
             refuse("false_praise", path);
         if (redirectsDiscussion(field)) refuse("topic_switch", path);
-        for (const clause of field.split(/(?<=[.!?])\s+/)) {
+        for (const rawClause of field.split(/(?<=[.!?])\s+/)) {
+            const clause =
+                path === "speech" && c.support && (c.intent === "word" || c.intent === "language")
+                    ? teachingAssertion(rawClause, c.question, c.word)
+                    : rawClause;
             const framed = clause.match(frame)?.[1];
             if (framed && !linked(framed, c.topic)) refuse("topic_switch", path);
             // ARCHITECT: Inversion asks for information. A declarative premise before
@@ -522,16 +589,10 @@ export function checkPractice(
             )?.[1];
             const assertion =
                 premise ??
-                (clause.endsWith("?") && !/^(?:so,? )?(?:you|your)\b/i.test(clause)
-                    ? ""
-                    : path === "speech" &&
-                        c.support &&
-                        (c.intent === "word" || c.intent === "language")
-                      ? teachingAssertion(clause, c.question, c.word)
-                      : clause);
+                (clause.endsWith("?") && !/^(?:so,? )?(?:you|your)\b/i.test(clause) ? "" : clause);
             if (!assertion) {
                 if (
-                    /\b(?:still|again) (?:ride|riding|using|living|own|have)|\byour (?:new|old|red|blue|second|own) \w+|\b(?:how long have you|how is your|when did you (?:buy|get))\b/i.test(
+                    /\b(?:still|again) (?:ride|riding|using|living|own|have)|\byour (?:new|old|red|blue|second|own) (?!(?:words?|phrasing|examples?|sentences?|questions?|answers?|ideas?)\b)\w+|\b(?:how long have you|how is your|when did you (?:buy|get))\b/i.test(
                         clause
                     ) &&
                     !c.sources.some((source) => overlap(source, clause))
@@ -541,6 +602,17 @@ export function checkPractice(
             }
             if (
                 /^(?:(?:hi|hello|hey|welcome)[, ]+)?(?:(?:it['’]s )?(?:nice|great|good|lovely|happy|glad) (?:to (?:meet|see|hear from|talk to|chat with) you|you['’]re here)(?: today| again)?|how are you|welcome back)[!.]*$/i.test(
+                    assertion
+                )
+            )
+                continue;
+            // A standalone leave-taking is a social act, not evidence about
+            // the learner. The preceding reaction must still be grounded,
+            // and extra clauses remain subject to all the usual checks.
+            if (
+                c.closing &&
+                path === "speech" &&
+                /^(?:(?:well|okay|ok|thanks|thank you)[, ]+)?(?:good[ -]?bye|bye(?: bye)?|take care|see you(?: next time| soon| later| again)?|until next time|have a (?:good|nice|great|lovely) (?:day|week|evening|weekend))[.!]*$/iu.test(
                     assertion
                 )
             )
@@ -604,7 +676,17 @@ export function checkPractice(
                     !/\b(?:thank you|you can|you could|if you|try|check|think about|look at|your (?:verb|sentence|answer|idea|question|word|phrase|choice of words|message|example|meaning|use of|point)|can you|could you|would you|how about you|what about you)\b/i.test(
                         assertion
                     ));
-            if (personal && !groundedClaim(assertion, c.sources)) refuse("unsupported_fact", path);
+            if (
+                personal &&
+                !groundedClaim(assertion, c.sources) &&
+                !(
+                    c.recalling &&
+                    c.initiative &&
+                    path === "speech" &&
+                    recallsFragment(assertion, c.topic, c.answered ?? [])
+                )
+            )
+                refuse("unsupported_fact", path);
             if (
                 /\bI (?:own|live|have a|bought|often|always|usually|went|rode|visited|grew up|remember)\b/.test(
                     assertion

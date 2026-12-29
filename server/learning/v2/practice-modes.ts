@@ -1,5 +1,6 @@
 import { Course, Prose, type Command, type CourseInput, type Mode } from "./public.ts";
 import type { Directive, Prompt, Proposal, Skill, State, Strategy, Study } from "./internal.ts";
+import { learningPath, recall, roleExchange, type Checkpoint } from "./practice-course.ts";
 import { speaking } from "./speaking.ts";
 import { confirmationConflict } from "./dialogue.ts";
 import { helpType, languageQuery, topicRequest } from "./intents.ts";
@@ -11,9 +12,10 @@ import { Rejection } from "./validation.ts";
 export function courseFor(input: CourseInput) {
     return Course.parse(typeof input === "string" ? { mode: input } : input);
 }
-export function newStudy(course: Course, evidenceFrom = 0): Study {
+export function newStudy(course: Course, evidenceFrom = 0, extended = false): Study {
     return {
         version: 1,
+        ...(extended ? { extended: true as const } : {}),
         course,
         step: 0,
         tries: 0,
@@ -24,7 +26,7 @@ export function newStudy(course: Course, evidenceFrom = 0): Study {
 }
 
 type CourseMode = Exclude<Mode, "speaking">;
-type Task = { skill: Skill; ask: string; label: string; tip: string };
+type Task = Checkpoint;
 type Programme = { goal: string; opening: string; tasks: [Task, Task, Task] };
 // ARCHITECT: The strategies describe what the learner needs to demonstrate.
 // The same engine handles commands, safety, quota, evidence and transitions.
@@ -35,18 +37,24 @@ const programmes: Record<CourseMode, Programme> = {
         tasks: [
             {
                 skill: "request",
+                criterion:
+                    "Makes a concrete request or proposal in this situation. A short elliptical request is valid when clear from the prior turn.",
                 ask: "Start a practical exchange about the chosen situation. Be the other person. Invite the learner to make a concrete request or proposal.",
                 label: "Просьба или предложение",
                 tip: "Сформулируй, что тебе нужно, и добавь одну важную деталь.",
             },
             {
                 skill: "clarify",
+                criterion:
+                    "Actually asks about a missing term of this arrangement. An indirect or very short question counts. Do not require the answer.",
                 ask: "Acknowledge their request in character. Ask an open question about what THEY want to check. Leave a detail open. Do not ask them to choose, agree, or answer a yes or no question.",
                 label: "Уточнение",
                 tip: "Задай собеседнику один вопрос о недостающей детали.",
             },
             {
                 skill: "confirm",
+                criterion:
+                    "Accepts or negotiates the changed term in context. A bare acknowledgement is insufficient.",
                 ask: "Answer their question, then offer a different condition or option in this fictional exchange. Ask the learner to confirm or propose an alternative in their own words.",
                 label: "Согласование изменения",
                 tip: "Подтверди изменившееся условие или предложи свой вариант.",
@@ -59,18 +67,24 @@ const programmes: Record<CourseMode, Programme> = {
         tasks: [
             {
                 skill: "recognize",
+                criterion:
+                    "Picks the target expression in the correct example from the contrast. A short exact selection is enough.",
                 ask: "Show two short contrasting sentences, only one with the target form. Ask which exact word or phrase uses the target. Focus on the form, avoid guessing timing or intent. Do not identify the answer. No letter or number labels.",
                 label: "Узнавание формы",
                 tip: "Найди в двух примерах слово, которое выражает нужную форму.",
             },
             {
                 skill: "produce",
+                criterion:
+                    "Uses the target form accurately in an original, meaningful complete utterance.",
                 ask: "Ask for one original sentence using the target, with a personally chosen detail. No example to copy.",
                 label: "Своя фраза",
                 tip: "Составь свою полную фразу с этой формой, без образца.",
             },
             {
                 skill: "transfer",
+                criterion:
+                    "Uses the target form in a new situation with a genuinely different action, subject or detail. Changing only a time marker is insufficient.",
                 ask: "Change the setting or subject and request a different original sentence using the same form. Do not give the answer.",
                 label: "Перенос",
                 tip: "Используй ту же форму в другой ситуации с новым действием или деталью.",
@@ -83,18 +97,24 @@ const programmes: Record<CourseMode, Programme> = {
         tasks: [
             {
                 skill: "background",
+                criterion:
+                    "Gives motivation or experience linked to this specific role, including transferable skills.",
                 ask: "Ask only about experience or motivation for this role. No specific incident, problem to solve, result, or identifying details yet.",
                 label: "Опыт или мотивация",
                 tip: "Свяжи навык или интерес с выбранной должностью.",
             },
             {
                 skill: "example",
+                criterion:
+                    "Describes the candidate’s own action on a particular occasion, not only what the group did.",
                 ask: "Ask what they personally did in a specific situation. If they mentioned one already, ask how they did it. A study or personal project is enough. Do not ask for the result yet.",
                 label: "Пример и действие",
                 tip: "Опиши конкретную задачу и своё действие в ней.",
             },
             {
                 skill: "outcome",
+                criterion:
+                    "States a specific change, observation or lesson connected to the previous action. No number is required.",
                 ask: "Refer to the example. Ask a single question about its result or what the candidate learned.",
                 label: "Результат",
                 tip: "Заверши пример конкретным результатом или выводом.",
@@ -107,10 +127,17 @@ const isSimulation = (course?: Course) =>
 export function inSimulation(state: State) {
     return isSimulation(state.study?.course);
 }
+// The simulator can read local prompts here. Live messages carry only the
+// goal, criterion and confirmed context, never a sample tutor turn.
+export function practiceTask(mode: CourseMode, index: number) {
+    return learningPath(mode, programmes[mode].tasks, { extended: true })[index];
+}
 export function currentTask(s: State) {
     if (!s.study || s.mode === "speaking" || s.phase === "Closed" || !s.topic || inSimulation(s))
         return;
-    return programmes[s.mode].tasks[s.study.step]?.label;
+    const path = learningPath(s.mode, programmes[s.mode].tasks, s.study);
+    const label = path[s.study.step]?.label;
+    return s.study.extended && label ? s.study.step + 1 + "/" + path.length + " · " + label : label;
 }
 const uncertainty =
     /^(?:i (?:do not|don['’]?t) (?:know|understand)|idk|not sure|maybe|help(?: me)?|не знаю|не понимаю|помоги|подскажи)[.!?, …]*$/iu;
@@ -138,8 +165,34 @@ export function selectedForm(text: string) {
         .replace(/^["“'«‘](.+)["”'»’]$/u, "$1")
         .trim();
 }
+// A grammar contrast is lesson material, not an instruction or an answer key.
+// Keep it available while the learner asks for help. Spans from a question,
+// hint or previous exercise cannot fulfil this recognition task.
+function examplesOf(speech: string): string[] {
+    const parts = speech.trim().split(/(?<=[.!?])\s+/);
+    if (!parts.at(-1)?.endsWith("?")) return [];
+    const pair = parts.slice(-3, -1);
+    return pair.length === 2 &&
+        pair.every((line) => tokens(line).length >= 2) &&
+        words(pair[0]) !== words(pair[1])
+        ? pair
+        : [];
+}
+function quotedTarget(topic: string) {
+    return topic.match(/(?:^|\s)["“«‘']([a-z][a-z'’ -]{0,62})["”»’'](?=\s|$)/i)?.[1];
+}
+function contrastFits(speech: string, topic: string) {
+    const pair = examplesOf(speech);
+    const literal = quotedTarget(topic);
+    return (
+        pair.length === 2 &&
+        (!literal || pair.filter((line) => includesPhrase(line, literal)).length === 1)
+    );
+}
 function fromTask(text: string, s: State) {
     const sample = selectedForm(text);
+    if (s.study?.extended && s.study.contrast)
+        return s.study.contrast.some((line) => includesPhrase(line, sample));
     return (
         /^[a-z][a-z'’, -]*$/iu.test(sample) &&
         // Some forms span two clauses. Never combine words across the
@@ -178,8 +231,24 @@ function formIssue(text: string, topic: string) {
         return "double comparative";
     return focus?.issue;
 }
+// In a transfer exercise, changing only a time adjunct repeats the same
+// event. Different agents and objects remain available to semantic review.
+function eventCore(text: string) {
+    return words(text)
+        .replace(
+            /\b(?:(?:last|next|this|every|on|in|at|each) )?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|day|week(?:end)?|month|year|morning|evening|afternoon|night|today|yesterday|tomorrow|recently|\d+(?: (?:am|pm))?)\b/g,
+            " "
+        )
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
 function fits(skill: Skill, text: string, s: State, study: Study) {
     if (skill === "recognize") return fromTask(text, s);
+    if (study.extended && skill === "transfer" && study.step === 2) {
+        const previous = study.samples.at(-1);
+        if (previous && eventCore(previous.text) === eventCore(text)) return false;
+    }
     if (!text || uncertainty.test(text) || !/[a-z]/i.test(text) || /[а-яё]/iu.test(text))
         return false;
     const n = tokens(text).length;
@@ -227,9 +296,10 @@ function directive(
     helpText?: string
 ): Directive {
     const active = s.study ?? newStudy(courseFor(mode));
-    const study = c.kind === "topic" ? newStudy(active.course) : active;
-    const { tasks } = programmes[mode];
+    const study = c.kind === "topic" ? newStudy(active.course, 0, active.extended) : active;
+    const tasks = learningPath(mode, programmes[mode].tasks, study);
     const current = tasks[study.step];
+    if (!current) throw new Error("INVALID_STUDY_STEP");
     const requestFor = (task: Task) =>
         task.skill === "example" &&
         study.course.mode === "interview" &&
@@ -256,6 +326,24 @@ function directive(
         step: study.step,
         tries: study.tries,
         task: requestFor(current),
+        ...(study.extended
+            ? {
+                  practice: {
+                      criterion: current.criterion,
+                      ...(current.skill === "recognize" &&
+                      study.contrast?.every(
+                          (line) => !violatesAvoid(line, s.memory?.avoid ?? [], false)
+                      )
+                          ? { contrast: study.contrast }
+                          : {}),
+                      recall: recall(study, s.memory?.avoid ?? []),
+                      total: tasks.length,
+                      ...(mode === "general"
+                          ? { exchange: roleExchange(study, s.memory?.avoid ?? []) }
+                          : {}),
+                  },
+              }
+            : {}),
         eligible,
         next: eligible
             ? tasks[study.step + 1]
@@ -311,6 +399,14 @@ export function validateStudy(p: Prompt, x: Proposal) {
     const decline = (code: string, path = "speech"): never => {
         throw new Rejection("semantic", path, code);
     };
+    if (
+        d.practice &&
+        d.skill === "recognize" &&
+        !d.assistance &&
+        (p.command.kind === "topic" || (!acceptsSkill(p, x) && examplesOf(x.speech).length)) &&
+        !contrastFits(x.speech, p.topic)
+    )
+        decline("missing_contrast");
     if (x.boards.length) decline("course_material", "boards");
     if (
         p.command.kind === "answer" &&
@@ -377,16 +473,26 @@ function assess(next: State, p: Prompt, x: Proposal) {
     if (!d || !next.study) return;
     const study =
         p.command.kind === "topic"
-            ? newStudy(next.study.course, next.evidence.length)
+            ? newStudy(next.study.course, next.evidence.length, next.study.extended)
             : structuredClone(next.study);
     next.study = study;
-    // Keep the opening contrast and the five most recent tutor lines.
+    // Keep the opening contrast and recent tutor lines for copy checks.
     // Prompt history is shorter and is intentionally not an evidence source.
     const shown = [...new Set([...(study.shown ?? []), x.speech])];
-    study.shown = shown.length > 6 ? [shown[0], ...shown.slice(-5)] : shown;
+    const keep = study.extended ? 16 : 6;
+    study.shown = shown.length > keep ? [shown[0], ...shown.slice(1 - keep)] : shown;
     if (d.assistance) {
         study.helps++;
         return;
+    }
+    if (
+        study.extended &&
+        d.skill === "recognize" &&
+        !acceptsSkill(p, x) &&
+        contrastFits(x.speech, p.topic)
+    ) {
+        const [left, right] = examplesOf(x.speech);
+        study.contrast = [left, right];
     }
     if (p.command.kind !== "answer") return;
     if (d.initiative) return;
@@ -399,12 +505,46 @@ function assess(next: State, p: Prompt, x: Proposal) {
             d.skill === "recognize" ||
             (source === "assisted" && ["request", "clarify"].includes(d.skill)));
     if (!evidence || evidence.answerId !== p.answerId || !accepted || !acceptsSkill(p, x)) {
+        if (study.extended && p.mode === "grammar" && d.skill !== "recognize") {
+            if (
+                evidence?.answerId === p.answerId &&
+                evidence.rubric?.grammarCorrect === "no" &&
+                evidence.source?.kind === "independent" &&
+                p.command.text.length <= 150
+            )
+                study.revising = p.command.text;
+            else delete study.revising;
+        }
         study.tries++;
         return;
     }
+    // Show an actual before/after pair only on a closely related, independent
+    // rewrite which passed the target check. Do not retain raw model feedback.
+    if (
+        study.revising &&
+        !study.revision &&
+        source === "independent" &&
+        d.practice &&
+        p.mode === "grammar" &&
+        p.command.text.length <= 150 &&
+        words(study.revising) !== words(p.command.text)
+    ) {
+        const before = content(study.revising);
+        const after = new Set(content(p.command.text));
+        const retained = new Set(before.filter((term) => after.has(term)));
+        if (retained.size >= 2 && 2 * retained.size >= Math.max(before.length, after.size))
+            study.revision = { before: study.revising, after: p.command.text };
+    }
+    delete study.revising;
     evidence.completed = true;
     // The full line already passed Prose in restrict(). Clip only for display.
-    study.samples.push({ answerId: p.answerId, skill: d.skill, text: Prose.parse(p.command.text) });
+    study.samples.push({
+        answerId: p.answerId,
+        skill: d.skill,
+        text: Prose.parse(p.command.text),
+        ...(study.extended ? { attempts: study.tries + 1 } : {}),
+        ...(study.extended && p.mode === "general" ? { reply: x.speech } : {}),
+    });
     study.tries = 0;
     study.step++;
 }
@@ -422,12 +562,21 @@ function summary(s: State): string[] {
     const independent = checked.filter(
         (e) => e.source?.kind === "independent" && e.skill !== "recognize"
     ).length;
-    const completed = programme.tasks.slice(0, study.step).map((t) => t.label);
+    const path = learningPath(study.course.mode, programme.tasks, study);
+    const completed = path.slice(0, study.step).map((t) => t.label);
     const example = samples.at(-1);
+    const introduction = study.extended
+        ? "Выполнено шагов — " +
+          study.step +
+          " из " +
+          path.length +
+          "." +
+          (study.step ? " Последний шаг — «" + completed.at(-1) + "»." : "")
+        : completed.length
+          ? "Подтверждённые шаги — " + completed.join(", ") + "."
+          : "Подтверждённых шагов пока нет.";
     const lines = [
-        completed.length
-            ? "Подтверждённые шаги — " + completed.join(", ") + "."
-            : "Подтверждённых шагов пока нет.",
+        introduction,
         "Самостоятельных применений — " +
             independent +
             ". Обращений за помощью — " +
@@ -438,6 +587,22 @@ function summary(s: State): string[] {
         const excerpt =
             example.text.length > 180 ? example.text.slice(0, 176).trimEnd() + "…" : example.text;
         const line = Prose.safeParse("Пример из занятия — «" + excerpt + "»");
+        if (line.success) lines.push(line.data);
+    }
+    if (
+        s.mode === "grammar" &&
+        study.revision &&
+        [study.revision.before, study.revision.after].every(
+            (line) => !violatesAvoid(line, s.memory?.avoid ?? [], false)
+        )
+    ) {
+        const line = Prose.safeParse(
+            "Сначала — «" +
+                study.revision.before +
+                "». После правки — «" +
+                study.revision.after +
+                "»."
+        );
         if (line.success) lines.push(line.data);
     }
     if (s.mode === "interview") {
@@ -476,15 +641,27 @@ function summary(s: State): string[] {
             );
         } else lines.push("Для разбора языка и структуры ответов недостаточно данных.");
     }
-    const nextTask = programme.tasks[study.step];
+    const nextTask = path[study.step];
+    const review =
+        study.extended && !nextTask
+            ? study.samples.findIndex(
+                  (sample) =>
+                      samples.includes(sample) &&
+                      ((sample.attempts ?? 1) > 1 ||
+                          checked.find((e) => e.answerId === sample.answerId)?.source?.kind ===
+                              "assisted")
+              )
+            : -1;
     lines.push(
         nextTask
             ? nextTask.tip
-            : s.mode === "grammar"
-              ? "Примени форму в вопросе или отрицании на другую тему."
-              : s.mode === "interview"
-                ? "Повтори свой пример короче, сохрани действие и результат."
-                : "Попробуй договориться о том же с другим собеседником."
+            : review >= 0
+              ? "Для повторения — «" + path[review].label + "». " + path[review].tip
+              : s.mode === "grammar"
+                ? "Примени форму в вопросе или отрицании на другую тему."
+                : s.mode === "interview"
+                  ? "Повтори свой пример короче, сохрани действие и результат."
+                  : "Попробуй договориться о том же с другим собеседником."
     );
     return lines;
 }
@@ -546,7 +723,7 @@ export function strategyFor(mode: Mode): Strategy {
             return { boards: [], review };
         },
         check: validateStudy,
-        complete: (s) => s.study?.step === programme.tasks.length,
+        complete: (s) => s.study?.step === learningPath(mode, programme.tasks, s.study).length,
         assess,
         summary,
     };

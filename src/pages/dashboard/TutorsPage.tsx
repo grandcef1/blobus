@@ -1,35 +1,48 @@
 import { TutorGallery } from "@/live/TutorGallery";
 import { primaryTutorIds } from "@/live/profiles";
-import { motion } from "framer-motion";
+import { useQuery } from "@tanstack/react-query";
 import { Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { fetchTutors } from "@/api/tutors";
-import { useMockQuery } from "@/hooks/useMockQuery";
+import { useAuthExpiry } from "@/hooks/useAuthExpiry";
+import { useAuthStore } from "@/store/auth";
+import { USE_MOCKS } from "@/lib/env";
 import { TutorsSkeleton } from "@/components/dashboard/skeletons/TutorsSkeleton";
 import { SectionFrame } from "@/components/shared/SectionFrame";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { ErrorState } from "@/components/shared/ErrorState";
+import "./account.css";
 
 export function TutorsPage() {
     const { t, i18n } = useTranslation("dashboard");
     const { t: tCommon } = useTranslation("common");
-    const { data: tutors, isLoading } = useMockQuery(fetchTutors);
+    const userId = useAuthStore((state) => state.user?.id ?? null);
+    const query = useQuery({
+        queryKey: ["tutors", userId],
+        queryFn: fetchTutors,
+        retry: false,
+        enabled: USE_MOCKS || userId !== null,
+    });
+    useAuthExpiry(query.error, query.isSuccess);
+    const tutors = query.data ?? [];
 
-    if (isLoading || tutors === null) return <TutorsSkeleton />;
+    if (query.isPending) return <TutorsSkeleton />;
 
     return (
         <SectionFrame>
-            <div className="mx-auto max-w-6xl">
-                <motion.header
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.2 }}
-                    className="mb-5"
-                >
-                    <h1 className="text-xl font-semibold text-[#f0f0f5]">{t("tutors.title")}</h1>
-                    <p className="mt-1 text-sm text-[#f0f0f5]/50">{t("tutors.subtitle")}</p>
-                </motion.header>
-
-                {!tutors.some((item) => primaryTutorIds.some((id) => id === item.id)) ? (
+            <div className="account-page tutors-page">
+                <header>
+                    <h1>{t("tutors.title")}</h1>
+                    <p>{t("tutors.subtitle")}</p>
+                </header>
+                {query.isError ? (
+                    <ErrorState
+                        title={tCommon("states.error.title")}
+                        description={tCommon("states.error.description")}
+                        retryLabel={tCommon("states.error.reload")}
+                        onRetry={() => void query.refetch()}
+                    />
+                ) : !tutors.some((item) => primaryTutorIds.some((id) => id === item.id)) ? (
                     <EmptyState
                         icon={Users}
                         title={tCommon("states.empty.tutors.title")}

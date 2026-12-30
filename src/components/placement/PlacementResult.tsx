@@ -21,12 +21,12 @@ export function PlacementResultView({ result }: PlacementResultViewProps) {
                 <span className="text-3xl font-semibold tabular-nums text-[#f0f0f5]">
                     {result.score}
                 </span>
-                <span className="text-sm text-[#f0f0f5]/50">
+                <span className="text-sm text-[var(--scene-muted)]">
                     {t("result.score", { level: result.level })}
                 </span>
             </div>
 
-            <p className="text-sm leading-[1.6] text-[#f0f0f5]/70">
+            <p className="text-sm leading-[1.6] text-[var(--scene-muted)]">
                 {t(LEVEL_DESCRIPTION_KEYS[result.level])}
             </p>
         </StepCard>

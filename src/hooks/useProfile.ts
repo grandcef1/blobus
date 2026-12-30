@@ -34,8 +34,10 @@ export interface ProfileQueryOptions {
 
 /** Метка даты регистрации: формат локале-зависимый («месяц год»), первая буква — заглавная. */
 function formatMemberSince(iso: string, language: string): string {
+    const date = new Date(iso);
+    if (!Number.isFinite(date.getTime())) return "";
     const label = new Intl.DateTimeFormat(language, { month: "long", year: "numeric" }).format(
-        new Date(iso)
+        date
     );
 
     return label.charAt(0).toUpperCase() + label.slice(1);

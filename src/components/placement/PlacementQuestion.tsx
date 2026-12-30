@@ -41,7 +41,7 @@ export function PlacementQuestion({
             {/* ARCHITECT: live-регион вокруг вопроса целиком: при переходе меняются и номер, и стем, и опции,
                 поэтому скринридер должен получить обновление блока, а не одной строки. */}
             <div aria-live="polite">
-                <p className="text-xs tabular-nums text-[#f0f0f5]/50">
+                <p className="text-xs tabular-nums text-[var(--scene-muted)]">
                     {t("test.question", { number, total })}
                 </p>
 
@@ -61,6 +61,7 @@ export function PlacementQuestion({
                             text={option.text}
                             state={stateFor(option.id)}
                             disabled={isAnswered}
+                            selected={option.id === selectedOptionId}
                             onSelect={() => onSelect(option.id)}
                         />
                     ))}

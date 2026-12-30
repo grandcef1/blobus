@@ -11,3 +11,4 @@ export { default as docs } from "./docs.json";
 export { default as chat } from "./chat.json";
 export { default as onboarding } from "./onboarding.json";
 export { default as placement } from "./placement.json";
+export { default as help } from "./help.json";

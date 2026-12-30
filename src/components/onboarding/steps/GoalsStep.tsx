@@ -4,7 +4,7 @@
 // половину персонажей нельзя — репетитора выбирает человек.
 
 import { useState } from "react";
-import { motion } from "framer-motion";
+
 import { useTranslation } from "react-i18next";
 import type { BlobatarId } from "@/types/blobatar";
 import type { LearningMode } from "@/types/onboarding";
@@ -26,11 +26,6 @@ interface GoalsStepProps {
 
 // ARCHITECT: смена фазы внутри шага раньше была переходом мастера, поэтому короткий fade смены
 // состояния ставится здесь: переход цель → репетитор не должен быть мгновенным.
-const PHASE_MOTION = {
-    initial: { opacity: 0, y: 8 },
-    animate: { opacity: 1, y: 0 },
-    transition: { duration: 0.25, ease: "easeOut" as const },
-};
 
 type GoalsPhase = "mode" | "repetitor";
 
@@ -54,7 +49,7 @@ export function GoalsStep({
 
     if (phase === "mode") {
         return (
-            <motion.div key="mode" {...PHASE_MOTION}>
+            <div key="mode">
                 <ModeSelectionStep
                     selectedMode={selectedMode}
                     onSelect={onSelectMode}
@@ -63,12 +58,12 @@ export function GoalsStep({
                     step={step}
                     totalSteps={totalSteps}
                 />
-            </motion.div>
+            </div>
         );
     }
 
     return (
-        <motion.div key="repetitor" {...PHASE_MOTION}>
+        <div key="repetitor">
             <RepetitorSelectionStep
                 eyebrow={tCommon(ONBOARDING_STEP_TITLE_KEYS.goals)}
                 highlightIds={recommendedIds}
@@ -79,6 +74,6 @@ export function GoalsStep({
                 step={step}
                 totalSteps={totalSteps}
             />
-        </motion.div>
+        </div>
     );
 }

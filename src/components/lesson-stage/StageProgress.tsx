@@ -22,7 +22,7 @@ const HISTORY_BUTTON =
 
 // ARCHITECT: на desktop левый край полосы выровнен с колонкой сцены, а z-30 оставляет её под сайдбаром.
 const STRIP_GEOMETRY =
-    "bg-black px-1 sm:px-4 md:fixed md:top-2 md:right-2 md:z-30 md:left-[calc(var(--sidebar-width,300px)+24px)] lg:pb-2";
+    "bg-black px-1 sm:px-4 md:fixed md:top-2 md:right-2 md:z-30 md:left-[var(--sidebar-width,256px)] lg:pb-2";
 
 export function StageProgress({
     tutorName,

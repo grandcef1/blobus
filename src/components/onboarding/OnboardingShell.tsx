@@ -1,47 +1,70 @@
-// ARCHITECT: оболочка всего онбординга. Владеет постоянными слоями: фон, верхняя шторка
-// и прогресс-бар. Монтируются один раз за сессию и не перемонтируются при смене шага —
-// поэтому WebGL-контекст не пересоздаётся, а тон одинаков на всех шагах по конструкции,
-// а не по копипасте классов в каждый шаг.
-// ARCHITECT: стек по z: фон 0 -> шторка 10 -> контент 30 -> прогресс 50.
-// ARCHITECT: фон подключается ровно тем же компонентом и с теми же пропсами, что были
-// в welcome, — перенос один в один, вид welcome не меняется.
-// ARCHITECT: showProgress выключают экраны в стиле мастера, которые не являются его шагами
-// (отложенная проверка аудирования): полоса без номера шага показывала бы прогресс, которого нет.
-
-import type { ReactNode } from "react";
-import { motion } from "framer-motion";
-import { AmbientBackground } from "@/components/shared/AmbientBackground";
+import type { CSSProperties, ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { preview, primaryTutor, type PrimaryTutorId } from "@/live/profiles";
+import { useLanguageStore } from "@/store/language";
+import type { LanguageCode } from "@/lib/i18n";
+import "@/appScene.css";
+import "./setup.css";
 
 interface OnboardingShellProps {
-    /** Прогресс 0..100 для верхней полосы. Нужен только когда полоса показывается. */
     progress?: number;
-    /** false — полосы прогресса нет: экран в стиле мастера, но не его шаг. */
     showProgress?: boolean;
+    tutorId?: string | null;
     children: ReactNode;
 }
 
-export function OnboardingShell({ progress = 0, showProgress = true, children }: OnboardingShellProps) {
+export function OnboardingShell({
+    progress = 0,
+    showProgress = true,
+    tutorId,
+    children,
+}: OnboardingShellProps) {
+    const { t, i18n } = useTranslation("onboarding");
+    const setLanguage = useLanguageStore((state) => state.setLanguage);
+    const tutor: PrimaryTutorId = primaryTutor(tutorId ?? "kai");
     return (
-        <div className="relative flex min-h-dvh w-full flex-col overflow-hidden bg-black">
-            <AmbientBackground />
-
-            <div
-                className="pointer-events-none absolute inset-x-0 top-0 z-10 h-2/3 bg-gradient-to-b from-black via-black/30 to-transparent"
-                aria-hidden="true"
-            />
-
-            {showProgress && (
-                <div className="fixed left-0 top-0 z-50 h-1 w-full bg-white/5">
-                    <motion.div
-                        className="h-full bg-[#f0f0f5]"
-                        initial={{ width: 0 }}
-                        animate={{ width: `${progress}%` }}
-                        transition={{ duration: 0.4, ease: "easeOut" }}
-                    />
+        <div
+            className="setup-scene"
+            data-tutor={tutor}
+            style={
+                {
+                    "--selected-color": preview[tutor][0],
+                    "--scene-on-accent":
+                        tutor === "oscar" || tutor === "luna" ? "white" : "#141412",
+                } as CSSProperties
+            }
+        >
+            <header className="setup-topbar">
+                <Link to="/" className="setup-wordmark" aria-label="Blobus">
+                    blobus<span aria-hidden="true">.</span>
+                </Link>
+                <select
+                    className="setup-language"
+                    value={i18n.resolvedLanguage?.split("-")[0] ?? "ru"}
+                    onChange={(event) => setLanguage(event.target.value as LanguageCode)}
+                    aria-label={t("shell.language")}
+                >
+                    <option value="ru">Русский</option>
+                    <option value="en">English</option>
+                    <option value="es">Español</option>
+                </select>
+            </header>
+            {showProgress && progress > 0 && (
+                <div
+                    className="setup-progress"
+                    role="progressbar"
+                    aria-label={t("shell.progress")}
+                    aria-valuenow={Math.round(progress)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                >
+                    <span style={{ width: `${Math.min(100, Math.max(0, progress))}%` }} />
                 </div>
             )}
-
-            <main id="main" tabIndex={-1} className="relative z-30 flex flex-1 items-center justify-center">{children}</main>
+            <main id="main" tabIndex={-1} className="setup-main">
+                {children}
+            </main>
         </div>
     );
 }

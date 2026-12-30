@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { configureCookies, COOKIE_NAMES } from "../cookies.ts";
+import { storePractice } from "../learning/v2/classroom-storage.ts";
 import { createAdminClient, readLocalStack } from "../test-stack.ts";
 import { createConfirmedUser, errorBody, getJson, loginSession, withApp } from "../test-http.ts";
 import type { Jar, RunningApp } from "../test-http.ts";
@@ -335,3 +336,103 @@ describe("GET /api/progress", () => {
         });
     }, 60_000);
 });
+it("разделяет владельцев, проходит все страницы и не возвращает текст диалогов", async () => {
+    await withApp(ctxEnv(), async (app) => {
+        const me = await seedUser(app);
+        const other = await seedUser(app);
+        const admin = createAdminClient();
+        const mySession = await addSession(me.id, "kai", new Date());
+        const theirSession = await addSession(other.id, "luna", new Date());
+        const mine = await addLesson(mySession);
+        const theirs = await addLesson(theirSession);
+        const at = new Date().toISOString();
+        const text = "Private practice message";
+        const document = storePractice(
+            {},
+            { closed: true },
+            {
+                transcript: [{ author: "you", text: text.repeat(900) }],
+                checkpoint: { state: { phase: "Closed" } },
+                activity: {
+                    updatedAt: at,
+                    completedAt: at,
+                    answers: [
+                        { rev: 2, at },
+                        { rev: 2, at },
+                    ],
+                },
+                view: { practice: { topic: "Travel plans" } },
+            }
+        );
+        expect(document.practiceV2).toHaveProperty("compressed");
+        const update = await admin
+            .from("lessons")
+            .update({ plan: JSON.parse(JSON.stringify(document)) })
+            .eq("id", mine);
+        if (update.error) throw update.error;
+        await addMessages(theirs, ["user", "assistant"]);
+        await addWords(other.id, [{ term: "private-word", dueInDays: -1 }]);
+        const insertion = await admin.from("messages").insert([
+            ...Array.from({ length: 253 }, () => ({
+                lesson_id: mine,
+                role: "user",
+                content: text,
+                payload: {},
+            })),
+            { lesson_id: mine, role: "user", content: "  ", payload: {} },
+            { lesson_id: mine, role: "assistant", content: text, payload: {} },
+            {
+                lesson_id: mine,
+                role: "user",
+                content: text,
+                payload: { engine: "practice-v2", rev: 2 },
+            },
+            { lesson_id: mine, role: "user", content: text, payload: { kind: "help" } },
+            { lesson_id: mine, role: "user", content: text, payload: { kind: "error" } },
+            { lesson_id: mine, role: "user", content: "Finish the lesson", payload: {} },
+            { lesson_id: mine, role: "user", content: "Переведи вопрос", payload: {} },
+        ]);
+        if (insertion.error) throw insertion.error;
+        const path = "/api/progress?timeZone=Europe%2FMadrid";
+        const response = await getJson(app.baseUrl, path, me.jar);
+        expect(response.status).toBe(200);
+        const body: unknown = await response.json();
+        expect(body).toMatchObject({
+            progress: {
+                sessionsTotal: 1,
+                messagesTotal: 254,
+                recentSessions: [{ id: mySession, status: "completed", topic: "Travel plans" }],
+                study: { completed: 1, messages: 254, resume: null, review: null },
+            },
+        });
+        expect(JSON.stringify(body)).not.toContain(text);
+        expect(JSON.stringify(body)).not.toContain("compressed");
+        expect(JSON.stringify(body)).not.toContain(theirSession);
+        const theirsAgain = await getJson(app.baseUrl, path, other.jar);
+        expect(await theirsAgain.json()).toMatchObject({
+            progress: {
+                study: {
+                    completed: 0,
+                    messages: 1,
+                    resume: { id: theirSession },
+                    review: { term: "private-word" },
+                },
+            },
+        });
+        const removed = await admin
+            .from("sessions")
+            .delete()
+            .eq("id", mySession)
+            .eq("user_id", me.id);
+        if (removed.error) throw removed.error;
+        const empty = await getJson(app.baseUrl, path, me.jar);
+        expect(await empty.json()).toMatchObject({
+            progress: {
+                recentSessions: [],
+                study: { completed: 0, messages: 0, activeDays: 0, resume: null },
+            },
+        });
+        const invalid = await getJson(app.baseUrl, "/api/progress?timeZone=Not%2FReal", me.jar);
+        expect(invalid.status).toBe(400);
+    });
+}, 30_000);

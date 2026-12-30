@@ -1,17 +1,9 @@
-// ARCHITECT: layout приложения. Ниже md рельса уступает место drawer'у поверх контента,
-// поэтому main не имеет левого отступа на мобильном и получает md:ml-* только там, где рельса
-// действительно занимает место. Свёрнутость хранится в localStorage: пользователь не должен
-// выбирать её заново на каждой перезагрузке; по умолчанию ниже lg рельса сложена, потому что
-// на планшете развёрнутая рельса съедает половину рабочей ширины.
-// ARCHITECT: отступ контента едет по той же пружине, что ширина острова (SIDEBAR_MOTION): разные кривые
-// разъезжали бы кромку панели относительно сайдбара, и переход выглядел бы дёрганым.
-
+import "@/appScene.css";
 import { useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "@/components/layout/Sidebar";
 import {
-    SIDEBAR_CONTENT_GAP_PX,
     SIDEBAR_MOTION,
     SIDEBAR_WIDTH_COLLAPSED,
     SIDEBAR_WIDTH_EXPANDED,
@@ -29,8 +21,12 @@ const WIDE_MEDIA_QUERY = "(min-width: 1024px)";
 const COLLAPSE_STORAGE_KEY = "blobus.sidebar-collapsed";
 
 function readInitialCollapsed(): boolean {
-    const stored = window.localStorage.getItem(COLLAPSE_STORAGE_KEY);
-    if (stored !== null) return stored === "true";
+    try {
+        const stored = window.localStorage.getItem(COLLAPSE_STORAGE_KEY);
+        if (stored !== null) return stored === "true";
+    } catch {
+        return !window.matchMedia(WIDE_MEDIA_QUERY).matches;
+    }
 
     return !window.matchMedia(WIDE_MEDIA_QUERY).matches;
 }
@@ -60,17 +56,17 @@ export function AppLayout() {
     const handleToggleSidebar = (): void => {
         const nextCollapsed = !isSidebarCollapsed;
         setIsSidebarCollapsed(nextCollapsed);
-        window.localStorage.setItem(COLLAPSE_STORAGE_KEY, String(nextCollapsed));
+        try {
+            window.localStorage.setItem(COLLAPSE_STORAGE_KEY, String(nextCollapsed));
+        } catch {
+            // Some private browsing modes only allow in-memory preferences.
+        }
     };
 
-    // ARCHITECT: отступ острова = ширина + SIDEBAR_CONTENT_GAP_PX (8px зазор + 16px воздух до контента):
-    // 72+24=96 свёрнуто, 300+24=324 развёрнуто. Выступ горбика (~11px наружу) в это окно не заходит.
-    const offsetPx =
-        (isSidebarCollapsed ? SIDEBAR_WIDTH_COLLAPSED : SIDEBAR_WIDTH_EXPANDED) +
-        SIDEBAR_CONTENT_GAP_PX;
+    const offsetPx = isSidebarCollapsed ? SIDEBAR_WIDTH_COLLAPSED : SIDEBAR_WIDTH_EXPANDED;
 
     return (
-        <div className="flex min-h-dvh bg-black text-[#f0f0f5]">
+        <div className="app-scene scene-shell flex min-h-dvh" data-section={pathname.split("/")[2]}>
             {/* ARCHITECT: приватные разделы приложения не индексируются; заголовок вкладки остаётся
                 за useDocumentTitle выше — имя раздела задаётся картой маршрутов. */}
             <Seo indexable={false} />
@@ -83,16 +79,13 @@ export function AppLayout() {
             <div className="flex min-w-0 flex-1 flex-col">
                 {!isDesktop && <MobileTopBar onOpenMenu={() => setIsDrawerOpen(true)} />}
 
-                {/* ARCHITECT: отступ = 8px зазор острова + ширина рельсы + 16px воздух до контента:
-                    72+24=96, 300+24=324 (SIDEBAR_CONTENT_GAP_PX = 8px + 16px).
-                    SIDEBAR_WIDTH_COLLAPSED/EXPANDED из Sidebar.tsx; горбик (~11px наружу) в окно не заходит. */}
                 <motion.main
                     id="main"
                     tabIndex={-1}
                     initial={false}
                     animate={{ marginLeft: isDesktop ? offsetPx : 0 }}
                     transition={shouldReduceMotion ? { duration: 0 } : { ...SIDEBAR_MOTION }}
-                    className="min-w-0 flex-1"
+                    className="scene-main min-w-0 flex-1"
                 >
                     {/* ARCHITECT: граница обёрнута вокруг Outlet, а не вокруг каждой страницы: один
                         узел покрывает все дочерние маршруты /app, сайдбар и топбар остаются живыми, а

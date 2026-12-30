@@ -1,0 +1,385 @@
+.study-overview {
+    container-type: inline-size;
+    margin-inline: auto;
+    max-width: 74rem;
+    color: var(--scene-text);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.study-overview :where(header, .study-caption, .study-note, .study-unavailable) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem 1rem;
+    flex-wrap: wrap;
+}
+.study-overview :where(p, time, li span, dt) {
+    color: var(--scene-muted);
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+.study-overview h1,
+.study-overview h2 {
+    font-size: clamp(1.12rem, 2.2cqi, 1.45rem);
+    font-weight: 580;
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+}
+.study-overview strong {
+    font-weight: 570;
+    color: var(--scene-text);
+}
+.study-overview :where(a, button) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    gap: 0.45rem;
+    font-size: 0.92rem;
+    font-weight: 540;
+    color: var(--scene-text);
+    cursor: pointer;
+}
+.study-overview :where(a, button, [role="slider"]):focus-visible {
+    outline: 2px solid var(--scene-text);
+    outline-offset: 3px;
+    border-radius: 0.65rem;
+}
+.study-overview :where(a, button) svg {
+    flex: none;
+}
+.study-overview :where(header a, .study-note a, .study-unavailable button):hover {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+}
+.study-heading {
+    padding-block: 0.2rem;
+}
+.study-lead {
+    display: flex;
+    gap: clamp(1rem, 3cqi, 2rem);
+    align-items: stretch;
+    border-block-start: 1px solid var(--scene-line);
+    padding-block: clamp(1.3rem, 3cqi, 2rem);
+}
+.study-focus {
+    min-width: 0;
+    flex: 1.6;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+}
+.study-focus h2 {
+    font-size: clamp(1.85rem, 4.3cqi, 3.35rem);
+    line-height: 1.08;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+}
+.study-focus p {
+    margin-block: 0.75rem 1.25rem;
+    text-wrap: pretty;
+}
+.study-focus a {
+    padding: 0.76rem 1.1rem;
+    border-radius: 100px;
+    color: var(--scene-ink);
+    background-color: var(--scene-accent);
+    line-height: 1.35;
+    font-size: 1rem;
+    font-weight: 630;
+    gap: 0.85rem;
+}
+.study-overview[data-tutor="oscar"] .study-focus a,
+.study-overview[data-tutor="luna"] .study-focus a {
+    color: white;
+}
+.study-focus a:hover {
+    box-shadow:
+        0 0 0 3px var(--scene-bg),
+        0 0 0 4px var(--scene-accent);
+}
+.study-portrait {
+    flex: 0 0 min(41%, 17.5rem);
+}
+.study-totals {
+    min-width: 0;
+    flex: 1;
+    border-inline-start: 1px solid var(--scene-line);
+    padding-inline-start: clamp(1.2rem, 3cqi, 2rem);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+.study-totals h2 {
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: var(--scene-muted);
+    letter-spacing: 0;
+}
+.study-totals dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin-block-start: 0.55rem;
+}
+.study-totals dl > div {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 0.28rem;
+}
+.study-totals dd {
+    font-size: clamp(1.45rem, 2.55cqi, 2rem);
+    font-weight: 550;
+    letter-spacing: -0.04em;
+    line-height: 1;
+}
+.study-totals .study-completed {
+    grid-column: 1 / -1;
+    flex-direction: row-reverse;
+    align-items: center;
+    gap: 0.9rem;
+}
+.study-completed dd {
+    font-size: clamp(3.75rem, 7.4cqi, 5.6rem);
+    letter-spacing: -0.065em;
+}
+.study-completed dt {
+    font-size: 1.05rem;
+    text-wrap: balance;
+    color: var(--scene-text);
+}
+.study-activity {
+    border-radius: var(--scene-radius);
+    background: var(--scene-surface);
+    padding: clamp(1rem, 2cqi, 1.5rem);
+}
+.study-period {
+    display: inline-flex;
+    gap: 0.15rem;
+    background: var(--scene-bg);
+    padding: 0.2rem;
+    border-radius: 100px;
+}
+.study-period button {
+    border-radius: 100px;
+    padding-inline: 0.95rem;
+    min-height: 40px;
+    color: var(--scene-muted);
+    font-size: 0.87rem;
+}
+.study-period button:hover {
+    color: var(--scene-text);
+}
+.study-period button[aria-pressed="true"] {
+    background: var(--scene-raised);
+    color: var(--scene-text);
+}
+.study-caption {
+    margin-block: 0.65rem 1.1rem;
+}
+.study-caption p {
+    text-wrap: balance;
+}
+.study-caption strong {
+    font-size: 0.9rem;
+}
+.study-chart {
+    display: flex;
+    touch-action: pan-y pinch-zoom;
+    cursor: crosshair;
+    user-select: none;
+    padding-inline: 1rem;
+}
+.study-chart > div {
+    min-width: 0;
+    flex: 1;
+    text-align: center;
+}
+.study-bar {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    height: clamp(5.2rem, 11cqi, 8.5rem);
+    border-block: 1px solid var(--scene-line);
+    background-image: linear-gradient(
+        transparent calc(50% - 0.5px),
+        var(--scene-line) calc(50% - 0.5px),
+        var(--scene-line) calc(50% + 0.5px),
+        transparent calc(50% + 0.5px)
+    );
+}
+.study-bar span {
+    display: block;
+    width: min(68%, 4.2rem);
+    min-height: 2px;
+    border-radius: 0.45rem 0.45rem 0 0;
+    background: var(--scene-text);
+    opacity: 0.73;
+}
+.study-chart [data-current="true"] .study-bar {
+    background-color: color-mix(in srgb, var(--scene-accent) 9%, transparent);
+    border-block-end-color: var(--scene-accent);
+}
+.study-chart [data-current="true"] .study-bar span {
+    opacity: 1;
+    background: var(--scene-accent);
+}
+.study-tick {
+    display: flex;
+    justify-content: center;
+    margin-top: 0.55rem;
+    font-size: 0.8rem;
+    color: var(--scene-muted);
+    white-space: nowrap;
+}
+.study-chart [data-current="true"] .study-tick {
+    color: var(--scene-text);
+}
+.study-definition {
+    margin-top: 0.9rem;
+    font-size: 0.8rem;
+}
+.study-unavailable {
+    margin-top: 0.6rem;
+}
+.study-recent {
+    padding-block: 1.3rem;
+}
+.study-recent header {
+    margin-block-end: 0.6rem;
+}
+.study-recent li {
+    border-top: 1px solid var(--scene-line);
+}
+.study-recent li a {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 2fr 1.5fr 1fr 1fr auto;
+    gap: 0.4rem 1rem;
+    padding-block: 0.9rem;
+    font-size: 1rem;
+}
+.study-recent li :where(span, time) {
+    font-weight: 440;
+}
+.study-recent li a:hover strong {
+    text-decoration: underline;
+    text-underline-offset: 0.22em;
+}
+.study-note {
+    padding-block: 1rem;
+    border-top: 1px solid var(--scene-line);
+}
+.study-note h2 {
+    font-size: 1rem;
+    margin-bottom: 0.35rem;
+}
+@container (max-width: 49rem) {
+    .study-lead {
+        flex-direction: column;
+    }
+    .study-totals {
+        border-inline-start: 0;
+        border-top: 1px solid var(--scene-line);
+        padding: 1rem 0 0;
+    }
+    .study-totals dl {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.6rem;
+    }
+    .study-totals .study-completed {
+        grid-column: auto;
+        flex-direction: column-reverse;
+        gap: 0.28rem;
+        align-items: flex-start;
+    }
+    .study-totals dt {
+        font-size: 0.8rem;
+        line-height: 1.35;
+    }
+    .study-totals dd {
+        display: flex;
+        align-items: flex-end;
+        min-height: 2.5rem;
+        font-size: 1.85rem;
+    }
+    .study-completed dd {
+        font-size: 2.5rem;
+    }
+    .study-totals dl > div {
+        justify-content: flex-end;
+    }
+    .study-recent li a {
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 0.25rem 0.55rem;
+    }
+    .study-recent li svg {
+        grid-column: 3;
+        grid-row: 1 / 3;
+    }
+    .study-recent li time {
+        grid-column: 2;
+        grid-row: 1;
+    }
+    .study-recent li :where(time, span) {
+        font-size: 0.8rem;
+    }
+    .study-recent li span:last-of-type {
+        text-align: right;
+    }
+}
+@container (max-width: 30rem) {
+    .study-heading {
+        gap: 0.5rem;
+    }
+    .study-focus {
+        gap: 0.1rem;
+    }
+    .study-focus a {
+        font-size: 0.88rem;
+        padding-inline: 0.8rem;
+        gap: 0.45rem;
+    }
+    .study-portrait {
+        flex-basis: 35%;
+    }
+    .study-totals dl {
+        grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr) minmax(0, 1fr);
+    }
+    .study-chart {
+        padding-inline: 0.7rem;
+    }
+    .study-tick {
+        font-size: 0.72rem;
+    }
+    .study-period {
+        width: 100%;
+    }
+    .study-period button {
+        flex: 1;
+    }
+    .study-recent header {
+        gap: 0.2rem 0.5rem;
+    }
+    .study-recent li a {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr) auto;
+    }
+    .study-recent li time {
+        text-align: right;
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .study-focus a svg {
+        transition: transform 160ms ease;
+    }
+    .study-focus a:hover svg {
+        transform: translateX(3px);
+    }
+    .study-bar span,
+    .study-period button {
+        transition: background-color 140ms ease;
+    }
+}

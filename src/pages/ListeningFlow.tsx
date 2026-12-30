@@ -33,7 +33,7 @@ export function ListeningFlow() {
         <OnboardingShell showProgress={false}>
             {/* ARCHITECT: проверка аудирования — служебный экран вне приложения: noindex. */}
             <Seo indexable={false} title={t("listening.title")} />
-            <div className="mx-auto w-full max-w-xl px-6 py-16">
+            <div className="setup-content mx-auto w-full max-w-xl">
                 {result === null ? (
                     <ListeningTest
                         context="standalone"

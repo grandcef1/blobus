@@ -36,12 +36,15 @@ export function SectionFrame({ children }: SectionFrameProps) {
     }, []);
 
     return (
-        <div className={cn(CHROME_SECTION_FRAME, CHROME_SURFACE, CHROME_PANEL_RADIUS)}>
+        <div
+            className={cn("scene-frame", CHROME_SECTION_FRAME, CHROME_SURFACE, CHROME_PANEL_RADIUS)}
+        >
             <div
                 ref={viewport}
+                data-scene-scroll
                 className="h-full overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
-                <div ref={content} className="px-4 py-4 md:px-6 md:py-6">
+                <div ref={content} className="scene-frame-body px-4 py-4 md:px-6 md:py-6">
                     {children}
                 </div>
             </div>

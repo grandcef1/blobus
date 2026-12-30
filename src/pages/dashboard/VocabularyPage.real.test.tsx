@@ -143,6 +143,60 @@ afterEach(() => {
 });
 
 describe("VocabularyPage на реальных записях", () => {
+    it("переход из обзора фокусирует нужное слово вместе с примером", () => {
+        useVocabularyMock.mockReturnValue(realResult({ entries: [BARE_ENTRY, ...ENTRIES] }));
+        renderWithProviders(<VocabularyPage />, { route: "/app/vocabulary?word=" + ENTRIES[0].id });
+        const [current, other] = screen.getAllByRole("article");
+        expect(current).toHaveFocus();
+        expect(current).toHaveAttribute("aria-current", "true");
+        expect(current).toHaveTextContent("We need to collaborate on this project.");
+        expect(other).toHaveTextContent("deadline");
+    });
+
+    it("ошибка очереди предлагает повтор и выход, а не конец занятия", async () => {
+        const user = userEvent.setup();
+        useVocabularyMock.mockReturnValue(realResult({ entries: ENTRIES }));
+        useVocabularyReviewMock.mockReturnValue({ ...reviewResult([]), isError: true });
+        renderWithProviders(<VocabularyPage />);
+        await user.click(screen.getByRole("button", { name: "Повторить" }));
+        expect(screen.getByRole("alert")).toBeInTheDocument();
+        expect(screen.queryByText("На сегодня всё")).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Обновить" }));
+        expect(refetchMock).toHaveBeenCalledTimes(1);
+        await user.click(screen.getByRole("button", { name: "Закрыть" }));
+        expect(screen.getByRole("heading", { name: "collaborate" })).toBeInTheDocument();
+    });
+
+    it("у двух последовательных викторин независимые ответы", async () => {
+        const user = userEvent.setup();
+        useVocabularyMock.mockReturnValue(realResult({ entries: [...ENTRIES, BARE_ENTRY] }));
+        useVocabularyReviewMock.mockReturnValue(
+            reviewResult([
+                ...QUEUE,
+                {
+                    ...QUEUE[0],
+                    id: BARE_ENTRY.id,
+                    task: {
+                        type: "choice",
+                        prompt: "deadline",
+                        options: [
+                            { id: "a", text: "сотрудничать" },
+                            { id: "b", text: "срок" },
+                        ],
+                        answerId: "b",
+                    },
+                },
+            ])
+        );
+        renderWithProviders(<VocabularyPage />);
+        await user.click(screen.getByRole("button", { name: "Повторить" }));
+        await user.click(screen.getByRole("button", { name: /сотрудничать/ }));
+        await user.click(screen.getByRole("button", { name: "Далее" }));
+        expect(screen.getByText("deadline")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: /срок/ }));
+        expect(markWordReviewedMock).toHaveBeenNthCalledWith(2, BARE_ENTRY.id, "remembered");
+    });
+
     it("6.1 real-список: term/translation/context видны, mastery и озвучки нет", () => {
         useVocabularyMock.mockReturnValue(realResult({ entries: ENTRIES }));
         renderWithProviders(<VocabularyPage />);
@@ -156,7 +210,7 @@ describe("VocabularyPage на реальных записях", () => {
         expect(
             screen.queryByRole("button", { name: "Произнести collaborate" })
         ).not.toBeInTheDocument();
-        expect(screen.getByText("1 слов в коллекции")).toBeInTheDocument();
+        expect(screen.getByText("Слов в коллекции · 1")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Повторить" })).toBeEnabled();
     });
 
@@ -265,7 +319,7 @@ describe("VocabularyPage на реальных записях", () => {
         // ARCHITECT: кнопка и диалог удалены вместе с публичным POST: слово приходит из урока, а не из формы.
         expect(screen.queryByRole("button", { name: "Добавить слово" })).not.toBeInTheDocument();
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-        expect(screen.getByText("1 слов в коллекции")).toBeInTheDocument();
+        expect(screen.getByText("Слов в коллекции · 1")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Повторить" })).toBeEnabled();
     });
 });

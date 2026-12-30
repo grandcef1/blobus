@@ -12,6 +12,10 @@ type ResponseView = View & {
     level?: string;
     id: string;
     revision: number;
+    locale?: Locale;
+    move?: "answer" | "setup" | "help" | "finish";
+    completedAt?: string;
+    acceptedAnswers?: number;
     history?: { author: Tutor | "you"; text: string }[];
 };
 export function modeLabel(mode: Course["mode"]) {
@@ -33,10 +37,11 @@ interface Lesson {
 }
 
 function accept(previous: Lesson | undefined, view: ResponseView, action?: Action): Lesson {
-    const locale = action?.kind === "locale" ? action.locale : (previous?.locale ?? "ru");
+    const locale =
+        action?.kind === "locale" ? action.locale : (view.locale ?? previous?.locale ?? "ru");
     const text = view.result.speech;
     const history: Entry[] = action && previous ? [...previous.history] : [];
-    if (action?.kind === "answer")
+    if (action?.kind === "answer" && action.text !== "Finish." && view.move !== "finish")
         history.push({ author: "you", text: action.text, language: "en" });
     // ARCHITECT: смена профиля и раскрытие доски могут вернуть прежнюю реплику.
     // Сохраняем её автора и идентичность для истории и воспроизведения.
@@ -74,35 +79,111 @@ function accept(previous: Lesson | undefined, view: ResponseView, action?: Actio
     return { view, speech, locale, history };
 }
 
-function messageFor(error: unknown) {
+const messages = {
+    ru: {
+        access: "Нет доступа к занятию. Проверь, в какой аккаунт ты вошёл.",
+        pause: "Сделай паузу и попробуй чуть позже.",
+        lessons: "Лимит новых занятий исчерпан. История сохранена.",
+        limit: "Достигнут лимит сообщений. Попробуй позже.",
+        invalid: "Переформулируй ответ. Задание осталось тем же.",
+        topic: "Напиши тему или должность по-английски.",
+        conflict: "Занятие обновилось. Проверь последний вопрос перед отправкой.",
+        busy: "Репетитор временно занят. Попробуй ещё раз через минуту.",
+        unknown: "Не удалось подтвердить отправку. Обнови занятие и проверь историю.",
+        service: "Сервис занятий недоступен. Вернись чуть позже.",
+        load: "Не удалось загрузить занятие. Проверь подключение.",
+        tutor: "Не удалось поменять репетитора. Попробуй ещё раз.",
+    },
+    en: {
+        access: "You don’t have access to this lesson. Check which account you’re using.",
+        pause: "Take a short break and try again later.",
+        lessons: "You’ve reached the lesson limit. Your history is saved.",
+        limit: "You’ve reached the message limit. Try again later.",
+        invalid: "Rephrase your answer. The task is still the same.",
+        topic: "Enter the topic or job title in English.",
+        conflict: "The lesson changed. Check the latest question before sending.",
+        busy: "Your tutor is temporarily busy. Try again in a minute.",
+        unknown: "We couldn’t confirm delivery. Reload the lesson and check its history.",
+        service: "The lesson service is unavailable. Please come back later.",
+        load: "The lesson didn’t load. Check your connection.",
+        tutor: "Couldn’t change your tutor. Please try again.",
+    },
+    es: {
+        access: "No tienes acceso a esta clase. Comprueba qué cuenta estás usando.",
+        pause: "Haz una pausa y vuelve a intentarlo más tarde.",
+        lessons: "Has alcanzado el límite de clases. Tu historial está guardado.",
+        limit: "Has alcanzado el límite de mensajes. Inténtalo más tarde.",
+        invalid: "Reformula tu respuesta. El ejercicio sigue siendo el mismo.",
+        topic: "Escribe el tema o el puesto en inglés.",
+        conflict: "La clase ha cambiado. Revisa la última pregunta antes de enviar.",
+        busy: "Tu tutor está ocupado. Vuelve a intentarlo en un minuto.",
+        unknown: "No se pudo confirmar el envío. Recarga la clase y revisa el historial.",
+        service: "El servicio de clases no está disponible. Vuelve más tarde.",
+        load: "No se pudo cargar la clase. Comprueba tu conexión.",
+        tutor: "No se pudo cambiar de tutor. Inténtalo de nuevo.",
+    },
+};
+
+function failure(error: unknown, mutation: boolean): keyof typeof messages.ru {
     if (error instanceof ApiError) {
-        if (error.code === "CHAT_COOLDOWN") return "Сделай паузу и попробуй чуть позже.";
+        if (error.statusCode === 401 || error.statusCode === 403) return "access";
+        if (error.code === "CHAT_COOLDOWN") return "pause";
         if (error.code === "LESSON_QUOTA_MONTHLY" || error.code === "LESSON_QUOTA")
-            return "Лимит новых уроков исчерпан. История сохранена.";
-        if (error.statusCode === 429) return "Достигнут лимит сообщений. Попробуй позже.";
-        if (error.statusCode === 422) return "Переформулируй ответ. Задание осталось тем же.";
-        if (error.statusCode === 409)
-            return "Урок обновился в другой вкладке. Проверь последний вопрос.";
+            return "lessons";
+        if (error.statusCode === 429) return "limit";
+        if (error.statusCode === 422 || error.statusCode === 400) return "invalid";
+        if (error.statusCode === 409) return "conflict";
+        if (error.code === "PRACTICE_BUSY") return "busy";
+        if (error.code === "PRACTICE_SERVICE") return "service";
     }
-    return "Не получилось получить ответ. Текст сохранён в поле ввода. Попробуй ещё раз.";
+    return mutation ? "unknown" : "load";
 }
 
-export function useLesson(sessionId: string) {
+export function useLesson(sessionId: string, lang: Locale = "ru") {
     const navigate = useNavigate();
     const cache = useQueryClient();
     const [notice, setNotice] = useState<string>();
     const [lesson, setLesson] = useState<Lesson>();
     const [missing, setMissing] = useState(false);
     const [pending, setPending] = useState<"start" | "act" | null>("start");
-    const [draft, write] = useState("");
+    const [draft, setDraft] = useState("");
+    const [recovery, setRecovery] = useState<Action | "refresh">();
+    const write = (value: string) => {
+        setDraft(value);
+        if (recovery !== "refresh") setRecovery(undefined);
+    };
+    const unconfirmed = useRef<string | undefined>(undefined);
     const current = useRef<AbortController | null>(null);
     const refresh = () => {
         void cache.invalidateQueries({ queryKey: ["sessions"] });
         void cache.invalidateQueries({ queryKey: ["progress"] });
     };
-    async function send(action?: Action, course?: Course) {
-        if (current.current) return;
+    async function send(action?: Action, course?: Course, reading = false) {
+        if (current.current || (recovery === "refresh" && !reading)) return;
         const view = lesson?.view;
+        const courseMode = view?.practice?.course;
+        if (action?.kind === "answer" && view?.result.phase === "Closed") return;
+        if (
+            action?.kind === "answer" &&
+            action.text === "Finish." &&
+            view?.result.phase === "Setup" &&
+            !view.practice?.topic
+        )
+            return;
+        if (
+            action?.kind === "help" &&
+            (!view?.practice?.topic ||
+                view.result.phase === "Closed" ||
+                (courseMode?.mode === "interview" && courseMode.format === "simulation") ||
+                (courseMode?.mode === "speaking" && action.request !== "scaffold") ||
+                (action.request === "translate" && lesson?.locale === "en"))
+        )
+            return;
+        setRecovery(undefined);
+        const answer =
+            action?.kind === "answer" && action.text !== "Finish." ? action.text : undefined;
+        if (!reading) unconfirmed.current = undefined;
+        if (answer && answer !== draft.trim()) setDraft(answer);
         if (!action && course && lesson && view?.practice && view.result.phase === "Setup") {
             if (course.mode === view.practice.course.mode)
                 setLesson({ ...lesson, view: { ...view, practice: { ...view.practice, course } } });
@@ -112,11 +193,17 @@ export function useLesson(sessionId: string) {
         current.current = job;
         setPending(action ? "act" : "start");
         setNotice(undefined);
-        const signal = AbortSignal.any([job.signal, AbortSignal.timeout(58000)]);
+        const controller = new AbortController();
+        const signal = controller.signal;
+        job.signal.addEventListener("abort", () => controller.abort(), { once: true });
+        const timer = setTimeout(() => controller.abort(), 58000);
         const load = () =>
-            apiFetch<ResponseView>("/chat/practice?sessionId=" + encodeURIComponent(sessionId), {
-                signal,
-            });
+            apiFetch<ResponseView>(
+                "/chat/practice?sessionId=" + encodeURIComponent(sessionId) + "&ui=" + lang,
+                {
+                    signal,
+                }
+            );
         try {
             if (action?.kind === "tutor" && lesson && view) {
                 const session = await patchSessionSummary(sessionId, { tutorId: action.tutor });
@@ -127,7 +214,7 @@ export function useLesson(sessionId: string) {
                 }
                 return;
             }
-            if (!action && view?.result.phase === "Closed") {
+            if (!reading && !action && view?.result.phase === "Closed") {
                 await apiFetch("/chat/lesson", { method: "POST", body: { sessionId }, signal });
                 refresh();
             }
@@ -137,6 +224,7 @@ export function useLesson(sessionId: string) {
                           method: "POST",
                           body: {
                               sessionId,
+                              ui: lang,
                               id: view.id,
                               revision: view.revision,
                               course: view.practice?.course,
@@ -148,7 +236,11 @@ export function useLesson(sessionId: string) {
             if (job.signal.aborted) return;
             if (next.engine !== "practice-v2" || !next.practice) throw Error("INCOMPATIBLE_LESSON");
             if (next.practice.accepted === false) {
-                setNotice(next.result.speech);
+                setNotice(
+                    lang !== "ru" && /[а-яё]/iu.test(next.result.speech)
+                        ? messages[lang][view?.result.phase === "Setup" ? "topic" : "invalid"]
+                        : next.result.speech
+                );
                 if (lesson && view)
                     setLesson({
                         ...lesson,
@@ -157,8 +249,19 @@ export function useLesson(sessionId: string) {
                 return;
             }
             setLesson(accept(lesson, next, action));
-            write("");
-            if (action) refresh();
+            const lastInput = next.history?.[next.history.length - 2];
+            const confirmed =
+                reading &&
+                view &&
+                next.id === view.id &&
+                next.revision === view.revision + 1 &&
+                lastInput?.author === "you" &&
+                lastInput.text === unconfirmed.current &&
+                lastInput.text === draft.trim();
+            unconfirmed.current = undefined;
+            if (answer || confirmed || (!reading && !action))
+                setDraft((value) => (value.trim() === (answer ?? draft.trim()) ? "" : value));
+            if (action || reading) refresh();
         } catch (error) {
             if (job.signal.aborted) return;
             if (error instanceof ApiError) {
@@ -173,22 +276,33 @@ export function useLesson(sessionId: string) {
                     });
                     return;
                 }
-                if (error.statusCode === 403 && !action) {
+                if (error.code === "PRACTICE_PLACEMENT_REQUIRED" && !lesson && !action) {
                     navigate("/onboarding?step=assessment", { replace: true });
                     return;
                 }
                 if (error.statusCode === 409) {
                     const latest = await load().catch(() => null);
-                    if (latest && !job.signal.aborted) setLesson(accept(undefined, latest));
+                    if (latest && !job.signal.aborted) {
+                        setLesson(accept(undefined, latest));
+                        refresh();
+                    } else if (!job.signal.aborted) {
+                        setRecovery("refresh");
+                    }
                 }
             }
-            if (!job.signal.aborted)
-                setNotice(
-                    action?.kind === "tutor"
-                        ? "Не удалось поменять репетитора. Попробуй ещё раз."
-                        : messageFor(error)
-                );
+            if (job.signal.aborted) return;
+            const reason = failure(
+                error,
+                !!action || (!reading && view?.result.phase === "Closed")
+            );
+            if (reason === "unknown") unconfirmed.current = answer;
+            if (reason === "busy" && action) setRecovery(action);
+            if (reason === "unknown" || reason === "load") setRecovery("refresh");
+            setNotice(
+                messages[lang][action?.kind === "tutor" && reason === "unknown" ? "tutor" : reason]
+            );
         } finally {
+            clearTimeout(timer);
             if (current.current === job) {
                 current.current = null;
                 setPending(null);
@@ -214,6 +328,10 @@ export function useLesson(sessionId: string) {
         draft,
         write,
         send,
+        canRetry: !!recovery && !pending,
+        retryMode: recovery === "refresh" ? "refresh" : recovery ? "send" : undefined,
+        retry: () =>
+            recovery === "refresh" ? send(undefined, undefined, true) : recovery && send(recovery),
         missing,
         newSession: () => navigate("/session/new"),
     };

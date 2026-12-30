@@ -39,6 +39,10 @@ const SessionRowSchema = z.strictObject({
 });
 
 const SessionListSchema = z.array(SessionRowSchema);
+const BeforeSession = z.object({
+    before: z.iso.datetime({ offset: true }).max(40),
+    beforeId: z.uuid(),
+});
 
 type SessionRow = z.infer<typeof SessionRowSchema>;
 
@@ -167,19 +171,31 @@ export function createSessionsRouter(options: {
     };
 
     // ARCHITECT: GET — безопасный метод: смысла запроса чтение не меняет, поэтому CSRF не применяется (как /api/profile).
-    router.get("/", verify, readLimiter, async (_req: Request, res: Response) => {
+    router.get("/", verify, readLimiter, async (req: Request, res: Response) => {
         // ARCHITECT: личность уже проверена requireVerifiedUser; токен нужен чтению под RLS (§16.5).
         const userId = verifiedUserId(res);
         const accessToken = verifiedAccessToken(res);
         // ARCHITECT: чтение под RLS select-own; userId только из токена, eq user_id — defense in depth поверх
         // RLS, а query-параметры клиента (?userId/?id) не читаются вовсе.
-        const { data, error } = await createUserClient(env, accessToken)
+        const query = createUserClient(env, accessToken)
             .from("sessions")
             .select("id, user_id, title, tutor_id, mode, created_at, updated_at")
             .eq("user_id", userId)
             .order("created_at", { ascending: false })
             .order("id", { ascending: false })
             .limit(READ_LIMIT);
+        if (req.query.before !== undefined || req.query.beforeId !== undefined) {
+            const cursor = BeforeSession.safeParse(req.query);
+            if (!cursor.success) {
+                res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+                return;
+            }
+            // Preserve PostgreSQL fractional seconds. The cursor is a position,
+            // so it remains valid after the last row of the previous page is deleted.
+            const { before, beforeId } = cursor.data;
+            query.or(`created_at.lt.${before},and(created_at.eq.${before},id.lt.${beforeId})`);
+        }
+        const { data, error } = await query;
 
         if (error !== null) throw error;
 
@@ -187,6 +203,7 @@ export function createSessionsRouter(options: {
 
         if (!parsed.success) throw parsed.error;
 
+        res.setHeader("Cache-Control", "private, no-store");
         res.status(200).json({ sessions: parsed.data.map(toSessionDto) });
     });
 

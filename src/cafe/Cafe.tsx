@@ -1,25 +1,50 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Lightbulb } from "lucide-react";
-import type { Locale } from "../../server/learning/v2/public";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
+import {
+    ArrowRight,
+    ArrowUp,
+    CircleHelp,
+    Flag,
+    History,
+    Languages,
+    Lightbulb,
+    X,
+} from "lucide-react";
+import { Link } from "react-router-dom";
+import { ChatNotFound } from "@/components/chat/ChatNotFound";
+import { useLanguageStore } from "@/store/language";
 import { Identity } from "../live/Identity";
+import { preview, primaryTutor } from "../live/profiles";
 import { copy } from "./copy";
 import { Bar } from "./Bar";
 import { Board } from "./Board";
 import { PracticeSetup } from "./PracticeSetup";
-import { ChatNotFound } from "@/components/chat/ChatNotFound";
-import { modeLabel as courseName, useLesson } from "./useLesson";
+import { LessonReview } from "./LessonReview";
+import { Replay } from "./Replay";
+import { useLesson } from "./useLesson";
 import "./station.css";
 
 export function Cafe({ sessionId }: { sessionId: string }) {
-    const [lang, change] = useState<Locale>("ru");
-    const { notice, lesson, pending, draft, write, send, missing, newSession } =
-        useLesson(sessionId);
+    const lang = useLanguageStore((state) => state.lang);
+    const change = useLanguageStore((state) => state.setLanguage);
+    const {
+        notice,
+        lesson,
+        pending,
+        draft,
+        write,
+        send,
+        missing,
+        newSession,
+        retryMode,
+        canRetry,
+        retry,
+    } = useLesson(sessionId, lang);
     const t = copy[lang];
-    const level = lesson?.view.level;
-    const modeLabel = level ? "GLM-4.7 · " + level : "Blobus";
-    const failed = !lesson && pending === null;
     const root = useRef<HTMLElement>(null);
     const floor = useRef<HTMLDivElement>(null);
+    const notes = useRef<HTMLDialogElement>(null);
+    const finish = useRef<HTMLDialogElement>(null);
+    const input = useRef<HTMLTextAreaElement>(null);
     const view = lesson?.view;
     const speech = lesson?.speech;
     const course = view?.practice?.course;
@@ -27,217 +52,339 @@ export function Cafe({ sessionId }: { sessionId: string }) {
     const configuring = !!course && view?.result.phase === "Setup";
     const id = view?.tutor ?? "miya";
     const busy = pending !== null;
-    const done = view?.result.stage.boards.some((b) => b.kind === "LessonSummary");
+    const locked = busy || retryMode === "refresh";
+    const done =
+        view?.result.phase === "Closed" ||
+        !!view?.result.stage.boards.some((b) => b.kind === "LessonSummary");
     const board = !!(view?.gap || view?.result.stage.boards.length);
-    useEffect(() => {
+    const failed = !lesson && !busy;
+    const support =
+        !simulation && !!view?.practice?.topic && !done && view.result.phase !== "Closing";
+    const question = configuring ? t.question[course.mode] : speech?.text;
+    const placeholder = configuring ? t.placeholder[course.mode] : t.answer;
+    const prompt =
+        view?.practice?.resume ||
+        (speech?.language === "en" ? speech.text : view?.practice?.question);
+    const palette = preview[primaryTutor(id)];
+    const style = {
+        "--scene-accent": palette[0],
+        "--scene-on-accent": id === "oscar" || id === "luna" ? "#fff" : "#101012",
+    } as CSSProperties;
+
+    useLayoutEffect(() => {
         const viewport = window.visualViewport;
-        function resize() {
+        const resize = () => {
             const height = viewport?.height ?? window.innerHeight;
             root.current?.style.setProperty("--screen", height + "px");
-            const area = floor.current;
-            const heading = area?.querySelector("h1");
-            if (area && heading) {
-                area.scrollTop = Math.max(
-                    0,
-                    area.scrollTop +
-                        heading.getBoundingClientRect().top -
-                        area.getBoundingClientRect().top -
-                        area.clientHeight / 10
-                );
-            }
-        }
+        };
         resize();
         viewport?.addEventListener("resize", resize);
-        return () => viewport?.removeEventListener("resize", resize);
-    }, [view]);
+        window.addEventListener("resize", resize);
+        return () => {
+            viewport?.removeEventListener("resize", resize);
+            window.removeEventListener("resize", resize);
+        };
+    }, []);
+    useLayoutEffect(() => {
+        const element = input.current;
+        if (!element) return;
+        element.style.height = "auto";
+        element.style.height = element.scrollHeight + "px";
+    }, [draft, configuring, done, view?.id]);
 
-    // Return keyboard focus when a choice or the input has been replaced.
     useEffect(() => {
-        if (!view || busy || document.activeElement !== document.body) return;
-        const target = done
-            ? ".station-topic"
-            : view.gap?.options
-              ? ".gap-options button"
-              : "textarea";
-        root.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
-    }, [view, busy, done]);
+        if (!view?.id) return;
+        if (floor.current) floor.current.scrollTop = 0;
+        if (done)
+            root.current
+                ?.querySelector<HTMLElement>("#review-title")
+                ?.focus({ preventScroll: true });
+    }, [view?.revision, done, view?.id]);
+    useEffect(() => {
+        if (!view || locked || done || document.activeElement !== document.body) return;
+        // Never summon the mobile keyboard on entry or while navigating a dialog.
+        if (window.matchMedia("(pointer:fine)").matches)
+            input.current?.focus({ preventScroll: true });
+    }, [view, locked, done]);
+
     if (missing) return <ChatNotFound />;
     return (
         <section
             className="station classroom"
-            aria-label="Урок"
+            aria-label={t.lesson}
             data-engine="practice-v2"
+            data-tutor={id}
+            style={style}
             ref={root}
             lang={lang}
+            data-phase={done ? "done" : configuring ? "setup" : "active"}
+            data-board-open={board}
+            data-long={(question?.length ?? 0) > 160}
         >
             <Bar
-                t={{
-                    ...t,
-                    topic: view?.practice?.topic || (course ? courseName(course.mode) : "Практика"),
-                }}
+                t={t}
                 lang={lang}
                 change={change}
                 id={id}
-                level={level ?? "…"}
+                notes={notes}
+                title={course && t.mode[course.mode]}
                 history={lesson?.history ?? []}
                 newSession={newSession}
                 starting={busy}
-                locked={failed || busy || !view}
+                locked={locked || !view || done}
                 pick={(tutor) => send({ kind: "tutor", tutor })}
             />
-            <div className="station-floor" ref={floor}>
+            <div className="station-floor" ref={floor} tabIndex={done ? 0 : undefined}>
                 <div className="station-center">
-                    <Identity
-                        scripted
-                        id={id}
-                        name={t[id]}
-                        state={
-                            busy ? "thinking" : done ? "finished" : board ? "explaining" : "waiting"
-                        }
-                    />
-                    {course && (
-                        <p className="practice-mode">
-                            {courseName(course.mode)}
-                            {course.mode === "interview"
-                                ? simulation
-                                    ? " · Симуляция"
-                                    : " · Тренировка"
-                                : ""}
-                            {view?.practice?.task && " · " + view.practice.task}
-                        </p>
-                    )}
-                    {speech && speech.author !== id && <p>{t[speech.author]}</p>}
-                    <h1
-                        hidden={!!view?.localGap}
-                        aria-live="polite"
-                        lang={speech?.language ?? lang}
-                    >
-                        {speech?.text ?? (failed ? t.Error : t.loading)}
-                    </h1>
-                    {view?.practice?.resume && <p lang="en">{view.practice.resume}</p>}
-                    {configuring && (
-                        <PracticeSetup
-                            fixedMode
-                            course={course}
-                            busy={busy || failed}
-                            select={(choice) => send(undefined, choice)}
-                            start={(text) => send({ kind: "answer", text })}
+                    <div className="station-figure">
+                        <Identity
+                            scripted
+                            id={id}
+                            name={t[id]}
+                            state={
+                                busy
+                                    ? "thinking"
+                                    : done
+                                      ? "finished"
+                                      : board
+                                        ? "explaining"
+                                        : "waiting"
+                            }
                         />
-                    )}
-                    {view &&
-                        !simulation &&
-                        view.practice?.topic &&
-                        !done &&
-                        view.result.phase !== "Closing" && (
-                            <div className="station-tools">
-                                <button
-                                    id="scaffold"
-                                    disabled={busy}
-                                    onClick={(event) => {
-                                        if (event.detail < 2)
-                                            send({ kind: "help", request: "scaffold" });
-                                    }}
-                                >
-                                    <Lightbulb />
-                                    {{ ru: "Подсказка", en: "Hint", es: "Pista" }[lang]}
-                                </button>
-                            </div>
-                        )}
-                    {view && (
-                        <Board
-                            view={view}
-                            lang={lang}
-                            locale={lesson.locale}
-                            t={t}
-                            busy={busy || failed}
-                            send={send}
-                        />
+                    </div>
+                    {done && view ? (
+                        <LessonReview view={view} t={t} locale={view.locale ?? lang} />
+                    ) : (
+                        <>
+                            {speech && speech.author !== id && (
+                                <p className="station-subtitle">{t[speech.author]}</p>
+                            )}
+                            <h1
+                                className="station-question"
+                                hidden={!!view?.localGap}
+                                aria-live="polite"
+                                lang={configuring ? lang : (speech?.language ?? lang)}
+                            >
+                                {question ?? (failed ? t.Error : t.loading)}
+                            </h1>
+                            {view?.practice?.resume && view.practice.resume !== question && (
+                                <p className="station-resume" lang="en">
+                                    {view.practice.resume}
+                                </p>
+                            )}
+                            {configuring && (
+                                <PracticeSetup
+                                    course={course}
+                                    busy={locked}
+                                    t={t}
+                                    select={(c) => send(undefined, c)}
+                                    start={(text) => send({ kind: "answer", text })}
+                                />
+                            )}
+                            {view && (
+                                <Board
+                                    view={view}
+                                    lang={lang}
+                                    locale={lesson.locale}
+                                    t={t}
+                                    busy={locked}
+                                    send={send}
+                                />
+                            )}
+                            {view && !configuring && (support || prompt) && (
+                                <div className="station-tools">
+                                    {prompt && (
+                                        <Replay
+                                            id={view.id + "-" + view.revision}
+                                            text={prompt}
+                                            tutor={speech?.author ?? id}
+                                            t={t}
+                                            busy={busy}
+                                        />
+                                    )}
+                                    {support && (
+                                        <>
+                                            {course?.mode !== "speaking" &&
+                                                lesson.locale !== "en" && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={locked}
+                                                        onClick={() =>
+                                                            send({
+                                                                kind: "help",
+                                                                request: "translate",
+                                                            })
+                                                        }
+                                                    >
+                                                        <Languages size={17} aria-hidden />
+                                                        {t.translate}
+                                                    </button>
+                                                )}
+                                            {course?.mode !== "speaking" && (
+                                                <button
+                                                    type="button"
+                                                    disabled={locked}
+                                                    onClick={() =>
+                                                        send({ kind: "help", request: "explain" })
+                                                    }
+                                                >
+                                                    <CircleHelp size={17} aria-hidden />
+                                                    {t.explain}
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                id="scaffold"
+                                                disabled={locked}
+                                                onClick={() =>
+                                                    send({ kind: "help", request: "scaffold" })
+                                                }
+                                            >
+                                                <Lightbulb size={17} aria-hidden />
+                                                {t.scaffold}
+                                            </button>
+                                        </>
+                                    )}
+                                </div>
+                            )}
+                        </>
                     )}
                 </div>
             </div>
             <footer className="station-bottom">
                 {notice && (
-                    <p role="alert" lang="ru">
-                        {notice}
-                    </p>
-                )}
-                {done || !view ? (
-                    <>
-                        {(done || failed) && (
-                            <button
-                                className="station-topic"
-                                disabled={busy}
-                                onClick={() => send()}
-                            >
-                                {done ? t.new : t.retry}
+                    <div role="alert" className="station-notice">
+                        <p>{notice}</p>
+                        {canRetry && (
+                            <button type="button" onClick={() => retry()}>
+                                {retryMode === "refresh" ? t.refresh : t.retry}
                             </button>
                         )}
-                        <p>{modeLabel}</p>
-                    </>
+                    </div>
+                )}
+                {done ? (
+                    <div className="station-result-actions">
+                        <button
+                            className="station-primary"
+                            disabled={locked}
+                            onClick={() => send()}
+                        >
+                            {t.keepGoing}
+                            <ArrowRight size={18} aria-hidden />
+                        </button>
+                        <button
+                            className="station-secondary"
+                            onClick={() => notes.current?.showModal()}
+                        >
+                            <History size={18} aria-hidden />
+                            {t.notes}
+                        </button>
+                    </div>
+                ) : failed ? (
+                    <Link className="station-secondary" to="/app/sessions">
+                        {t.lessonList}
+                    </Link>
                 ) : (
-                    <>
-                        <div className="station-info">
-                            <span className="demo" role="status">
-                                {busy ? t.Thinking : modeLabel}
-                            </span>
-                            <button
-                                type="button"
-                                id="finish-practice"
-                                disabled={busy}
-                                onClick={() => send({ kind: "answer", text: "Finish." })}
-                            >
-                                {{ ru: "Завершить", en: "Finish", es: "Terminar" }[lang]}
-                            </button>
-                        </div>
+                    <div className="station-composer">
                         <form
-                            aria-busy={busy || failed}
+                            aria-busy={busy}
                             onSubmit={(event) => {
                                 event.preventDefault();
-                                if (!failed && !busy && draft.trim())
+                                if (view && !locked && draft.trim())
                                     send({ kind: "answer", text: draft.trim() });
                             }}
                         >
                             <textarea
+                                ref={input}
                                 rows={1}
                                 maxLength={600}
                                 value={draft}
-                                aria-label={t.answer}
-                                placeholder={
-                                    !view.practice?.topic
-                                        ? course?.mode === "interview"
-                                            ? "Должность на английском"
-                                            : course?.mode === "grammar"
-                                              ? "Правило на английском"
-                                              : course?.mode === "general"
-                                                ? "Ситуация на английском"
-                                                : "Тема на английском"
-                                        : t.answer
-                                }
-                                readOnly={busy || failed}
-                                onChange={(e) => write(e.target.value)}
-                                onKeyDown={(e) => {
+                                aria-label={placeholder}
+                                placeholder={placeholder}
+                                readOnly={locked || !view}
+                                enterKeyHint="send"
+                                onChange={(event) => write(event.target.value)}
+                                onKeyDown={(event) => {
                                     if (
-                                        e.key === "Enter" &&
-                                        !e.shiftKey &&
-                                        !e.nativeEvent.isComposing
+                                        event.key === "Enter" &&
+                                        !event.shiftKey &&
+                                        !event.nativeEvent.isComposing
                                     ) {
-                                        e.preventDefault();
-                                        if (!e.repeat) e.currentTarget.form?.requestSubmit();
+                                        event.preventDefault();
+                                        if (!event.repeat)
+                                            event.currentTarget.form?.requestSubmit();
                                     }
                                 }}
                             />
                             <button
                                 id="send"
                                 type="submit"
-                                disabled={failed || busy || !draft.trim()}
-                                aria-label={t.send}
+                                disabled={!view || locked || !draft.trim()}
+                                aria-label={configuring ? t.submitTopic : t.send}
+                                title={configuring ? t.submitTopic : t.send}
                             >
-                                <ArrowUp size={21} />
+                                <ArrowUp size={22} strokeWidth={2} aria-hidden />
                             </button>
                         </form>
-                    </>
+                        <div className="station-info">
+                            <span role="status">{pending === "act" ? t.Thinking : ""}</span>
+                            {configuring ? (
+                                <Link to="/app/sessions">{t.lessonList}</Link>
+                            ) : (
+                                <button
+                                    type="button"
+                                    id="finish-practice"
+                                    aria-haspopup="dialog"
+                                    disabled={!view || locked}
+                                    onClick={() => finish.current?.showModal()}
+                                >
+                                    <Flag size={15} aria-hidden />
+                                    {t.finish}
+                                </button>
+                            )}
+                        </div>
+                    </div>
                 )}
             </footer>
+            <dialog
+                ref={finish}
+                className="lesson-dialog"
+                aria-labelledby="end-heading"
+                aria-describedby="end-description"
+            >
+                <div className="lesson-dialog-top">
+                    <h2 id="end-heading">{t.endTitle}</h2>
+                    <button
+                        type="button"
+                        className="station-icon"
+                        aria-label={t.close}
+                        onClick={() => finish.current?.close()}
+                    >
+                        <X size={20} />
+                    </button>
+                </div>
+                <p id="end-description">{draft.trim() ? t.endDraft : t.endBody}</p>
+                <div className="lesson-dialog-actions">
+                    <button
+                        type="button"
+                        className="station-secondary"
+                        onClick={() => finish.current?.close()}
+                    >
+                        {t.cancel}
+                    </button>
+                    <button
+                        type="button"
+                        className="station-primary"
+                        disabled={locked}
+                        onClick={() => {
+                            finish.current?.close();
+                            void send({ kind: "answer", text: "Finish." });
+                        }}
+                    >
+                        {t.finish}
+                    </button>
+                </div>
+            </dialog>
         </section>
     );
 }

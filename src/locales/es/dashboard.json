@@ -29,34 +29,44 @@
   },
   "overview": {
     "title": "Resumen",
-    "subtitle": "Progreso por modo y últimas lecciones",
-    "continueLearning": "Continuar aprendiendo",
     "continue": {
-      "meta": "Sesiones: {{sessions}} · mensajes: {{messages}}",
-      "emptyTitle": "Aún no has empezado",
-      "emptyAction": "Empezar la primera sesión",
-      "emptyHint": "Elige un tutor y un modo: el chat se abre al momento."
+      "new": "Nueva lección",
+      "hint": "Elige un modo y un tutor.",
+      "start": "Empezar lección",
+      "resume": "Continuar"
     },
     "metrics": {
-      "sessions": "Sesiones",
-      "messages": "Mensajes",
-      "words": "Palabras en el vocabulario",
-      "streak": "Días seguidos"
+      "period": "Desde el inicio",
+      "completed": "Lecciones terminadas",
+      "days": "Días activos",
+      "messages": "Mensajes del alumno"
     },
     "activity": {
-      "title": "Esta semana",
-      "day": "{{day}}: {{count}} mensajes",
-      "level": "Nivel de la prueba",
-      "levelUnknown": "sin comprobar",
-      "score": "puntuación {{score}}"
+      "title": "Actividad semanal",
+      "month": "Actividad de 30 días",
+      "weekButton": "7 días",
+      "monthButton": "30 días",
+      "period": "Periodo",
+      "day": "{{date}} · mensajes {{messages}}",
+      "summary": "Mensajes del periodo {{messages}} · días activos {{days}}",
+      "empty": "No has enviado mensajes en este periodo.",
+      "inspect": "Mensajes por día. Selecciona la fecha con las flechas.",
+      "definition": "Un día activo tiene al menos una respuesta aceptada según tu hora local. En los chats antiguos contamos los mensajes guardados del alumno y excluimos los comandos reconocidos.",
+      "unavailable": "Las estadísticas no están disponibles.",
+      "retry": "Actualizar"
     },
     "recent": {
       "title": "Últimas lecciones",
-      "viewAll": "Ver todas",
-      "empty": "Todavía no hay sesiones"
+      "viewAll": "Ver historial",
+      "empty": "Aún no hay sesiones",
+      "active": "En curso",
+      "completed": "Terminada",
+      "abandoned": "Interrumpida"
     },
+    "review": "Qué repasar",
+    "openWord": "Ver en vocabulario",
     "listening": {
-      "title": "Comprensión auditiva sin comprobar",
+      "title": "Prueba de comprensión auditiva",
       "description": "Seis tareas cortas de comprensión auditiva. Dos escuchas por tarea.",
       "action": "Comprobar"
     }
@@ -66,22 +76,25 @@
       "error": "No se pudo crear la sesión",
       "noPlacement": "Primero haz la prueba de nivel"
     },
-    "title": "Sesiones",
-    "subtitle": "Diálogos con el tutor, los más recientes primero",
+    "title": "Historial de clases",
+    "subtitle": "Sesiones por fecha de creación, las más recientes primero",
     "card": {
       "completed": "Completada",
       "inProgress": "En curso",
       "lessonsProgress": "{{completed}} de {{total}}",
-      "level": "Nivel {{level}}",
-      "levelUnknown": "Nivel no definido",
       "tutorFallback": "Tutor"
     },
     "notFound": {
       "title": "Sesión no encontrada",
       "action": "Todas las sesiones"
-    }
+    },
+    "search": "Título, tutor o modo",
+    "clear": "Borrar búsqueda",
+    "noResults": "No hay coincidencias en las sesiones cargadas.",
+    "loadMore": "Ver sesiones anteriores"
   },
   "profile": {
+    "assessment": "Resultado de la prueba",
     "title": "Perfil",
     "avatar": {
       "alt": "Foto de perfil",
@@ -114,13 +127,7 @@
       "words": "Palabras en total"
     },
     "skills": {
-      "title": "Nivel por destreza",
-      "overall": "General",
-      "listening": "Comprensión auditiva",
-      "notChecked": "sin comprobar",
-      "levelHint": "El nivel lo define la prueba de 30 preguntas.",
-      "score": "Puntuación: {{score}} de 100",
-      "listeningHint": "Una prueba de comprensión auditiva: la tarjeta está en Resumen."
+      "score": "Puntuación: {{score}} de 100"
     }
   },
   "settings": {
@@ -154,7 +161,7 @@
   },
   "vocabulary": {
     "title": "Vocabulario",
-    "count": "{{total}} palabras en la colección",
+    "count": "Palabras en tu colección · {{total}}",
     "review": {
       "done": "Por hoy es todo",
       "due": "Para repasar: {{count}}",

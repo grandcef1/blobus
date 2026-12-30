@@ -30,7 +30,7 @@ export function RepetitorSelectionStep({
     return (
         <div className="w-full">
             <StepHeader
-                className="mb-4 [&_p:first-child]:hidden [&_h2]:mt-0 [&_p:last-child]:mt-1"
+                className="mb-4"
                 eyebrow={eyebrow ?? t("repetitor.eyebrow")}
                 title={t("repetitor.title")}
                 subtitle={t("repetitor.subtitle")}

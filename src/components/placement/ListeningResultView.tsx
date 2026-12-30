@@ -16,10 +16,8 @@ export function ListeningResultView({ level, correctCount, total }: ListeningRes
 
     return (
         <div className="mt-4">
-            <p className="text-sm text-[#f0f0f5]/80">
-                {t("listening.resultLevel", { level })}
-            </p>
-            <p className="mt-2 text-xs leading-[1.6] text-[#f0f0f5]/50">
+            <p className="text-sm text-[#f0f0f5]/80">{t("listening.resultLevel", { level })}</p>
+            <p className="mt-2 text-xs leading-[1.6] text-[var(--scene-muted)]">
                 {t(LEVEL_DESCRIPTION_KEYS[level])}{" "}
                 {t("listening.correctCount", { correct: correctCount, total })}
             </p>

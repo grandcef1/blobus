@@ -1,3 +1,10 @@
+import {
+    confirmedExamples,
+    conversationNextStep,
+    openingFor,
+    studyNextStep,
+    summaryFacts,
+} from "./classroom-summary.ts";
 import { conversationalFocus, conversationMoves } from "./practice-course.ts";
 import { clarifyInput } from "./dialogue.ts";
 import { includesPhrase, words } from "./evidence.ts";
@@ -94,6 +101,7 @@ export async function practiceLesson(
     const maxCalls = full ? (live ? 25 : 48) : live ? 17 : 24;
     const course = courseFor(selection);
     const strategy = strategyFor(course.mode);
+    const opening = openingFor(course.mode, ui);
     const free = course.mode === "speaking";
     let state = setup(free ? maxCalls : maxCalls - 1, 1, course);
     if (full && state.study) state.study.extended = true;
@@ -137,52 +145,84 @@ export async function practiceLesson(
     function view(speech: string, accepted: boolean, result?: Result): View {
         const closed = state.phase === "Closed";
         const board = result?.stage.boards.find((b) => b.kind === "LessonSummary");
-        const summary = state.study
-            ? board?.facts
-            : closed
-              ? [
-                    "Самостоятельных реплик — " +
-                        independent +
-                        ". Из них своих вопросов — " +
-                        questions +
-                        ". По теме задания — " +
-                        credits +
-                        ". Ответов после помощи — " +
-                        assisted +
-                        ". Обращений за помощью — " +
-                        helps +
-                        ". Самостоятельных исправлений — " +
-                        corrections +
-                        ".",
-                    repair
-                        ? "Было «" + repair.before + "». После твоей правки «" + repair.after + "»."
-                        : example
-                          ? "Самостоятельная реплика — «" + example + "»."
-                          : assistedExample
-                            ? "После помощи ты написал «" + assistedExample + "»."
-                            : "Недостаточно данных для оценки самостоятельной речи.",
-                    repair
-                        ? repair.issue === "open form"
-                            ? "Составь ещё одну фразу с исправленной формой в другой ситуации."
-                            : repair.issue === "past time"
-                              ? "Расскажи ещё об одном событии вчера. Поставь глагол в прошедшее время."
-                              : "Расскажи ещё об одной привычке. Проверь окончание глагола после he или she."
-                        : reviewForm
-                          ? "Попробуй ещё раз исправить фразу «" + reviewForm.before + "»."
-                          : pending
-                            ? "Попробуй ещё раз изменить глагол в своей фразе «" +
-                              pending.text +
+        const speakingTip = repair
+            ? repair.issue === "open form"
+                ? "Составь ещё одну фразу с исправленной формой в другой ситуации."
+                : repair.issue === "past time"
+                  ? "Расскажи ещё об одном событии вчера. Поставь глагол в прошедшее время."
+                  : "Расскажи ещё об одной привычке. Проверь окончание глагола после he или she."
+            : reviewForm
+              ? "Попробуй ещё раз исправить фразу «" + reviewForm.before + "»."
+              : pending
+                ? "Попробуй ещё раз изменить глагол в своей фразе «" + pending.text + "»."
+                : questions && !credits
+                  ? "После своего вопроса добавь один факт о себе и объясни его."
+                  : !example
+                    ? "Попробуй назвать действие и объяснить свой выбор."
+                    : /\bbecause\b/i.test(example)
+                      ? "Добавь к своей мысли конкретный пример с for example."
+                      : "Добавь к своей мысли причину с because.";
+        const nextStep =
+            closed && topic
+                ? state.study
+                    ? studyNextStep(state, ui)
+                    : conversationNextStep(ui, speakingTip)
+                : undefined;
+        const localized =
+            closed && ui !== "ru"
+                ? summaryFacts(state, ui, independent, helps, assisted, nextStep)
+                : undefined;
+        const summary =
+            localized ??
+            (state.study
+                ? board?.facts
+                : closed
+                  ? [
+                        "Самостоятельных реплик — " +
+                            independent +
+                            ". Из них своих вопросов — " +
+                            questions +
+                            ". По теме задания — " +
+                            credits +
+                            ". Ответов после помощи — " +
+                            assisted +
+                            ". Обращений за помощью — " +
+                            helps +
+                            ". Самостоятельных исправлений — " +
+                            corrections +
+                            ".",
+                        repair
+                            ? "Было «" +
+                              repair.before +
+                              "». После твоей правки «" +
+                              repair.after +
                               "»."
-                            : questions && !credits
-                              ? "После своего вопроса добавь один факт о себе и объясни его."
-                              : !example
-                                ? "Попробуй назвать действие и объяснить свой выбор."
-                                : /\bbecause\b/i.test(example)
-                                  ? "Добавь к своей мысли конкретный пример с for example."
-                                  : "Добавь к своей мысли причину с because.",
-                ]
-              : undefined;
+                            : example
+                              ? "Самостоятельная реплика — «" + example + "»."
+                              : assistedExample
+                                ? "После помощи ты написал «" + assistedExample + "»."
+                                : "Недостаточно данных для оценки самостоятельной речи.",
+                        speakingTip,
+                    ]
+                  : undefined);
+        if (result && localized) {
+            result = {
+                ...result,
+                stage: {
+                    ...result.stage,
+                    boards: result.stage.boards.map((b) =>
+                        b.kind === "LessonSummary" ? { ...b, facts: localized } : b
+                    ),
+                },
+            };
+        }
         return {
+            ...(closed
+                ? {
+                      nextStep,
+                      examples: confirmedExamples(state, ui, example, assistedExample, repair),
+                  }
+                : {}),
             tutor,
             practice: {
                 course,
@@ -215,6 +255,11 @@ export async function practiceLesson(
             ),
         };
     }
+    const closingMessage = {
+        ru: ["Спасибо за занятие.", "Занятие завершено."],
+        en: ["Thanks for practising.", "The lesson is complete."],
+        es: ["Gracias por practicar.", "La clase ha terminado."],
+    }[ui];
     function finish(limit = false, reaction = "") {
         const end = limit
             ? planTurn(
@@ -227,15 +272,17 @@ export async function practiceLesson(
         question = "";
         const result = end.value.result;
 
-        return view(
-            reaction || (limit ? "Достигнут технический предел занятия." : "Спасибо за занятие."),
-            true,
-            result
-        );
+        return view(reaction || closingMessage[Number(limit)], true, result);
     }
     async function act(action: Action): Promise<View> {
         if (state.phase === "Closed") throw Error("LESSON_CLOSED");
         if (action.kind !== "answer" && action.kind !== "help") throw Error("ACTION");
+        if (
+            action.kind === "help" &&
+            (action.request ?? "scaffold") !== "scaffold" &&
+            (!topic || free || (action.request === "translate" && explain === "en"))
+        )
+            throw Error("ACTION");
         const raw = action.kind === "answer" ? action.text.trim().replace(/\s+/gu, " ") : "";
         const input = !topic && !isFinish(raw) ? topicName(raw) : raw;
         if (isFinish(input)) return finish();
@@ -260,7 +307,7 @@ export async function practiceLesson(
             // A declined subject must disappear even if the next generation fails.
             const nextPrompt = free
                 ? "О чём поговорим вместо этого? Напиши новую тему по-английски."
-                : strategy.opening!;
+                : opening;
             state = {
                 ...state,
                 memory: preference.memory,
@@ -323,7 +370,7 @@ export async function practiceLesson(
                     ? "Напиши тему по-английски, например любимое занятие."
                     : state.topic
                       ? "Напиши новую тему по-английски."
-                      : strategy.opening
+                      : opening
             );
         if (!topic && !target) return reject();
         if (target && !live) {
@@ -367,13 +414,16 @@ export async function practiceLesson(
               ? {
                     v: 2,
                     kind: "help",
-                    request: query
-                        ? "explain"
-                        : !free && aid === "translate"
-                          ? "translate"
-                          : !free && aid === "simplify"
-                            ? "rephrase"
-                            : "scaffold",
+                    request:
+                        action.kind === "help"
+                            ? (action.request ?? "scaffold")
+                            : query
+                              ? "explain"
+                              : !free && aid === "translate"
+                                ? "translate"
+                                : !free && aid === "simplify"
+                                  ? "rephrase"
+                                  : "scaffold",
                 }
               : { v: 2, kind: "answer", text };
         const trying = !!pending && !target && !support && !ask;
@@ -546,7 +596,7 @@ export async function practiceLesson(
             if (first.value.state.phase === "Closed") {
                 state = first.value.state;
                 question = "";
-                return view("Достигнут технический предел занятия.", true, first.value.result);
+                return view(closingMessage[1], true, first.value.result);
             }
             return reject(first.value.result.speech);
         }
@@ -739,9 +789,7 @@ export async function practiceLesson(
         if (ends || attempts >= maxCalls) return finish(!ends, speech);
         return view(speech, true, step.result);
     }
-    const initial = start
-        ? await act({ kind: "answer", text: start })
-        : view(strategy.opening ?? "Выбери тему. Напиши её по-английски.", true);
+    const initial = start ? await act({ kind: "answer", text: start }) : view(opening, true);
     // Serverless requests may land on different instances. Serialize only lesson data.
     // The provider, access credentials and budget never travel with this checkpoint.
     function checkpoint() {

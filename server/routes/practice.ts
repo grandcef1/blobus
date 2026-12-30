@@ -19,7 +19,15 @@ import {
 import type { Json } from "../database.types.ts";
 import { errorEnvelope, type ErrorCode } from "../http.ts";
 import { practiceLesson } from "../learning/v2/practice-lesson.ts";
-import { classroomProvider } from "../learning/v2/classroom-provider.ts";
+import { classroomProvider, PracticeFailure } from "../learning/v2/classroom-provider.ts";
+import { Rejection } from "../learning/v2/validation.ts";
+import { openingFor } from "../learning/v2/classroom-summary.ts";
+import { isFinish } from "../learning/v2/intents.ts";
+import {
+    PracticeStorageLimit,
+    storePractice,
+    unpackPractice,
+} from "../learning/v2/classroom-storage.ts";
 import { Course, Level, Locale, Mode, Result, type Tutor } from "../learning/v2/public.ts";
 import { State } from "../learning/v2/internal.ts";
 import type { View } from "../learning/v2/cafe-public.ts";
@@ -29,12 +37,18 @@ import type { ChatEnv } from "./chat.ts";
 type Client = ReturnType<typeof createServiceClient>;
 type Lesson = Awaited<ReturnType<typeof practiceLesson>>;
 type Line = { author: Tutor | "you"; text: string };
+const activitySchema = z.strictObject({
+    updatedAt: z.iso.datetime(),
+    completedAt: z.iso.datetime().optional(),
+    answers: z.array(z.strictObject({ rev: z.int().positive(), at: z.iso.datetime() })),
+});
 type Saved = {
     version: 1;
     course: Course;
     checkpoint: ReturnType<Lesson["checkpoint"]>;
     view: View;
     transcript: Line[];
+    activity?: z.infer<typeof activitySchema>;
 };
 type Services = {
     env: ChatEnv;
@@ -63,14 +77,17 @@ type Services = {
     releaseMessage: (db: Client, user: string) => Promise<void>;
     isQuotaExhausted: (error: { message?: string } | null) => boolean;
 };
-const querySchema = z.strictObject({ sessionId: z.uuid() });
+const querySchema = z.strictObject({ sessionId: z.uuid(), ui: Locale.optional() });
 const turnSchema = querySchema.extend({
     id: z.uuid(),
     revision: z.int().nonnegative(),
     course: Course,
     action: z.discriminatedUnion("kind", [
         z.strictObject({ kind: z.literal("answer"), text: z.string().trim().min(1).max(600) }),
-        z.strictObject({ kind: z.literal("help"), request: z.literal("scaffold") }),
+        z.strictObject({
+            kind: z.literal("help"),
+            request: z.enum(["translate", "scaffold", "explain"]),
+        }),
     ]),
 });
 const active = z.enum(primaryTutorIds);
@@ -79,6 +96,7 @@ const savedDocument = z.object({
     course: Course,
     view: z.object({ result: Result }).passthrough(),
     checkpoint: z.object({ state: State }).passthrough(),
+    activity: activitySchema.optional(),
     transcript: z.array(
         z.object({ author: z.union([active, z.literal("you")]), text: z.string() })
     ),
@@ -86,7 +104,7 @@ const savedDocument = z.object({
 function savedLesson(plan: Json | null): Saved | undefined {
     if (!plan || typeof plan !== "object" || !("practiceV2" in plan)) return;
     // The complete checkpoint is private to the service. No route accepts one as input.
-    const parsed = savedDocument.parse(plan.practiceV2);
+    const parsed = savedDocument.parse(unpackPractice(plan.practiceV2));
     if (parsed.course.mode !== parsed.checkpoint.state.mode) throw Error("PRACTICE_STATE");
     return parsed as Saved;
 }
@@ -193,11 +211,13 @@ export function classroom(services: Services) {
         if (last.error || placement.error || profile.error)
             throw last.error ?? placement.error ?? profile.error;
         const level = Level.safeParse(placement.data?.level).data;
-        if (!level || !profile.data) return fail(403, "FORBIDDEN");
-        const ui = Locale.parse(profile.data.locale);
+        if (!profile.data) return fail(403, "FORBIDDEN");
+        if (!level) return fail(403, "PRACTICE_PLACEMENT_REQUIRED");
+        const profileLocale = Locale.parse(profile.data.locale);
+        const ui = turn?.ui ?? query.data.ui ?? profileLocale;
         const explain =
             z.object({ explanationLocale: Locale.optional() }).safeParse(profile.data.preferences)
-                .data?.explanationLocale ?? ui;
+                .data?.explanationLocale ?? profileLocale;
         let row = last.data;
         let document = readLessonDocument(row?.plan);
         const saved = savedLesson(row?.plan ?? null);
@@ -206,9 +226,12 @@ export function classroom(services: Services) {
         const id = row?.id ?? session.id;
         const revision = document?.state?.rev ?? 0;
         const current = saved?.view;
-        const packet = (view: View) => ({
+        const packet = (view: View, activity = saved?.activity) => ({
             ...view,
             tutor,
+            locale: explain,
+            acceptedAnswers: activity?.answers.length,
+            completedAt: activity?.completedAt,
             id,
             revision,
             level,
@@ -238,11 +261,31 @@ export function classroom(services: Services) {
             const transcript = saved?.transcript ?? [
                 { author: tutor, text: initial.result.speech },
             ];
-            res.json({ ...packet(initial), history: [...history, ...transcript] });
+            const opening = openingFor(mode.data, ui);
+            const knownOpenings = Locale.options.map((locale) => openingFor(mode.data, locale));
+            const lines = [...history, ...transcript]
+                .filter((line) => !(line.author === "you" && line.text === "Finish."))
+                .map((line) =>
+                    line.author !== "you" && knownOpenings.includes(line.text)
+                        ? { ...line, text: opening }
+                        : line
+                );
+            res.json({ ...packet(initial), history: lines });
             return;
         }
         if (turn.id !== id || turn.revision !== revision) return fail(409, "LESSON_CONFLICT");
         if (saved?.checkpoint.state.phase === "Closed") return fail(409, "LESSON_CLOSED");
+
+        if (!saved && turn.action.kind === "answer" && isFinish(turn.action.text))
+            return fail(400, "BAD_REQUEST");
+        if (
+            turn.action.kind === "help" &&
+            (!current?.practice?.topic ||
+                (course.mode === "interview" && course.format === "simulation") ||
+                (course.mode === "speaking" && turn.action.request !== "scaffold") ||
+                (turn.action.request === "translate" && explain === "en"))
+        )
+            return fail(400, "BAD_REQUEST");
 
         // A pre-upgrade closed lesson or an empty legacy session stays intact.
         // Reading an old link never spends a lesson or opens a provider connection.
@@ -265,7 +308,9 @@ export function classroom(services: Services) {
                 plan: document.plan,
                 turnsLeft: 25,
             });
-        const data = { plan: document.plan, state, ...(saved ? { practiceV2: saved } : {}) };
+        const data = saved
+            ? storePractice(document.plan, state, saved)
+            : { plan: document.plan, state };
         const lease = z.object({ practiceLease: z.string() }).safeParse(row.plan)
             .data?.practiceLease;
         if (lease && Number(lease.split("_")[0]) > Date.now()) return fail(409, "LESSON_CONFLICT");
@@ -303,6 +348,11 @@ export function classroom(services: Services) {
             committed = false;
         try {
             const message = turn.action.kind === "answer" ? turn.action.text : "";
+            // Typed topic changes, translation and hint requests are also sent as
+            // "answer" by the UI. Classify them at the engine boundary, not by role.
+            const move: { kind: "answer" | "setup" | "help" | "finish" } = {
+                kind: isFinish(message) ? "finish" : "help",
+            };
             const moderation = await services.readModeration(db, user);
             const left = services.cooldownSecondsLeft(moderation.cooldown_until);
             if (left > 0) {
@@ -325,11 +375,16 @@ export function classroom(services: Services) {
             let inputTokens = 0,
                 outputTokens = 0;
             const signal = AbortSignal.timeout(42000);
+            const startedAt = Date.now();
+            let stage = "lesson";
+            let category: string | undefined;
+            let reason: string | undefined;
             const provider = classroomProvider(
                 env.OPENROUTER_API_KEY ?? "",
                 { tutor, level, ui, explain },
                 signal,
                 async (prompt, completion) => {
+                    stage = "accounting";
                     inputTokens += prompt;
                     outputTokens += completion;
                     const recorded = await db.rpc("record_ai_tokens", {
@@ -337,22 +392,61 @@ export function classroom(services: Services) {
                         p_tokens: prompt + completion,
                     });
                     if (recorded.error) throw recorded.error;
+                    stage = "contract";
                 }
             );
             let quota = false;
+            let availableTokens = 0;
             const lesson = await practiceLesson(
                 "",
                 {
                     ...provider,
+                    rejected(error) {
+                        stage = "validation";
+                        category =
+                            error instanceof Rejection
+                                ? error.message
+                                : error instanceof z.ZodError
+                                  ? "schema"
+                                  : error instanceof SyntaxError
+                                    ? "json"
+                                    : "unknown";
+                        if (error instanceof Rejection) reason = error.code;
+                        if (error instanceof z.ZodError) {
+                            const issue = error.issues[0];
+                            const field = issue?.path[0];
+                            const key =
+                                typeof field === "string" &&
+                                ["speech", "assessment", "boards", "action", "v"].includes(field)
+                                    ? field
+                                    : "root";
+                            reason = key + "." + (issue?.code ?? "invalid");
+                        }
+                    },
                     async generate(args) {
+                        const { command } = args.request;
+                        const { hint } = args.prepared;
+                        move.kind =
+                            command.kind === "topic"
+                                ? "setup"
+                                : command.kind === "answer" &&
+                                    hint.practice &&
+                                    !hint.preferenceOnly &&
+                                    !hint.help
+                                  ? "answer"
+                                  : "help";
+                        category = reason = undefined;
+                        stage = "configuration";
                         if (!env.OPENROUTER_API_KEY || res.destroyed)
                             throw Error("PRACTICE_UNAVAILABLE");
                         if (!reserved) {
+                            stage = "reservation";
                             const [tokens, limits] = await Promise.all([
                                 services.readMonthTokens(db, user),
                                 services.readEntitlementLimits(db, user),
                             ]);
-                            if (tokens >= limits.monthlyBudget) {
+                            availableTokens = limits.monthlyBudget - tokens;
+                            if (availableTokens <= 0) {
                                 quota = true;
                                 throw Error("QUOTA");
                             }
@@ -363,7 +457,14 @@ export function classroom(services: Services) {
                             }
                             reserved = true;
                         }
-                        return provider.generate(args);
+                        if (inputTokens + outputTokens >= availableTokens) {
+                            quota = true;
+                            throw Error("QUOTA");
+                        }
+                        stage = "transport";
+                        const result = await provider.generate(args);
+                        stage = "engine";
+                        return result;
                     },
                 },
                 course,
@@ -381,6 +482,7 @@ export function classroom(services: Services) {
                         !(error instanceof Error) ||
                         error.message !== "GENERATION_REJECTED" ||
                         !lesson.checkpoint().retryCode ||
+                        !inputTokens ||
                         lesson.calls() >= 25 ||
                         signal.aborted ||
                         res.destroyed
@@ -388,9 +490,35 @@ export function classroom(services: Services) {
                         throw error;
                     view = await lesson.act(turn.action);
                 }
-            } catch {
+            } catch (error) {
                 if (quota) return reject(429, "RATE_LIMITED");
-                return reject(503, "INTERNAL");
+                const failure = error instanceof PracticeFailure ? error : undefined;
+                const upstream = failure?.status;
+                const failedAt = signal.aborted ? "timeout" : (failure?.stage ?? stage);
+                // Only local enums, bounded counts and the correlation header.
+                // Never include exception messages, user IDs, prompts or replies.
+                console.warn(
+                    JSON.stringify({
+                        msg: "practice.failed",
+                        requestId: res.getHeader("x-request-id"),
+                        mode: mode.data,
+                        kind: move.kind,
+                        stage: failedAt,
+                        upstream,
+                        category,
+                        reason,
+                        metered: inputTokens > 0,
+                        durationMs: Date.now() - startedAt,
+                    })
+                );
+                if (upstream === 429 && !inputTokens) return reject(503, "PRACTICE_BUSY");
+                if (
+                    failedAt === "timeout" ||
+                    failedAt === "transport" ||
+                    (upstream && upstream >= 500)
+                )
+                    return reject(503, "PRACTICE_UNCONFIRMED");
+                return reject(503, "PRACTICE_SERVICE");
             }
             if (!view.practice?.accepted) {
                 afterRelease = () =>
@@ -398,7 +526,9 @@ export function classroom(services: Services) {
                 return;
             }
             const additions: Line[] = [
-                ...(message ? [{ author: "you" as const, text: message }] : []),
+                ...(message && move.kind !== "finish"
+                    ? [{ author: "you" as const, text: message }]
+                    : []),
                 { author: tutor, text: view.result.speech },
             ];
             const transcript = [
@@ -406,7 +536,6 @@ export function classroom(services: Services) {
                 ...additions,
             ];
             const checkpoint = lesson.checkpoint();
-            const next: Saved = { version: 1, course, checkpoint, view, transcript };
             const closed = checkpoint.state.phase === "Closed";
             const nextState = {
                 ...state,
@@ -416,7 +545,29 @@ export function classroom(services: Services) {
                 turn_index: Math.min(200, state.turn_index + 1),
                 turns_left: closed ? 0 : Math.max(0, 25 - lesson.calls()),
             };
-            const result = await put({ plan: document.plan, state: nextState, practiceV2: next });
+            const updatedAt = new Date().toISOString();
+            const answers = [...(saved?.activity?.answers ?? [])];
+            if (move.kind === "answer" && message.trim())
+                answers.push({ rev: nextState.rev, at: updatedAt });
+            const activity = { updatedAt, answers, ...(closed ? { completedAt: updatedAt } : {}) };
+            const next: Saved = { version: 1, course, checkpoint, view, transcript, activity };
+            let stored;
+            try {
+                stored = storePractice(document.plan, nextState, next);
+            } catch (error) {
+                if (!(error instanceof PracticeStorageLimit)) throw error;
+                console.warn(
+                    JSON.stringify({
+                        msg: "practice.failed",
+                        requestId: res.getHeader("x-request-id"),
+                        stage: "storage",
+                        mode: mode.data,
+                        metered: inputTokens > 0,
+                    })
+                );
+                return reject(503, "PRACTICE_SERVICE");
+            }
+            const result = await put(stored);
             if (result.error) throw result.error;
             if (!result.data.length) return reject(409, "LESSON_CONFLICT");
             committed = true;
@@ -430,6 +581,8 @@ export function classroom(services: Services) {
                     content: line.text,
                     payload: asJson({
                         engine: "practice-v2",
+                        rev: nextState.rev,
+                        kind: move.kind,
                         tutorId: tutor,
                         ...(line.author === "you"
                             ? {}
@@ -444,7 +597,12 @@ export function classroom(services: Services) {
                 }))
             );
             if (mirrored.error) console.warn("Practice transcript mirror failed");
-            res.json({ ...packet(view), id: lessonId, revision: nextState.rev });
+            res.json({
+                ...packet(view, activity),
+                id: lessonId,
+                revision: nextState.rev,
+                move: move.kind,
+            });
         } finally {
             if (!committed) {
                 try {

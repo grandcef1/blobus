@@ -15,6 +15,7 @@ interface QuizOptionButtonProps {
     text: string;
     state: QuizOptionState;
     disabled?: boolean;
+    selected?: boolean;
     onSelect: () => void;
 }
 
@@ -30,6 +31,7 @@ export function QuizOptionButton({
     text,
     state,
     disabled = false,
+    selected,
     onSelect,
 }: QuizOptionButtonProps) {
     return (
@@ -37,6 +39,8 @@ export function QuizOptionButton({
             type="button"
             onClick={onSelect}
             disabled={disabled}
+            aria-pressed={selected}
+            data-selected={selected}
             className={cn(
                 "flex min-h-11 w-full items-center gap-3 rounded-xl border bg-[#141416] px-4 py-3 text-left text-sm text-[#f0f0f5] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]",
                 STATE_STYLES[state]

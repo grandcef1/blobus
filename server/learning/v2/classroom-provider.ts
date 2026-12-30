@@ -5,6 +5,28 @@ import type { PracticeTransport } from "./practice-lesson.ts";
 
 type Turn = Parameters<PracticeTransport["generate"]>[0];
 
+// Keep upstream payloads, headers and exception messages out of route logs.
+export class PracticeFailure extends Error {
+    readonly stage;
+    readonly status;
+    constructor(
+        stage:
+            | "upstream"
+            | "envelope"
+            | "usage"
+            | "cost"
+            | "provider"
+            | "completion"
+            | "limit"
+            | "configuration",
+        status?: number
+    ) {
+        super("PRACTICE_UNAVAILABLE");
+        this.stage = stage;
+        this.status = status;
+    }
+}
+
 // Restrict each response to the fields the lesson can consume. Assessment is
 // independent of dialogue and is checked again by the engine before any credit.
 export function responseSchema(
@@ -57,10 +79,10 @@ export function responseSchema(
                 ? { ...text, pattern: "^.*[А-Яа-яЁё][А-Яа-яЁё].*$" }
                 : text
             : final
-              ? { ...text, pattern: "^[^?]+$" }
+              ? { ...text, pattern: "^[^?\\r\\n\\t]+$" }
               : prompt.study.next === null
                 ? text
-                : { ...text, pattern: "^[^?]+[?]$" };
+                : { ...text, pattern: "^[^?\\r\\n\\t]+[?]$" };
         return object({
             v: { type: "integer", enum: [2] },
             action: final
@@ -102,7 +124,7 @@ export function responseSchema(
                 : recap
                   ? text
                   : closing
-                    ? { ...text, pattern: "^[^?]+$" }
+                    ? { ...text, pattern: "^[^?\\r\\n\\t]+$" }
                     : intent === "notice"
                       ? {
                             ...text,
@@ -116,7 +138,7 @@ export function responseSchema(
                                   "^(What|How|Why|When|Where|Who|Which|Can|Could|Do|Does|Is|Are|Did|Would) [^.!?]+[?]$",
                           }
                         : intent === "open" || conversation
-                          ? { ...text, pattern: "^[^?]+[?]$" }
+                          ? { ...text, pattern: "^[^?\\r\\n\\t]+[?]$" }
                           : text;
         return object({
             v: { type: "integer", enum: [2] },
@@ -173,7 +195,11 @@ const response = z.object({
         .length(1),
 });
 async function envelope(res: Response): Promise<unknown> {
-    if (!res.ok || !res.body) throw Error("PRACTICE_UNAVAILABLE");
+    if (!res.ok) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new PracticeFailure("upstream", res.status);
+    }
+    if (!res.body) throw new PracticeFailure("envelope");
     const reader = res.body.getReader();
     const decoder = new TextDecoder("utf-8", { fatal: true });
     let body = "",
@@ -184,11 +210,38 @@ async function envelope(res: Response): Promise<unknown> {
         size += value.length;
         if (size > 65536) {
             await reader.cancel();
-            throw Error("PRACTICE_RESPONSE_LIMIT");
+            throw new PracticeFailure("limit");
         }
         body += decoder.decode(value, { stream: true });
     }
-    return JSON.parse(body + decoder.decode());
+    try {
+        return JSON.parse(body + decoder.decode());
+    } catch {
+        throw new PracticeFailure("envelope");
+    }
+}
+
+// JSON Schema permits line breaks between a greeting and a question. The
+// classroom accepts only single-line prose. Fold whitespace at the transport
+// boundary, before the same strict shape, safety and evidence checks as usual.
+// Never extract JSON from surrounding prose or remove unknown fields.
+function singleLineContent(raw: string): string {
+    if (raw.length > 8192) return raw;
+    let data;
+    try {
+        data = JSON.parse(raw);
+    } catch {
+        return raw;
+    }
+    const line = (value: string) =>
+        /(?:^|[\r\n\t\u00a0\u202f])\s*(?:system|assistant|developer)\s*:/iu.test(value)
+            ? value
+            : value.replace(/[\r\n\t\u00a0\u202f]/gu, " ");
+    if (typeof data?.speech !== "string") return raw;
+    data.speech = line(data.speech);
+    if (typeof data.assessment?.feedback === "string")
+        data.assessment.feedback = line(data.assessment.feedback);
+    return JSON.stringify(data);
 }
 
 export function classroomProvider(
@@ -203,9 +256,24 @@ export function classroomProvider(
         profile,
         async generate({ request, prepared: { generation, hint, blocked } }) {
             if (!key.trim() || blocked || generation.max_tokens !== 600)
-                throw Error("PRACTICE_UNAVAILABLE");
+                throw new PracticeFailure("configuration");
+            // ARCHITECT: Explanations clarify the task. Scaffolding supplies a cue
+            // for the pending answer, without completing the task for the learner.
+            const guidance =
+                request.study && request.command.kind === "help" && !request.study.query
+                    ? request.command.request === "explain"
+                        ? " Explain what the last question is asking and why, without suggesting an answer."
+                        : request.command.request === "scaffold"
+                          ? " Give one concrete cue for forming the reply. Do not write it for the learner."
+                          : ""
+                    : "";
             const body = JSON.stringify({
                 ...generation,
+                messages: generation.messages.map((line) =>
+                    line.role === "system" && guidance
+                        ? { ...line, content: line.content + guidance }
+                        : line
+                ),
                 model: DEFAULT_MODEL_PRIMARY,
                 stream: false,
                 reasoning: { enabled: false },
@@ -226,7 +294,7 @@ export function classroomProvider(
                     },
                 },
             });
-            if (Buffer.byteLength(body) > 32768) throw Error("PRACTICE_REQUEST_LIMIT");
+            if (Buffer.byteLength(body) > 32768) throw new PracticeFailure("limit");
             const raw = await envelope(
                 await transport(OPENROUTER_URL, {
                     method: "POST",
@@ -238,7 +306,8 @@ export function classroomProvider(
                 })
             );
             // Account even when the answer subsequently fails its contract.
-            const { usage } = z.object({ usage: usageSchema }).parse(raw);
+            const usage = z.object({ usage: usageSchema }).safeParse(raw).data?.usage;
+            if (!usage) throw new PracticeFailure("usage");
             const {
                 prompt_tokens: inputTokens,
                 completion_tokens: outputTokens,
@@ -250,11 +319,21 @@ export function classroomProvider(
                 outputTokens > 600 ||
                 Math.round(estimatedUsd * 1e9) > inputTokens * 400 + outputTokens * 1750
             ) {
-                throw Error("PRACTICE_USAGE_LIMIT");
+                throw new PracticeFailure("cost");
             }
-            const result = response.parse(raw);
+            const parsed = response.safeParse(raw);
+            if (!parsed.success) {
+                throw new PracticeFailure(
+                    parsed.error.issues.some(
+                        (i) => i.path[0] === "provider" || i.path[0] === "model"
+                    )
+                        ? "provider"
+                        : "completion"
+                );
+            }
+            const result = parsed.data;
             return {
-                raw: result.choices[0].message.content,
+                raw: singleLineContent(result.choices[0].message.content),
                 meter: { inputTokens, outputTokens, estimatedUsd },
             };
         },

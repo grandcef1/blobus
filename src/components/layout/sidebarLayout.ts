@@ -1,15 +1,5 @@
-// ARCHITECT: геометрия и пружина сайдбара лежат отдельным модулем: ширину читает и остров, и отступ контента в
-// AppLayout, а файл компонента по правилу fast-refresh не экспортирует ничего, кроме самого компонента.
-// ARCHITECT: одна пружина на оба движения (ширина острова и отступ main) — разные кривые разъезжали бы кромку
-// панели относительно сайдбара, и переход выглядел бы дёрганым.
-
-/** Имя CSS-переменной с шириной острова: значение в px, читает полоса сцены (StageProgress) на desktop. */
+/** Keep the main column and the navigation aligned throughout the transition. */
 export const SIDEBAR_WIDTH_VAR = "--sidebar-width";
-/** Ширина раскрытого острова. */
-export const SIDEBAR_WIDTH_EXPANDED = 300;
-/** Ширина свёрнутого острова. */
-export const SIDEBAR_WIDTH_COLLAPSED = 72;
-/** Воздух между кромкой острова и контентом: 8px зазор острова + 16px отступ от выступа. */
-export const SIDEBAR_CONTENT_GAP_PX = 24;
-/** Пружина раскрытия: критически задемпфированная — движение плавное, без рывка и отскока (§7.1). */
-export const SIDEBAR_MOTION = { type: "spring", stiffness: 320, damping: 34, mass: 0.9 } as const;
+export const SIDEBAR_WIDTH_EXPANDED = 256;
+export const SIDEBAR_WIDTH_COLLAPSED = 76;
+export const SIDEBAR_MOTION = { type: "spring", stiffness: 350, damping: 36, mass: 0.9 } as const;

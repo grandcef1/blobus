@@ -31,12 +31,16 @@ export function ListeningResultSummary({
 
             <div className="flex items-baseline gap-3">
                 <span className="text-3xl font-semibold tabular-nums text-[#f0f0f5]">{level}</span>
-                <span className="text-sm text-[#f0f0f5]/50">{t("listening.levelValue")}</span>
+                <span className="text-sm text-[var(--scene-muted)]">
+                    {t("listening.levelValue")}
+                </span>
             </div>
 
-            <p className="text-sm leading-[1.6] text-[#f0f0f5]/70">{t(LEVEL_DESCRIPTION_KEYS[level])}</p>
+            <p className="text-sm leading-[1.6] text-[var(--scene-muted)]">
+                {t(LEVEL_DESCRIPTION_KEYS[level])}
+            </p>
 
-            <p className="border-t border-white/5 pt-4 text-xs leading-[1.6] text-[#f0f0f5]/50">
+            <p className="border-t border-white/5 pt-4 text-xs leading-[1.6] text-[var(--scene-muted)]">
                 {t("listening.correctCount", { correct: correctCount, total })}{" "}
                 {t("listening.saved")}
             </p>

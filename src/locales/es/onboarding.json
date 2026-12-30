@@ -1,10 +1,9 @@
 {
   "welcome": {
-    "eyebrow": "Tutor de inglés con IA",
-    "title": "Inglés en diálogo, no en un libro de texto",
-    "description": "El tutor se adapta a tu objetivo y tu nivel: desde una conversación cotidiana hasta una entrevista técnica.",
-    "start": "Empezar",
-    "meta": "5 pasos · unos 10 minutos"
+    "eyebrow": "Planeta Blobus",
+    "title": "Aquí empieza la conversación",
+    "description": "Practica inglés con un tutor que se adapta a tu objetivo.",
+    "start": "Empezar"
   },
   "auth": {
     "titleRegister": "Crear una cuenta",
@@ -26,7 +25,6 @@
     "subtitle": "La constancia importa más que la intensidad: elige un ritmo que puedas mantener.",
     "frequencyTitle": "Frecuencia de las clases",
     "durationTitle": "Duración de la clase",
-    "start": "Empezar a aprender",
     "frequency": {
       "daily": {
         "label": "Cada día",
@@ -66,7 +64,7 @@
   },
   "lesson": {
     "title": "Todo listo para tu primera clase",
-    "subtitle": "La sesión se abre enseguida: el tutor empieza con el tema de tu objetivo.",
+    "subtitle": "Elige un tema y tu tutor te hará la primera pregunta.",
     "goalLabel": "Objetivo",
     "goalNotSelected": "sin elegir",
     "levelLabel": "Nivel de la prueba",
@@ -96,6 +94,29 @@
   "shell": {
     "back": "Atrás",
     "next": "Continuar",
-    "step": "Paso {{step}} de {{total}}"
+    "step": "Paso {{step}} de {{total}}",
+    "language": "Idioma de la interfaz",
+    "progress": "Progreso de la configuración",
+    "navigation": "Navegación entre pasos",
+    "starting": "Abriendo tu clase…",
+    "startError": "No se pudo abrir la clase. Tus elecciones están guardadas. Inténtalo de nuevo."
+  },
+  "modes": {
+    "interview": {
+      "title": "Entrevistas",
+      "description": "Preguntas sobre tu experiencia y vocabulario profesional."
+    },
+    "speaking": {
+      "title": "Conversación",
+      "description": "Diálogos para expresar tus propias ideas."
+    },
+    "grammar": {
+      "title": "Gramática",
+      "description": "Reglas y ejemplos para poner en práctica."
+    },
+    "general": {
+      "title": "Inglés general",
+      "description": "Inglés para situaciones cotidianas y viajes."
+    }
   }
 }

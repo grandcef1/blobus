@@ -1,0 +1,70 @@
+.scene-vocabulary {
+    max-width: 62rem;
+    margin-inline: auto;
+    container-type: inline-size;
+}
+.vocabulary-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin-bottom: 24px;
+}
+.vocabulary-search svg {
+    position: absolute;
+    left: 18px;
+    color: var(--scene-faint);
+    pointer-events: none;
+}
+.vocabulary-search input {
+    width: 100%;
+    padding: 14px 18px 14px 48px;
+    font-size: 1rem;
+    border-radius: var(--scene-control);
+    background-color: var(--scene-surface);
+    border: 1px solid var(--scene-line);
+}
+.vocabulary-list article {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr);
+    gap: 8px 32px;
+    padding: 24px 12px;
+    border-bottom: 1px solid var(--scene-line);
+    line-height: 1.55;
+}
+.vocabulary-list article[aria-current] {
+    padding-inline: 20px;
+    background: var(--scene-raised);
+    border-radius: var(--scene-control);
+    border-color: transparent;
+    scroll-margin: 16px;
+}
+.vocabulary-list article > :only-child {
+    grid-column: 1/-1;
+}
+.vocabulary-list h3 {
+    font-size: 1.25rem;
+    font-weight: 550;
+    letter-spacing: -0.015em;
+    line-height: 1.3;
+}
+.vocabulary-list p:first-child {
+    white-space: pre-line;
+}
+.vocabulary-list p:not(:first-child) {
+    margin-top: 6px;
+    font-size: 0.9375rem;
+    color: var(--scene-muted);
+}
+@container (max-width: 580px) {
+    .vocabulary-list article {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 20px 4px;
+        gap: 14px;
+    }
+    .vocabulary-list article[aria-current] {
+        padding-inline: 16px;
+    }
+    .vocabulary-list p:not(:first-child) {
+        margin-top: 2px;
+    }
+}

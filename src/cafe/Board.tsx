@@ -11,17 +11,7 @@ interface BoardProps {
     send: (action: Action) => void;
 }
 
-const groups = [
-    "studied",
-    "explained",
-    "independent",
-    "assisted",
-    "selfCorrection",
-    "repetition",
-    "revisit",
-] as const;
-
-function material(board: Material, t: Labels, locale: Locale, facts?: string[]) {
+function material(board: Material, t: Labels, locale: Locale) {
     switch (board.kind) {
         case "ExplanationBoard":
             return <div lang={locale}>{board.text}</div>;
@@ -49,49 +39,22 @@ function material(board: Material, t: Labels, locale: Locale, facts?: string[]) 
                     <div lang={locale}>{board.hint}</div>
                 </>
             );
-        case "LessonSummary": {
-            const observations = board.observations;
-            const summary = board.facts ?? facts;
-            return (
-                <>
-                    <small>{t[board.reason]}</small>
-                    {summary?.length ? (
-                        summary.map((fact, i) => (
-                            <p lang={locale} key={i}>
-                                {fact}
-                            </p>
-                        ))
-                    ) : (
-                        <>
-                            {board.checkedAnswers !== undefined && (
-                                <p>
-                                    {t.checked} · {board.checkedAnswers}
-                                </p>
-                            )}
-                            {groups.map((key) =>
-                                observations?.[key].length ? (
-                                    <p key={key}>
-                                        {t[key]} · {observations[key].join(" · ")}
-                                    </p>
-                                ) : null
-                            )}
-                            {(observations?.corrected ?? board.review).map((b, i) => (
-                                <div key={i}>{material(b, t, locale)}</div>
-                            ))}
-                        </>
-                    )}
-                </>
-            );
-        }
+        case "LessonSummary":
+            return null;
     }
 }
 
 export function Board({ view, lang, locale, t, busy, send }: BoardProps) {
-    const { gap, facts, result } = view;
+    const { gap, result } = view;
     const boards = result.stage.boards.filter((b) => !gap || b.kind !== "RetryBoard");
     if (!gap && !boards.length) return null;
     return (
-        <section aria-label={t.board} aria-live="polite" aria-atomic="true">
+        <section
+            className="lesson-board"
+            aria-label={t.board}
+            aria-live="polite"
+            aria-atomic="true"
+        >
             {gap && (
                 <>
                     <div lang="en" className="gap-line">
@@ -131,7 +94,7 @@ export function Board({ view, lang, locale, t, busy, send }: BoardProps) {
             )}
             {boards.map((b) => (
                 <div data-board={b.kind} key={b.kind}>
-                    {material(b, t, locale, facts)}
+                    {material(b, t, locale)}
                 </div>
             ))}
         </section>

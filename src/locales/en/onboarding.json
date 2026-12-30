@@ -1,10 +1,9 @@
 {
   "welcome": {
-    "eyebrow": "AI English tutor",
-    "title": "English through dialogue, not a textbook",
-    "description": "The tutor adapts to your goal and level: from everyday conversation to a technical interview.",
-    "start": "Get started",
-    "meta": "5 steps · about 10 minutes"
+    "eyebrow": "Planet Blobus",
+    "title": "A conversation starts here",
+    "description": "Practise English with a tutor who fits your goal.",
+    "start": "Get started"
   },
   "auth": {
     "titleRegister": "Create an account",
@@ -26,7 +25,6 @@
     "subtitle": "Consistency matters more than intensity: pick a pace you can keep.",
     "frequencyTitle": "Lesson frequency",
     "durationTitle": "Lesson length",
-    "start": "Start learning",
     "frequency": {
       "daily": {
         "label": "Every day",
@@ -66,7 +64,7 @@
   },
   "lesson": {
     "title": "Everything is ready for your first lesson",
-    "subtitle": "The session opens right away: the tutor starts with the topic of your goal.",
+    "subtitle": "Choose a topic and your tutor will ask the first question.",
     "goalLabel": "Goal",
     "goalNotSelected": "not selected",
     "levelLabel": "Level from the test",
@@ -96,6 +94,29 @@
   "shell": {
     "back": "Back",
     "next": "Continue",
-    "step": "Step {{step}} of {{total}}"
+    "step": "Step {{step}} of {{total}}",
+    "language": "Interface language",
+    "progress": "Setup progress",
+    "navigation": "Step navigation",
+    "starting": "Opening your lesson…",
+    "startError": "Could not open the lesson. Your choices are saved. Try again."
+  },
+  "modes": {
+    "interview": {
+      "title": "Interview practice",
+      "description": "Questions about your experience and professional vocabulary."
+    },
+    "speaking": {
+      "title": "Speaking practice",
+      "description": "Conversations to help you express your own thoughts."
+    },
+    "grammar": {
+      "title": "Grammar",
+      "description": "Rules and examples you can put into practice."
+    },
+    "general": {
+      "title": "General English",
+      "description": "English for everyday situations and travel."
+    }
   }
 }

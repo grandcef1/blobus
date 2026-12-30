@@ -1,0 +1,44 @@
+{
+  "eyebrow": "Blobus support",
+  "title": "How can we help?",
+  "description": "How lessons work, where to find your information and what to do when something goes wrong.",
+  "links": {
+    "label": "Useful sections",
+    "sessions": "My sessions",
+    "settings": "Settings",
+    "billing": "Subscription"
+  },
+  "faqTitle": "Common questions",
+  "contactTitle": "Let’s work it out",
+  "contactDescription": "Can’t find an answer here? Write to the Blobus team about access, your plan or the app.",
+  "contactAction": "Write an email",
+  "emailNote": "Your email app will open. Nothing is sent automatically. In-app support tickets are not available yet.",
+  "messageTitle": "What to include",
+  "messageHint": "Describe what happened and what you expected. Include the screen name, error time, device and browser. Do not send passwords or payment details.",
+  "faq": {
+    "start": {
+      "question": "How do I start a new lesson?",
+      "answer": "Open My sessions and start a new session. Choose a tutor and a practice mode, then reply in the conversation. For interview practice, enter the job you are preparing for."
+    },
+    "history": {
+      "question": "Where can I find previous sessions?",
+      "answer": "Your sessions are listed in My sessions. Open a session to return to its conversation. During a lesson, a separate history button opens the message history."
+    },
+    "settings": {
+      "question": "How do I change explanations and audio?",
+      "answer": "Open Settings. You can choose the interface language and explanation language separately. You can also enable or disable spoken responses. If you cannot hear audio, check your device volume and browser permissions."
+    },
+    "limits": {
+      "question": "Where can I see my plan and limits?",
+      "answer": "Subscription shows your current plan and its limits for new lessons and messages. Both daily and monthly limits apply to new lessons. Payments and plan changes are not available in the app yet; contact support with questions."
+    },
+    "account": {
+      "question": "What if I cannot sign in?",
+      "answer": "Check your email address and the sign-in method you used when registering. To reset a password, choose Forgot password? on the sign-in screen. If the email does not arrive, check your spam folder. You can email us for help with access."
+    },
+    "error": {
+      "question": "What if the tutor does not respond?",
+      "answer": "Check your internet connection and the error message on screen. Use the retry action if one is available. If the problem continues, email support with the practice mode, time and error text. Leave personal details from the conversation out of your email."
+    }
+  }
+}

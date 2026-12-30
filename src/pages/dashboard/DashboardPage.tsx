@@ -1,15 +1,8 @@
-// ARCHITECT: «Обзор» — стартовая страница приложения. Все показатели приходят одной сводкой GET /api/progress:
-// выдуманных метрик (минуты практики, достижения, прогресс по режимам) в схеме нет, поэтому экран их не
-// показывает — вместо них счётчики сессий, сообщений и слов плюс честная недельная активность.
-// ARCHITECT: сводку читает общий хук useProgress: те же данные нужны профилю, а скелетон здесь — настоящее
-// состояние загрузки, а не декорация.
-// ARCHITECT: payload приходит от API и может быть частичным (старый API, отдельные поля): каждая коллекция
-// проверяется Array.isArray, числа — typeof. Отсутствие поля даёт мягкий фолбэк, а не падение в
-// RouteErrorBoundary — именно так прод терял «Обзор».
-// ARCHITECT: ошибка запроса показывает ErrorState с повтором: бесконечный скелетон скрывал бы и 500, и 401.
-
-import { motion } from "framer-motion";
+import type { CSSProperties } from "react";
+import { primaryTutor, preview } from "@/live/profiles";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
+import { ArrowUpRight } from "lucide-react";
 import { SectionFrame } from "@/components/shared/SectionFrame";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { useProgress } from "@/hooks/useProgress";
@@ -19,13 +12,14 @@ import { ListeningPromptCard } from "./ListeningPromptCard";
 import { MetricsRow } from "./MetricsRow";
 import { ProgressSection } from "./ProgressSection";
 import { RecentLessonsSection } from "./RecentLessonsSection";
+import "./overview.css";
 
 export function DashboardPage() {
     const { t } = useTranslation("dashboard");
     const { t: tCommon } = useTranslation("common");
     const { progress, isLoading, isError, refetch } = useProgress();
 
-    if (isError) {
+    if (isError)
         return (
             <SectionFrame>
                 <div className="mx-auto max-w-6xl">
@@ -38,44 +32,44 @@ export function DashboardPage() {
                 </div>
             </SectionFrame>
         );
-    }
 
     if (isLoading || progress === null) return <OverviewSkeleton />;
 
-    // ARCHITECT: частичный payload старого API не должен ломать рендер: коллекции и числа приводятся к фолбэкам
-    // здесь, у самого потребителя, — тип DTO этого не гарантирует для ответа, пришедшего из сети.
-    const recentSessions = Array.isArray(progress.recentSessions) ? progress.recentSessions : [];
-    const weeklyActivity = Array.isArray(progress.weeklyActivity) ? progress.weeklyActivity : [];
-    const level = typeof progress.level === "string" ? progress.level : null;
-    const score = typeof progress.score === "number" ? progress.score : null;
+    const sessions = Array.isArray(progress.recentSessions) ? progress.recentSessions : [];
+    const { study } = progress;
+    const review = study?.review;
+    const tutorId = primaryTutor(study?.resume?.tutorId ?? sessions[0]?.tutorId);
 
     return (
         <SectionFrame>
-            <div className="mx-auto max-w-6xl">
-                <motion.header
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.2 }}
-                    className="mb-5"
-                >
-                    <h1 className="text-xl font-semibold text-[#f0f0f5]">{t("overview.title")}</h1>
-                    <p className="mt-1 text-sm text-[#f0f0f5]/50">{t("overview.subtitle")}</p>
-                </motion.header>
-
-                <div className="space-y-4">
-                    <ContinueLearningCard session={recentSessions[0] ?? null} progress={progress} />
-                    <MetricsRow progress={progress} />
-                    <ListeningPromptCard />
-
-                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                        <ProgressSection
-                            weeklyActivity={weeklyActivity}
-                            level={level}
-                            score={score}
-                        />
-                        <RecentLessonsSection sessions={recentSessions} />
-                    </div>
+            <div
+                className="study-overview"
+                data-tutor={tutorId}
+                style={{ "--scene-accent": preview[tutorId][0] } as CSSProperties}
+            >
+                <header className="study-heading">
+                    <h1>{t("overview.title")}</h1>
+                </header>
+                <div className="study-lead">
+                    <ContinueLearningCard session={study?.resume ?? null} tutorId={tutorId} />
+                    {study && <MetricsRow study={study} />}
                 </div>
+
+                <ProgressSection days={study?.days} onRetry={() => void refetch()} />
+                <RecentLessonsSection sessions={sessions} />
+                {review && (
+                    <section className="study-note">
+                        <div>
+                            <h2>{t("overview.review")}</h2>
+                            <p>{review.term}</p>
+                        </div>
+                        <Link to={`/app/vocabulary?word=${encodeURIComponent(review.id)}`}>
+                            {t("overview.openWord")}
+                            <ArrowUpRight aria-hidden="true" size={17} />
+                        </Link>
+                    </section>
+                )}
+                <ListeningPromptCard />
             </div>
         </SectionFrame>
     );

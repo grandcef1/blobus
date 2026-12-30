@@ -21,6 +21,10 @@ export type ErrorCode =
     | "LESSON_CONFLICT"
     | "NO_OFFER"
     | "CHAT_COOLDOWN"
+    | "PRACTICE_PLACEMENT_REQUIRED"
+    | "PRACTICE_BUSY"
+    | "PRACTICE_SERVICE"
+    | "PRACTICE_UNCONFIRMED"
     | "INTERNAL";
 
 export interface ErrorEnvelope {
@@ -56,6 +60,10 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
     // ARCHITECT: пауза за грубость: отдельный код нужен клиенту, чтобы показать отсчёт, а не общую ошибку
     // лимита. Текст безопасный и без деталей сессии (§16.11).
     CHAT_COOLDOWN: "Chat is paused",
+    PRACTICE_PLACEMENT_REQUIRED: "Complete placement before starting a lesson",
+    PRACTICE_BUSY: "Lesson temporarily unavailable",
+    PRACTICE_SERVICE: "Lesson service unavailable",
+    PRACTICE_UNCONFIRMED: "Lesson update could not be confirmed",
     INTERNAL: "Internal server error",
 };
 

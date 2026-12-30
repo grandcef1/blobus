@@ -54,7 +54,7 @@ export function VocabularyReview({ queue, isLoading, onReviewed, onExit }: Vocab
                 <button
                     type="button"
                     onClick={onExit}
-                    className="mt-4 rounded-xl bg-[#f0f0f5] px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-[#f0f0f5]/90"
+                    className="mt-4 min-h-11 rounded-full bg-[#f0f0f5] px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-[#f0f0f5]/90"
                 >
                     {tCommon("actions.close")}
                 </button>
@@ -82,23 +82,23 @@ export function VocabularyReview({ queue, isLoading, onReviewed, onExit }: Vocab
     return (
         <div className="rounded-2xl bg-[#111113] p-4">
             <div className="mb-3 flex items-center justify-between gap-3">
-                <p className="text-xs tabular-nums text-[#f0f0f5]/50">
+                <p className="text-sm tabular-nums text-[#f0f0f5]/50">
                     {t("vocabulary.review.due", { count: remaining })}
                 </p>
                 <button
                     type="button"
                     onClick={onExit}
-                    className="text-xs text-[#f0f0f5]/50 transition-colors hover:text-[#f0f0f5]/80"
+                    className="min-h-11 px-2 text-sm text-[#f0f0f5]/50 transition-colors hover:text-[#f0f0f5]/80"
                 >
                     {tCommon("actions.close")}
                 </button>
             </div>
 
-            <article className="rounded-xl bg-[#141416] p-4">
-                <p className="text-[11px] uppercase tracking-wider text-[#f0f0f5]/40">
+            <article key={current.id} className="border-t border-white/10 py-5">
+                <p className="text-xs uppercase tracking-wider text-[#f0f0f5]/40">
                     {t("vocabulary.review.label")}
                 </p>
-                <p className="mt-2 text-[15px] leading-[1.6] text-[#f0f0f5]/90">
+                <p className="mt-2 text-xl leading-[1.6] text-[#f0f0f5]/90">
                     {current.task.prompt}
                 </p>
 
@@ -132,7 +132,7 @@ export function VocabularyReview({ queue, isLoading, onReviewed, onExit }: Vocab
                     type="button"
                     onClick={next}
                     disabled={busy}
-                    className="mt-3 w-full rounded-xl bg-[#f0f0f5] px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-[#f0f0f5]/90 disabled:opacity-40"
+                    className="mt-3 min-h-11 w-full rounded-full bg-[#f0f0f5] px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-[#f0f0f5]/90 disabled:opacity-40"
                 >
                     {t("vocabulary.review.next")}
                 </button>
@@ -140,4 +140,3 @@ export function VocabularyReview({ queue, isLoading, onReviewed, onExit }: Vocab
         </div>
     );
 }
-

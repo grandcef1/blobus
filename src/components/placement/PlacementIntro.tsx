@@ -47,7 +47,7 @@ export function PlacementIntro({
             />
 
             <StepCard>
-                <ul className="flex flex-col gap-3 text-sm leading-[1.6] text-[#f0f0f5]/70">
+                <ul className="flex flex-col gap-3 text-sm leading-[1.6] text-[var(--scene-muted)]">
                     {INTRO_POINTS.map((point) => (
                         <li key={point} className="flex gap-3">
                             <span

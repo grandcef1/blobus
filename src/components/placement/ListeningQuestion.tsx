@@ -63,7 +63,7 @@ export function ListeningQuestion({
     return (
         <div className="mt-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs tabular-nums text-[#f0f0f5]/50">
+                <p className="text-xs tabular-nums text-[var(--scene-muted)]">
                     {t("test.question", { number, total })}
                 </p>
 
@@ -100,7 +100,9 @@ export function ListeningQuestion({
                         }}
                         className="overflow-hidden"
                     >
-                        <p className="mt-3 text-xs text-[#f0f0f5]/40">{t("listening.playFirst")}</p>
+                        <p className="mt-3 text-xs text-[var(--scene-muted)]">
+                            {t("listening.playFirst")}
+                        </p>
                     </motion.div>
                 )}
             </AnimatePresence>

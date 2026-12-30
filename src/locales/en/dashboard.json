@@ -29,34 +29,44 @@
   },
   "overview": {
     "title": "Overview",
-    "subtitle": "Progress by mode and recent lessons",
-    "continueLearning": "Continue learning",
     "continue": {
-      "meta": "Sessions: {{sessions}} · messages: {{messages}}",
-      "emptyTitle": "Nothing started yet",
-      "emptyAction": "Start the first session",
-      "emptyHint": "Pick a tutor and a mode — the chat opens right away."
+      "new": "New lesson",
+      "hint": "Choose a mode and a tutor.",
+      "start": "Start a lesson",
+      "resume": "Continue"
     },
     "metrics": {
-      "sessions": "Sessions",
-      "messages": "Messages",
-      "words": "Words in vocabulary",
-      "streak": "Day streak"
+      "period": "All time",
+      "completed": "Completed lessons",
+      "days": "Active days",
+      "messages": "Learner messages"
     },
     "activity": {
-      "title": "This week",
-      "day": "{{day}}: {{count}} messages",
-      "level": "Level from the test",
-      "levelUnknown": "not checked",
-      "score": "score {{score}}"
+      "title": "Weekly activity",
+      "month": "Activity over 30 days",
+      "weekButton": "7 days",
+      "monthButton": "30 days",
+      "period": "Time range",
+      "day": "{{date}} · messages {{messages}}",
+      "summary": "Messages in period {{messages}} · active days {{days}}",
+      "empty": "You haven’t sent any messages during this period.",
+      "inspect": "Messages by day. Use the arrow keys to select a date.",
+      "definition": "An active day is a day with at least one accepted reply in your local time. For older chats, we count saved learner messages and exclude recognized commands.",
+      "unavailable": "Lesson statistics are unavailable.",
+      "retry": "Refresh"
     },
     "recent": {
       "title": "Recent lessons",
-      "viewAll": "View all",
-      "empty": "No sessions yet"
+      "viewAll": "Full history",
+      "empty": "No sessions yet",
+      "active": "In progress",
+      "completed": "Completed",
+      "abandoned": "Stopped"
     },
+    "review": "What to review",
+    "openWord": "View in vocabulary",
     "listening": {
-      "title": "Listening not checked",
+      "title": "Listening check",
       "description": "Six short listening tasks. Two plays per task.",
       "action": "Check"
     }
@@ -66,22 +76,25 @@
       "error": "Could not create the session",
       "noPlacement": "Take the level test first"
     },
-    "title": "Sessions",
-    "subtitle": "Dialogues with your tutor, newest first",
+    "title": "Lesson history",
+    "subtitle": "Sessions by creation date, newest first",
     "card": {
       "completed": "Completed",
       "inProgress": "In progress",
       "lessonsProgress": "{{completed}} of {{total}}",
-      "level": "Level {{level}}",
-      "levelUnknown": "No level set",
       "tutorFallback": "Tutor"
     },
     "notFound": {
       "title": "Session not found",
       "action": "All sessions"
-    }
+    },
+    "search": "Title, tutor or mode",
+    "clear": "Clear search",
+    "noResults": "No matches in the sessions shown.",
+    "loadMore": "Show earlier sessions"
   },
   "profile": {
+    "assessment": "Test result",
     "title": "Profile",
     "avatar": {
       "alt": "Profile photo",
@@ -114,13 +127,7 @@
       "words": "Total words"
     },
     "skills": {
-      "title": "Level by skill",
-      "overall": "Overall",
-      "listening": "Listening",
-      "notChecked": "not checked",
-      "levelHint": "The level comes from the 30-question test.",
-      "score": "Test score: {{score}} of 100",
-      "listeningHint": "A listening check — the card sits in Overview."
+      "score": "Test score: {{score}} of 100"
     }
   },
   "settings": {
@@ -154,7 +161,7 @@
   },
   "vocabulary": {
     "title": "Vocabulary",
-    "count": "{{total}} words in your collection",
+    "count": "Words in your collection · {{total}}",
     "review": {
       "done": "That's all for today",
       "due": "Due for review: {{count}}",

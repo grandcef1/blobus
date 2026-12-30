@@ -9,7 +9,6 @@
 import { Link, useNavigate } from "react-router-dom";
 import { LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { MOCK_PROFILE_USER } from "@/api/mocks/profile";
 import { UserAvatar } from "@/components/shared/UserAvatar";
 import { useProfile } from "@/hooks/useProfile";
 import { useAuthStore } from "@/store/auth";
@@ -79,8 +78,8 @@ export function SidebarProfileCard({ isCollapsed }: SidebarProfileCardProps) {
                     <span className="block truncate text-sm font-medium text-[#f0f0f5]">
                         {displayName}
                     </span>
-                    <span className="block truncate text-xs text-[#f0f0f5]/40">
-                        {MOCK_PROFILE_USER.planLabel}
+                    <span className="block truncate text-xs text-[var(--scene-muted)]">
+                        {t("shell.profile")}
                     </span>
                 </span>
             </Link>
@@ -90,7 +89,7 @@ export function SidebarProfileCard({ isCollapsed }: SidebarProfileCardProps) {
                 aria-label={t("shell.signOut")}
                 onClick={handleSignOut}
                 className={cn(
-                    "flex size-11 shrink-0 items-center justify-center rounded-xl text-[#f0f0f5]/30 transition-colors hover:bg-[#1a1a1c] hover:text-[#f0f0f5]/60",
+                    "flex size-11 shrink-0 items-center justify-center rounded-xl text-[var(--scene-muted)] transition-colors hover:bg-[#1a1a1c] hover:text-[#f0f0f5]/60",
                     SIDEBAR_FOCUS_RING
                 )}
             >

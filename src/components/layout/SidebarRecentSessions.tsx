@@ -20,7 +20,7 @@ interface SidebarRecentSessionsProps {
 const RECENT_SESSIONS_LIMIT = 5;
 
 export function SidebarRecentSessions({ isCollapsed }: SidebarRecentSessionsProps) {
-    const { t } = useTranslation("dashboard");
+    const { t, i18n } = useTranslation("dashboard");
     const { pathname } = useLocation();
     const result = useSessions();
 
@@ -38,22 +38,19 @@ export function SidebarRecentSessions({ isCollapsed }: SidebarRecentSessionsProp
               }))
             : result.sessions.slice(0, RECENT_SESSIONS_LIMIT).map((summary) => ({
                   id: summary.id,
-                  title: getSessionTitle(summary, t),
+                  title: getSessionTitle(summary, t, i18n.language),
                   tutorId: summary.tutorId,
               }));
 
     return (
-        <section
-            className="mt-5 flex min-h-0 flex-1 flex-col"
-            aria-labelledby="sidebar-recent-title"
-        >
+        <section className="scene-recent mt-5 flex flex-col" aria-labelledby="sidebar-recent-title">
             <p
                 id="sidebar-recent-title"
                 className="mb-2 shrink-0 px-3 text-[11px] font-medium uppercase tracking-wider text-[#f0f0f5]/30"
             >
                 {t("nav.recentSessions")}
             </p>
-            <div className="thin-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto pb-2">
+            <div className="space-y-0.5 pb-2">
                 {rows.map((row) => {
                     const isActive = pathname === `/app/chat/${row.id}`;
 
@@ -61,6 +58,7 @@ export function SidebarRecentSessions({ isCollapsed }: SidebarRecentSessionsProp
                         <Link
                             key={row.id}
                             to={`/app/chat/${row.id}`}
+                            aria-current={isActive ? "page" : undefined}
                             className={cn(
                                 "flex min-h-11 items-center gap-2.5 rounded-lg px-3 transition-colors",
                                 SIDEBAR_FOCUS_RING,
@@ -69,7 +67,7 @@ export function SidebarRecentSessions({ isCollapsed }: SidebarRecentSessionsProp
                                     : "text-[#f0f0f5]/40 hover:bg-[#141416] hover:text-[#f0f0f5]/70"
                             )}
                         >
-                            <BlobatarAvatar id={row.tutorId} className="size-6 bg-white/5" />
+                            <BlobatarAvatar id={row.tutorId} className="size-7 bg-transparent" />
                             <span className="truncate text-[13px]">{row.title}</span>
                         </Link>
                     );

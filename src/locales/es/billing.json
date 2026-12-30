@@ -107,5 +107,22 @@
     "failPaymentOff": "El próximo pago se realizará",
     "reset": "Restablecer la mock db",
     "resetDone": "Mock db de la suscripción restablecida"
+  },
+  "account": {
+    "eyebrow": "Plan y acceso",
+    "description": "Consulta cuántas clases puedes empezar y cuántos mensajes puedes enviar.",
+    "loading": "Cargando tu plan actual…",
+    "catalogPrice": "{{price}} al mes según el catálogo",
+    "dailyLessons": "Lecciones nuevas al día",
+    "monthlyLessons": "Lecciones nuevas al mes",
+    "dailyMessages": "Mensajes al día",
+    "limitsNote": "Se aplican tanto el límite diario como el mensual. El saldo de clases y mensajes aún no está disponible.",
+    "compare": "Comparar límites",
+    "limit": "Límite",
+    "monthlyPrice": "Precio mensual, USD",
+    "contactTitle": "¿Tienes dudas sobre tu plan?",
+    "unavailable": "Los pagos, los cambios de plan y el historial de pagos aún no están disponibles en la aplicación. Escribe a soporte si tienes preguntas sobre el acceso o tu plan.",
+    "emailNote": "El enlace abre tu aplicación de correo. Tú envías el mensaje.",
+    "contact": "Escribir a soporte"
   }
 }

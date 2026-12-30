@@ -1,7 +1,7 @@
 {
   "intro": {
     "title": "Definamos tu nivel",
-    "subtitle": "Forma fija: treinta preguntas, la misma dificultad para todos. Nivel según el MCER, puntuación de 0 a 100.",
+    "subtitle": "Responde a 30 preguntas para conocer tu nivel del MCER y tu puntuación sobre 100.",
     "points": {
       "questions": "Treinta preguntas: cinco por cada nivel del MCER, de A1 a C2.",
       "duration": "Unos diez minutos a un ritmo tranquilo.",
@@ -25,11 +25,11 @@
     "resultLevel": "Nivel de comprensión auditiva: {{level}}",
     "levelValue": "nivel de comprensión auditiva",
     "correctCount": "Respuestas correctas: {{correct}} de {{total}}.",
-    "saved": "El nivel se guarda en tu perfil y se usará en la próxima sesión."
+    "saved": "El resultado se conserva hasta que recargues la página y no cambia tu nivel general."
   },
   "result": {
     "title": "Nivel definido",
-    "subtitle": "El nivel aparecerá en el resumen antes de la primera lección y en tu perfil.",
+    "subtitle": "Tu tutor usará el resultado para elegir los ejercicios.",
     "score": "de 100 · nivel {{level}}"
   },
   "levels": {

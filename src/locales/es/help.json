@@ -1,0 +1,44 @@
+{
+  "eyebrow": "Soporte de Blobus",
+  "title": "¿En qué podemos ayudarte?",
+  "description": "Cómo funcionan las lecciones, dónde encontrar tus datos y qué hacer si algo falla.",
+  "links": {
+    "label": "Secciones útiles",
+    "sessions": "Mis sesiones",
+    "settings": "Ajustes",
+    "billing": "Suscripción"
+  },
+  "faqTitle": "Preguntas frecuentes",
+  "contactTitle": "Vamos a resolverlo",
+  "contactDescription": "¿No encuentras la respuesta? Escribe al equipo de Blobus sobre el acceso, tu plan o la aplicación.",
+  "contactAction": "Escribir un correo",
+  "emailNote": "Se abrirá tu aplicación de correo. No se envía nada automáticamente. Las solicitudes de soporte dentro de la aplicación aún no están disponibles.",
+  "messageTitle": "Qué incluir en el mensaje",
+  "messageHint": "Describe qué ocurrió y qué esperabas. Indica la pantalla, la hora del error, el dispositivo y el navegador. No envíes contraseñas ni datos de pago.",
+  "faq": {
+    "start": {
+      "question": "¿Cómo empiezo una nueva lección?",
+      "answer": "Abre Mis sesiones e inicia una sesión nueva. Elige un tutor y un modo de práctica, y responde en la conversación. Para practicar una entrevista, indica el puesto para el que te preparas."
+    },
+    "history": {
+      "question": "¿Dónde encuentro mis sesiones anteriores?",
+      "answer": "Tus sesiones aparecen en Mis sesiones. Abre una para volver a su conversación. Durante una lección, un botón de historial permite consultar los mensajes."
+    },
+    "settings": {
+      "question": "¿Cómo cambio el idioma de las explicaciones y el audio?",
+      "answer": "Abre Ajustes. Puedes elegir por separado el idioma de la interfaz y el de las explicaciones. También puedes activar o desactivar las respuestas habladas. Si no oyes el audio, comprueba el volumen del dispositivo y los permisos del navegador."
+    },
+    "limits": {
+      "question": "¿Dónde veo mi plan y sus límites?",
+      "answer": "Suscripción muestra tu plan actual y los límites de lecciones nuevas y mensajes. Las lecciones nuevas tienen límites diarios y mensuales. Los pagos y los cambios de plan aún no están disponibles en la aplicación; escribe a soporte si tienes dudas."
+    },
+    "account": {
+      "question": "¿Qué hago si no puedo iniciar sesión?",
+      "answer": "Comprueba tu correo y el método de acceso que utilizaste al registrarte. Para restablecer la contraseña, elige ¿Olvidaste tu contraseña? en la pantalla de acceso. Si el correo no llega, revisa la carpeta de spam. Puedes escribirnos si necesitas ayuda para acceder."
+    },
+    "error": {
+      "question": "¿Qué hago si el tutor no responde?",
+      "answer": "Comprueba tu conexión a internet y el mensaje de error en pantalla. Usa la opción de reintentar si está disponible. Si el problema continúa, escribe a soporte e indica el modo de práctica, la hora y el texto del error. No incluyas detalles personales de la conversación en el correo."
+    }
+  }
+}

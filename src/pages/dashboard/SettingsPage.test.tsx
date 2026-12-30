@@ -167,7 +167,7 @@ describe("SettingsPage", () => {
         await waitFor(() => expect(soundToggle()).toHaveAttribute("aria-checked", "true"));
     });
 
-    it("4: 401 при сохранении не даёт тоста — сессию разбирает useAuthExpiry", async () => {
+    it("4: 401 при сохранении обрабатывает истечение сессии без дублирующего тоста", async () => {
         const user = userEvent.setup();
 
         updateSettingsMock.mockRejectedValue(new ApiError(401, "Unauthorized"));
@@ -177,7 +177,8 @@ describe("SettingsPage", () => {
 
         // ARCHITECT: инвалидация идёт в onSettled, то есть после обработки ошибки — это сигнал, что ветка прошла.
         await waitFor(() => expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["settings"] }));
-        expect(toastErrorMock).not.toHaveBeenCalled();
+        expect(toastErrorMock).toHaveBeenCalledExactlyOnceWith(i18n.t("errors.sessionExpired"));
+        expect(toastErrorMock).not.toHaveBeenCalledWith(i18n.t("dashboard:settings.error"));
     });
 
     it("5: во время мутации переключатель disabled, повторный клик не дублирует запрос", async () => {

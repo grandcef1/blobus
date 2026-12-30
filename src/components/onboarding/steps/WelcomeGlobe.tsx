@@ -1,153 +1,91 @@
-// ARCHITECT: купол глобуса. Геометрия вынесена в GEOMETRY: одна точка правды для линий купола.
-// Рисование — CSS keyframes по stroke-dashoffset (index.css): непрерывная волна без покадровых
-// шагов JS. Длина линии нормализована pathLength=1000, dasharray и стартовый offset — целые
-// ±1000: дробные значения давали артефакты сглаживания в WebKit.
-// ARCHITECT: на экранах уже 768px волна читается как артефакт, поэтому там купол сразу полностью
-// нарисован: те же <path> без dasharray и без слоя анимации. Статичный вариант — значение по
-// умолчанию до гидрации (useMediaQuery отдаёт false на серверном снимке), поэтому первый кадр на
-// телефоне не запускает волну; useReducedMotion даёт тот же статичный вариант.
-// ARCHITECT: свечение — статичный дубль геометрии с одним drop-shadow; на мобильных класса
-// анимации нет и свечение видно сразу. Исключение по свечению (CONFLICT с п. 3.5 правил)
-// согласовано для welcome — единственного церемониального экрана; свечение статично и монохромно.
-// ARCHITECT: draw и drawVars дублируют друг друга осознанно: Tailwind v4 собирает произвольные
-// классы только из статического текста, поэтому числовое draw описывает замысел, а литеральные
-// классы в drawVars — то, что реально попадает в бандл.
+import { useId } from "react";
 
-import { useReducedMotion } from "framer-motion";
-import { cn } from "@/lib/utils";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
+// Orthographic projection. The pole sits just behind the horizon, so the
+// meridians spread out smoothly instead of meeting in a single bright spot.
+const radius = 694;
+const tilt = Math.PI / 8;
+const sinTilt = Math.sin(tilt);
+const cosTilt = Math.cos(tilt);
+const round = (n: number) => Number(n.toFixed(2));
 
-interface WelcomeGlobeProps {
-    className?: string;
+function meridian(angle: number) {
+    const turn = Math.atan2(Math.sin(angle) * sinTilt, Math.cos(angle));
+    const x = round(radius * Math.sin(turn));
+    const y = round(-radius * Math.cos(turn));
+    const minor = round(radius * Math.abs(Math.sin(angle)) * cosTilt);
+    return `M${x} ${y} A${radius} ${minor} ${round((turn * 180) / Math.PI - 90)} 0 ${angle > 0 ? 1 : 0} ${-x} ${-y}`;
 }
 
-interface GlobeDraw {
-    /** Направление роста линии: -1 — справа налево, 1 — слева направо. */
-    from: 1 | -1;
-    delay: number;
-    duration: number;
+function parallel(angle: number) {
+    const y = round((-radius * Math.sin(angle)) / cosTilt);
+    const x = round(Math.sqrt(radius * radius - y * y));
+    const width = round(radius * Math.cos(angle));
+    return `M${-x} ${y} A${width} ${round(width * sinTilt)} 0 0 1 ${x} ${y}`;
 }
 
-interface GlobeElement {
-    d: string;
-    strokeWidth: number;
-    opacity: number;
-    draw: GlobeDraw;
-    /** Литеральные классы CSS-переменных отрисовки: их читает Tailwind. */
-    drawVars: string;
-}
+const grid = [
+    `M0 ${-radius}V0`,
+    ...Array.from({ length: 11 }, (_, i) => {
+        const angle = ((i + 1) * Math.PI) / 24;
+        return meridian(angle) + meridian(-angle);
+    }),
+    ...Array.from({ length: 11 }, (_, i) => parallel(((i - 2) * Math.PI) / 24)),
+].join(" ");
 
-const DESKTOP_MEDIA_QUERY = "(min-width: 768px)";
-
-const GEOMETRY: GlobeElement[] = [
-    // контур купола — рост справа налево
-    {
-        d: "M 40 480 A 760 460 0 0 1 1560 480",
-        strokeWidth: 2.2,
-        opacity: 0.28,
-        draw: { from: -1, delay: 0, duration: 1600 },
-        drawVars: "[--globe-offset:-1000] [--globe-delay:0ms] [--globe-duration:1600ms]",
-    },
-    // меридианы — встречные направления
-    {
-        d: "M 180 480 A 620 460 0 0 1 1420 480",
-        strokeWidth: 1.6,
-        opacity: 0.15,
-        draw: { from: 1, delay: 200, duration: 1500 },
-        drawVars: "[--globe-offset:1000] [--globe-delay:200ms] [--globe-duration:1500ms]",
-    },
-    {
-        d: "M 400 480 A 400 460 0 0 1 1200 480",
-        strokeWidth: 1.6,
-        opacity: 0.11,
-        draw: { from: -1, delay: 350, duration: 1300 },
-        drawVars: "[--globe-offset:-1000] [--globe-delay:350ms] [--globe-duration:1300ms]",
-    },
-    // ось — поднимается снизу вверх
-    {
-        d: "M 800 20 L 800 480",
-        strokeWidth: 1.6,
-        opacity: 0.13,
-        draw: { from: -1, delay: 450, duration: 1200 },
-        drawVars: "[--globe-offset:-1000] [--globe-delay:450ms] [--globe-duration:1200ms]",
-    },
-    // параллели — чередование направлений
-    {
-        d: "M 76 340 L 1524 340",
-        strokeWidth: 1.6,
-        opacity: 0.15,
-        draw: { from: 1, delay: 600, duration: 1200 },
-        drawVars: "[--globe-offset:1000] [--globe-delay:600ms] [--globe-duration:1200ms]",
-    },
-    {
-        d: "M 197 200 L 1403 200",
-        strokeWidth: 1.6,
-        opacity: 0.12,
-        draw: { from: -1, delay: 750, duration: 1100 },
-        drawVars: "[--globe-offset:-1000] [--globe-delay:750ms] [--globe-duration:1100ms]",
-    },
-    {
-        d: "M 397 90 L 1203 90",
-        strokeWidth: 1.6,
-        opacity: 0.09,
-        draw: { from: 1, delay: 850, duration: 900 },
-        drawVars: "[--globe-offset:1000] [--globe-delay:850ms] [--globe-duration:900ms]",
-    },
-    // горизонт — завершает композицию
-    {
-        d: "M 0 479.5 L 1600 479.5",
-        strokeWidth: 2,
-        opacity: 0.25,
-        draw: { from: -1, delay: 1000, duration: 1300 },
-        drawVars: "[--globe-offset:-1000] [--globe-delay:1000ms] [--globe-duration:1300ms]",
-    },
-];
-
-const GLOW_FILTER = "[filter:drop-shadow(0_0_18px_rgba(240,240,245,0.18))]";
-
-export function WelcomeGlobe({ className }: WelcomeGlobeProps) {
-    const reduceMotion = useReducedMotion();
-    const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
-    const isStatic = !isDesktop || Boolean(reduceMotion);
-
+export function WelcomeGlobe() {
+    const id = useId();
+    const ref = (name: string) => `url(#${id}-${name})`;
     return (
-        <svg
-            viewBox="0 0 1600 480"
-            preserveAspectRatio="xMidYMax slice"
-            className={className}
-            aria-hidden="true"
-            focusable="false"
-        >
-            {GEOMETRY.map((element) => (
+        <svg viewBox="0 0 1600 720" aria-hidden="true" focusable="false" fill="none">
+            <defs>
+                <radialGradient id={`${id}-light`}>
+                    <stop stopColor="white" stopOpacity=".21" />
+                    <stop offset=".46" stopColor="white" stopOpacity=".07" />
+                    <stop offset="1" stopColor="white" stopOpacity="0" />
+                </radialGradient>
+                <radialGradient id={`${id}-atmosphere`}>
+                    <stop offset=".58" stopColor="white" stopOpacity="0" />
+                    <stop offset=".88" stopColor="white" stopOpacity=".065" />
+                    <stop offset=".98" stopColor="white" stopOpacity=".2" />
+                    <stop offset=".996" stopColor="white" stopOpacity=".43" />
+                    <stop offset="1" stopColor="white" stopOpacity=".8" />
+                </radialGradient>
+                <linearGradient id={`${id}-fade`} x1="0" y1="0" x2=".18" y2="1">
+                    <stop stopColor="white" />
+                    <stop offset=".58" stopColor="white" stopOpacity=".58" />
+                    <stop offset="1" stopColor="white" stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id={`${id}-orbit`}>
+                    <stop stopColor="white" stopOpacity=".12" />
+                    <stop offset=".65" stopColor="white" stopOpacity=".22" />
+                    <stop offset=".93" stopColor="white" stopOpacity=".61" />
+                    <stop offset="1" stopColor="white" stopOpacity=".26" />
+                </linearGradient>
+                <pattern id={`${id}-dots`} width="5" height="5" patternUnits="userSpaceOnUse">
+                    <circle cx="2.5" cy="2.5" r=".75" fill="white" fillOpacity=".15" />
+                </pattern>
+                <mask id={`${id}-mask`}>
+                    <rect width="1600" height="720" fill={ref("fade")} />
+                </mask>
+            </defs>
+            <g mask={ref("mask")}>
+                <ellipse cx="695" cy="166" rx="462" ry="148" fill={ref("light")} />
+                <g transform="rotate(-12 800 404)" stroke={ref("orbit")}>
+                    <path d="M25 404 A775 122 0 0 1 1575 404" strokeOpacity=".6" />
+                </g>
+                <g transform="translate(800 826)">
+                    <circle r={radius} fill="var(--scene-bg)" />
+                    <circle r={radius} fill={ref("atmosphere")} />
+                    <circle r={radius} fill={ref("dots")} />
+                    <path d={grid} transform="rotate(-19)" stroke="white" strokeOpacity=".31" />
+                    <circle r={radius} stroke="white" strokeOpacity=".75" strokeWidth="1.25" />
+                </g>
                 <path
-                    key={element.d}
-                    d={element.d}
-                    fill="none"
-                    stroke="#f0f0f5"
-                    strokeWidth={element.strokeWidth}
-                    strokeLinecap="round"
-                    strokeOpacity={element.opacity}
-                    pathLength={isStatic ? undefined : 1000}
-                    strokeDasharray={isStatic ? undefined : 1000}
-                    className={cn(!isStatic && "globe-line", !isStatic && element.drawVars)}
+                    d="M25 404 A775 122 0 0 0 1575 404"
+                    transform="rotate(-12 800 404)"
+                    stroke={ref("orbit")}
+                    strokeWidth="1.25"
                 />
-            ))}
-
-            {/* ARCHITECT: статичный слой свечения — та же геометрия без анимации линий. */}
-            <g
-                className={cn(GLOW_FILTER, !isStatic && "globe-glow")}
-                fill="none"
-                stroke="#f0f0f5"
-                strokeLinecap="round"
-            >
-                {GEOMETRY.map((element) => (
-                    <path
-                        key={element.d}
-                        d={element.d}
-                        strokeWidth={element.strokeWidth}
-                        strokeOpacity={element.opacity}
-                    />
-                ))}
             </g>
         </svg>
     );

@@ -1,7 +1,7 @@
 {
   "intro": {
     "title": "Find your level",
-    "subtitle": "Fixed form: thirty questions, the same difficulty for everyone. Level on the CEFR scale, score from 0 to 100.",
+    "subtitle": "Answer 30 questions to see your CEFR level and a score out of 100.",
     "points": {
       "questions": "Thirty questions: five for each CEFR level, from A1 to C2.",
       "duration": "About ten minutes at a calm pace.",
@@ -25,11 +25,11 @@
     "resultLevel": "Listening level: {{level}}",
     "levelValue": "listening level",
     "correctCount": "Correct answers: {{correct}} of {{total}}.",
-    "saved": "The level is saved in your profile and carries into the next session."
+    "saved": "This result stays until you reload the page and does not change your overall level."
   },
   "result": {
     "title": "Level set",
-    "subtitle": "The level appears in the summary before your first lesson and in your profile.",
+    "subtitle": "Your tutor will use your result to choose exercises.",
     "score": "out of 100 · level {{level}}"
   },
   "levels": {

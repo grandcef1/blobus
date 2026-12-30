@@ -5,11 +5,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import {
-    deleteSessionSummary,
-    patchSessionSummary,
-    resetSessionSummary,
-} from "@/api/sessions";
+import { deleteSessionSummary, patchSessionSummary, resetSessionSummary } from "@/api/sessions";
 import type { SessionSummaryDto, SessionSummaryPatch } from "@/api/sessions";
 import { useAuthStore } from "@/store/auth";
 import { toast } from "@/store/toast";
@@ -46,6 +42,11 @@ export function createSessionActions(context: SessionActionsContext): SessionAct
     const { sessionId, queryClient, userId, t, tCommon } = context;
     const cacheKey = ["sessions", userId] as const;
 
+    const refresh = () =>
+        Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["sessions"] }),
+            queryClient.invalidateQueries({ queryKey: ["progress", userId] }),
+        ]);
     const patchCache = (
         update: (previous: readonly SessionSummaryDto[]) => SessionSummaryDto[]
     ): void => {
@@ -79,7 +80,7 @@ export function createSessionActions(context: SessionActionsContext): SessionAct
         } catch {
             toast.error(tCommon("states.error.title"));
         } finally {
-            await queryClient.invalidateQueries({ queryKey: ["sessions"] });
+            await refresh();
         }
     };
 
@@ -101,7 +102,7 @@ export function createSessionActions(context: SessionActionsContext): SessionAct
             } catch {
                 toast.error(tCommon("states.error.title"));
             } finally {
-                await queryClient.invalidateQueries({ queryKey: ["sessions"] });
+                await refresh();
             }
         },
         remove: async () => {
@@ -122,7 +123,7 @@ export function createSessionActions(context: SessionActionsContext): SessionAct
             } catch {
                 toast.error(tCommon("states.error.title"));
             } finally {
-                await queryClient.invalidateQueries({ queryKey: ["sessions"] });
+                await refresh();
             }
         },
     };

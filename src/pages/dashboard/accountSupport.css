@@ -1,0 +1,301 @@
+.account-support-page {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: clamp(12px, 3vw, 36px) clamp(0px, 1vw, 12px) 40px;
+}
+.account-support-heading {
+    max-width: 680px;
+    margin-bottom: clamp(32px, 5vw, 56px);
+}
+.account-support-eyebrow {
+    font-size: 12px;
+    color: var(--scene-muted);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+.account-support-heading h1 {
+    font-size: var(--scene-title);
+    font-weight: 550;
+    letter-spacing: -0.045em;
+    line-height: 1.12;
+    margin: 12px 0 18px;
+}
+.account-support-heading > p:last-child {
+    color: var(--scene-muted);
+    line-height: 1.65;
+    font-size: 16px;
+    max-width: 44em;
+}
+.account-support-page h2 {
+    font-size: 22px;
+    font-weight: 550;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+}
+.account-plan {
+    display: grid;
+    grid-template-columns: 1fr 1.05fr;
+    gap: 48px;
+    align-items: center;
+    padding: 32px;
+    border: 1px solid var(--scene-line);
+    border-radius: var(--scene-radius);
+    background: var(--scene-surface);
+}
+.account-plan-name h2 {
+    font-size: clamp(32px, 4vw, 48px);
+    letter-spacing: -0.045em;
+    margin: 12px 0;
+}
+.account-plan-name > p:last-child {
+    font-size: 14px;
+    color: var(--scene-muted);
+}
+.account-plan-limits {
+    margin: 0;
+}
+.account-plan-limits > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 20px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--scene-line);
+}
+.account-plan-limits > div:last-child {
+    border-bottom: 0;
+}
+.account-plan-limits dt {
+    color: var(--scene-muted);
+    font-size: 14px;
+}
+.account-plan-limits dd {
+    font-size: 30px;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+}
+.account-support-note {
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--scene-muted);
+}
+.account-plan + .account-support-note {
+    margin: 14px 0 0;
+    max-width: 720px;
+}
+.account-plan-comparison {
+    padding-top: 40px;
+    margin-bottom: 40px;
+}
+.account-plan-comparison h2 {
+    margin-bottom: 22px;
+}
+.account-plan-comparison table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 14px;
+}
+.account-plan-comparison th,
+.account-plan-comparison td {
+    padding: 16px 12px;
+    border-bottom: 1px solid var(--scene-line);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    vertical-align: middle;
+}
+.account-plan-comparison th:first-child {
+    width: 44%;
+    text-align: left;
+    padding-left: 0;
+}
+.account-plan-comparison thead th {
+    font-weight: 550;
+    color: var(--scene-text);
+}
+.account-plan-comparison tbody th {
+    font-weight: 400;
+    color: var(--scene-muted);
+}
+.account-plan-current {
+    display: block;
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--scene-muted);
+    margin-top: 6px;
+}
+.account-support-contact {
+    border-top: 1px solid var(--scene-line);
+    padding-top: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 32px;
+}
+.account-support-contact p {
+    max-width: 680px;
+    color: var(--scene-muted);
+    margin-top: 12px;
+    font-size: 14px;
+    line-height: 1.6;
+}
+.account-support-contact .account-support-note {
+    font-size: 12px;
+}
+.account-support-action {
+    display: inline-flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: center;
+    min-height: 46px;
+    padding: 12px 18px;
+    flex-shrink: 0;
+    border-radius: var(--scene-control);
+    background: var(--scene-text);
+    color: var(--scene-ink);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color var(--scene-speed);
+}
+.account-support-action:hover {
+    background: #d7d6d2;
+}
+.account-help-shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 28px;
+    padding: 0 0 28px;
+    margin-bottom: 40px;
+    border-bottom: 1px solid var(--scene-line);
+}
+.account-help-shortcuts a {
+    display: inline-flex;
+    align-items: center;
+    gap: 20px;
+    min-height: 44px;
+    font-size: 14px;
+    color: var(--scene-text);
+    text-decoration: none;
+}
+.account-help-shortcuts a:hover {
+    color: var(--scene-accent);
+}
+.account-help-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 300px);
+    gap: clamp(32px, 5vw, 72px);
+    align-items: start;
+}
+.account-help-faq h2 {
+    margin-bottom: 24px;
+}
+.account-help-faq details {
+    border-bottom: 1px solid var(--scene-line);
+}
+.account-help-faq details:first-of-type {
+    border-top: 1px solid var(--scene-line);
+}
+.account-help-faq summary {
+    display: flex;
+    list-style: none;
+    gap: 20px;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+    min-height: 68px;
+    padding: 18px 0;
+    font-size: 15px;
+    line-height: 1.5;
+}
+.account-help-faq summary::-webkit-details-marker {
+    display: none;
+}
+.account-help-faq summary svg {
+    flex-shrink: 0;
+    color: var(--scene-muted);
+    transition: transform var(--scene-speed);
+}
+.account-help-faq details[open] summary svg {
+    transform: rotate(45deg);
+}
+.account-help-faq details p {
+    padding: 0 30px 24px 0;
+    color: var(--scene-muted);
+    font-size: 14px;
+    line-height: 1.75;
+}
+.account-help-contact {
+    background: var(--scene-surface);
+    padding: 26px;
+    border-radius: var(--scene-radius);
+}
+.account-help-contact-icon {
+    margin-bottom: 24px;
+    color: var(--scene-muted);
+}
+.account-help-contact > p {
+    font-size: 14px;
+    color: var(--scene-muted);
+    line-height: 1.65;
+    margin-top: 14px;
+}
+.account-help-contact .account-support-action {
+    margin-top: 24px;
+    width: 100%;
+}
+.account-help-contact .account-support-note,
+.account-help-contact .account-support-email {
+    font-size: 12px;
+}
+.account-support-email {
+    overflow-wrap: anywhere;
+}
+.account-help-message-hint {
+    border-top: 1px solid var(--scene-line);
+    margin-top: 24px;
+    padding-top: 20px;
+}
+.account-help-message-hint h3 {
+    font-weight: 550;
+    font-size: 14px;
+}
+.account-help-message-hint p {
+    font-size: 13px;
+    color: var(--scene-muted);
+    line-height: 1.7;
+    margin-top: 10px;
+}
+@media (max-width: 760px) {
+    .account-plan {
+        gap: 24px;
+        padding: 24px;
+        grid-template-columns: 1fr;
+    }
+    .account-plan-limits > div {
+        padding: 8px 0;
+    }
+    .account-support-contact {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 20px;
+    }
+    .account-help-layout {
+        grid-template-columns: 1fr;
+    }
+    .account-help-shortcuts {
+        margin-bottom: 32px;
+        gap: 4px 24px;
+    }
+    .account-help-contact {
+        padding: 24px;
+    }
+    .account-plan-comparison th,
+    .account-plan-comparison td {
+        padding: 14px 6px;
+        font-size: 12px;
+    }
+    .account-plan-comparison th:first-child {
+        width: 42%;
+    }
+}

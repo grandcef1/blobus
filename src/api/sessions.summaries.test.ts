@@ -86,6 +86,20 @@ describe("real-режим: fetchSessionSummaries читает ресурсный
         return import("@/api/sessions");
     }
 
+    it("сохраняет микросекунды и смещение курсора, отклоняет повтор страницы", async () => {
+        const sessions = await loadRealSummaries();
+        const cursor = { ...fixture[0], createdAt: "2026-11-18T09:00:00.123456+00:00" };
+        apiFetchMock.mockResolvedValueOnce({ sessions: [fixture[1]] });
+        expect(await sessions.fetchEarlierSessions(cursor)).toEqual([fixture[1]]);
+        expect(apiFetchMock).toHaveBeenCalledWith(
+            `/sessions?before=2026-11-18T09%3A00%3A00.123456%2B00%3A00&beforeId=${cursor.id}`
+        );
+        apiFetchMock.mockResolvedValueOnce({ sessions: fixture });
+        await expect(sessions.fetchEarlierSessions(cursor)).rejects.toThrow(
+            "Repeated session page"
+        );
+    });
+
     it("6.2 вызывает /sessions и распаковывает .sessions без изменений", async () => {
         apiFetchMock.mockResolvedValue({ sessions: fixture });
         const sessions = await loadRealSummaries();

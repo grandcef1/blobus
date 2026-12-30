@@ -127,6 +127,32 @@ afterEach(() => {
 });
 
 describe("useStartSession", () => {
+    it("keeps setup in place after a temporary failure and allows a deliberate retry", async () => {
+        vi.stubEnv("VITE_USE_MOCKS", "false");
+        const { useStartSession, ApiError } = await loadHook();
+        createSessionSummaryMock
+            .mockRejectedValueOnce(new ApiError(503, "Unavailable"))
+            .mockResolvedValueOnce(CREATED);
+        const { result } = renderHook(() => useStartSession(), { wrapper: Wrapper });
+        await act(async () => {
+            expect(
+                await result.current.startSession("nova", "grammar", { stayOnError: true })
+            ).toBe(false);
+        });
+        expect(navigateMock).not.toHaveBeenCalled();
+        expect(toastErrorMock).toHaveBeenCalledWith("sessions.create.error");
+        await act(async () => {
+            expect(
+                await result.current.startSession("nova", "grammar", { stayOnError: true })
+            ).toBe(true);
+        });
+        expect(createSessionSummaryMock).toHaveBeenNthCalledWith(2, {
+            tutorId: "nova",
+            mode: "grammar",
+        });
+        expect(navigateMock).toHaveBeenCalledWith(`/app/chat/${CREATED.id}`, { replace: true });
+    });
+
     it.each([
         ["LESSON_QUOTA", "quota.dailyLesson"],
         ["LESSON_QUOTA_MONTHLY", "quota.monthlyLesson"],
@@ -216,7 +242,7 @@ describe("useStartSession", () => {
 
         expect(createSessionSummaryMock).not.toHaveBeenCalled();
         expect(toastErrorMock).toHaveBeenCalledWith("sessions.create.noPlacement");
-        expect(navigateMock).toHaveBeenCalledWith("/onboarding", { replace: true });
+        expect(navigateMock).toHaveBeenCalledWith("/onboarding?step=assessment", { replace: true });
     });
 
     it("4.3 real ошибка создания: тост и переход в список", async () => {
@@ -277,7 +303,7 @@ describe("useStartSession", () => {
         const { useStartSession } = await loadHook();
         const { result } = renderHook(() => useStartSession(), { wrapper: Wrapper });
 
-        let first: Promise<void> = Promise.resolve();
+        let first: Promise<boolean> = Promise.resolve(false);
 
         await act(async () => {
             // ARCHITECT: второй клик приходит до навигации — гард inFlight его игнорирует.

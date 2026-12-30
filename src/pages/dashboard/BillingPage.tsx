@@ -1,9 +1,16 @@
-// ARCHITECT: страница только собирает секции: данные приходят из query-хуков, действия — из мутаций,
-// поэтому экран не знает ни об api-слое, ни о мок-режиме.
-// ARCHITECT: загрузка показывается скелетоном раскладки, отказ загрузки — общим ErrorState с повтором:
-// пустой экран при сбое читается как поломка приложения.
+// Production reads the assigned plan from settings. Payment controls and sample invoices
+// remain in the development fixture branch until real billing endpoints exist.
 
 import { lazy, Suspense } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Mail, ArrowUpRight } from "lucide-react";
+import { useAuthStore } from "@/store/auth";
+import { fetchSettings } from "@/api/settings";
+import { USE_MOCKS } from "@/lib/env";
+import { OPERATOR_CONTACT_EMAIL } from "@/lib/legal";
+import { PLANS } from "@/lib/plans";
+import { useAuthExpiry } from "@/hooks/useAuthExpiry";
+import "./accountSupport.css";
 import { useTranslation } from "react-i18next";
 import { getPlanLimits } from "@/api/billing";
 import { SectionFrame } from "@/components/shared/SectionFrame";
@@ -29,6 +36,143 @@ const DevBillingPanel = import.meta.env.DEV
     : null;
 
 export function BillingPage() {
+    return USE_MOCKS ? <MockBillingPage /> : <AccountBillingPage />;
+}
+
+function AccountBillingPage() {
+    const { t, i18n } = useTranslation("billing");
+    const userId = useAuthStore((state) => state.user?.id ?? null);
+    const query = useQuery({ queryKey: ["settings", userId], queryFn: fetchSettings });
+    useAuthExpiry(query.error, query.isSuccess);
+    if (query.isError)
+        return (
+            <SectionFrame>
+                <ErrorState
+                    title={t("errors.title")}
+                    description={t("errors.description")}
+                    retryLabel={t("errors.retry")}
+                    onRetry={() => void query.refetch()}
+                />
+            </SectionFrame>
+        );
+    if (!query.data)
+        return (
+            <SectionFrame>
+                <div className="account-support-page" role="status" aria-busy="true">
+                    {t("account.loading")}
+                </div>
+            </SectionFrame>
+        );
+
+    const current = PLANS[query.data.plan];
+    const price = (amount: number) =>
+        new Intl.NumberFormat(i18n.resolvedLanguage ?? "ru", {
+            style: "currency",
+            currency: "USD",
+        }).format(amount);
+    const metrics = [
+        { key: "dailyLessons", value: current.lessonsLimit },
+        { key: "monthlyLessons", value: current.monthlyLessonsLimit },
+        { key: "dailyMessages", value: current.messagesLimit },
+    ] as const;
+    return (
+        <SectionFrame>
+            <div className="account-support-page">
+                <header className="account-support-heading">
+                    <p className="account-support-eyebrow">{t("account.eyebrow")}</p>
+                    <h1>{t("page.title")}</h1>
+                    <p>{t("account.description")}</p>
+                </header>
+                <section className="account-plan" aria-labelledby="current-plan-title">
+                    <div className="account-plan-name">
+                        <p className="account-support-eyebrow" id="current-plan-title">
+                            {t("current.title")}
+                        </p>
+                        <h2>{t(current.id === "free" ? "plans.free.name" : "plans.pro.name")}</h2>
+                        <p>
+                            {current.priceUsd === 0
+                                ? t("current.free")
+                                : t("account.catalogPrice", { price: price(current.priceUsd) })}
+                        </p>
+                    </div>
+                    <dl className="account-plan-limits">
+                        {metrics.map(({ key, value }) => (
+                            <div key={key}>
+                                <dt>{t(`account.${key}`)}</dt>
+                                <dd>{value}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                </section>
+                <p className="account-support-note">{t("account.limitsNote")}</p>
+                <section
+                    className="account-plan-comparison"
+                    aria-labelledby="plan-comparison-title"
+                >
+                    <h2 id="plan-comparison-title">{t("account.compare")}</h2>
+                    <table>
+                        <caption className="sr-only">{t("account.compare")}</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">{t("account.limit")}</th>
+                                {PLAN_ORDER.map((id) => (
+                                    <th key={id} scope="col">
+                                        {t(id === "free" ? "plans.free.name" : "plans.pro.name")}
+                                        {id === current.id && (
+                                            <span className="account-plan-current">
+                                                {t("current.title")}
+                                            </span>
+                                        )}
+                                    </th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th scope="row">{t("account.dailyLessons")}</th>
+                                {PLAN_ORDER.map((id) => (
+                                    <td key={id}>{PLANS[id].lessonsLimit}</td>
+                                ))}
+                            </tr>
+                            <tr>
+                                <th scope="row">{t("account.monthlyLessons")}</th>
+                                {PLAN_ORDER.map((id) => (
+                                    <td key={id}>{PLANS[id].monthlyLessonsLimit}</td>
+                                ))}
+                            </tr>
+                            <tr>
+                                <th scope="row">{t("account.dailyMessages")}</th>
+                                {PLAN_ORDER.map((id) => (
+                                    <td key={id}>{PLANS[id].messagesLimit}</td>
+                                ))}
+                            </tr>
+                            <tr>
+                                <th scope="row">{t("account.monthlyPrice")}</th>
+                                {PLAN_ORDER.map((id) => (
+                                    <td key={id}>{price(PLANS[id].priceUsd)}</td>
+                                ))}
+                            </tr>
+                        </tbody>
+                    </table>
+                </section>
+                <section className="account-support-contact">
+                    <div>
+                        <h2>{t("account.contactTitle")}</h2>
+                        <p>{t("account.unavailable")}</p>
+                        <p className="account-support-note">{t("account.emailNote")}</p>
+                    </div>
+                    <a className="account-support-action" href={`mailto:${OPERATOR_CONTACT_EMAIL}`}>
+                        <Mail size={18} aria-hidden="true" />
+                        {t("account.contact")}
+                        <ArrowUpRight size={16} aria-hidden="true" />
+                    </a>
+                </section>
+            </div>
+        </SectionFrame>
+    );
+}
+
+function MockBillingPage() {
     const { t } = useTranslation("billing");
     const subscription = useSubscription();
     const invoices = useInvoices();

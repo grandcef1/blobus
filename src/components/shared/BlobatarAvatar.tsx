@@ -5,7 +5,8 @@
 // не нужно и стоит производительности.
 
 import { Blobatar } from "@blobatar/react";
-import { getBlobatarById } from "@/api/mocks/blobatars";
+import { useMemo } from "react";
+import { getTutorIdentity } from "@/live/profiles";
 import { cn } from "@/lib/utils";
 
 export interface BlobatarAvatarProps {
@@ -25,7 +26,7 @@ export function BlobatarAvatar({
     animated = true,
     placeholderClassName = "bg-white/10",
 }: BlobatarAvatarProps) {
-    const blobatar = getBlobatarById(id);
+    const blobatar = useMemo(() => getTutorIdentity(id, undefined, true), [id]);
 
     return (
         <span
@@ -36,15 +37,20 @@ export function BlobatarAvatar({
                 animated ? (
                     <Blobatar
                         animate="always"
-                        name={blobatar.name.toLowerCase()}
-                        traits={blobatar.traits}
+                        className="size-full"
+                        name={blobatar.name}
+                        traits={blobatar.avatarTraits}
+                        background={false}
+                        palette={blobatar.colors}
                     />
                 ) : (
                     // ARCHITECT: литерал false не проходит типы пакета (BlobatarOptions.animate
                     // пересекается с StaticProps), поэтому статичный режим — отсутствие пропа.
                     <Blobatar
-                        name={blobatar.name.toLowerCase()}
-                        traits={blobatar.traits}
+                        name={blobatar.name}
+                        traits={blobatar.avatarTraits}
+                        background={false}
+                        palette={blobatar.colors}
                         className="size-full"
                     />
                 )

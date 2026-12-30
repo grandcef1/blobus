@@ -33,11 +33,18 @@ function isClientError(error: unknown): boolean {
 export function useProgress(): ProgressResult {
     const { t } = useTranslation();
     const userId = useAuthStore((state) => state.user?.id ?? null);
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
     const query = useQuery<ProgressDto>({
         // ARCHITECT: ключ изолирует кэш по пользователю: после перелогина чужие метрики не переиспользуются.
-        queryKey: ["progress", USE_MOCKS ? "mock" : userId],
-        queryFn: fetchProgressDto,
+        queryKey: ["progress", USE_MOCKS ? "mock" : userId, timeZone],
+        queryFn: () => fetchProgressDto(timeZone),
+        refetchOnMount: "always",
+        refetchOnWindowFocus: "always",
+        refetchInterval: () => {
+            const midnight = new Date();
+            return midnight.setHours(24, 0, 1, 0) - Date.now();
+        },
         // ARCHITECT: мок-ветка не ходит в real API, а real-ветке для запроса нужен вошедший пользователь.
         enabled: USE_MOCKS || userId !== null,
         retry: USE_MOCKS

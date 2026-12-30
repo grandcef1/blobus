@@ -67,7 +67,7 @@ describe("пустые состояния списков", () => {
 
         renderWithProviders(<VocabularyPage />);
 
-        await screen.findByText("1 слов в коллекции");
+        await screen.findByText("Слов в коллекции · 1");
         await user.type(screen.getByPlaceholderText("Поиск слова или перевода"), "нет-такого");
 
         expect(screen.getByText("Ничего не найдено")).toBeInTheDocument();

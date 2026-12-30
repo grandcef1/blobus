@@ -4,6 +4,8 @@
 
 import { getBlobatarById } from "@/api/mocks/blobatars";
 import type { SessionSummaryDto } from "@/api/sessions";
+import { galleryCopy, galleryLocale } from "@/live/galleryCopy";
+import { primaryTutorIds } from "../../server/activeTutors";
 import type { LearningMode } from "@/types/onboarding";
 
 type ModeLabelKey = "modes.interview" | "modes.speaking" | "modes.grammar" | "modes.general";
@@ -28,17 +30,25 @@ export function getModeLabelKey(mode: string): ModeLabelKey | null {
     return isLearningMode(mode) ? MODE_LABEL_KEYS[mode] : null;
 }
 
+export function tutorDisplayName(id: string, language?: string) {
+    const tutor = primaryTutorIds.find((item) => item === id);
+    return tutor
+        ? galleryCopy[galleryLocale(language)].tutors[tutor][0]
+        : getBlobatarById(id)?.name;
+}
+
 /** Заголовок сводки: своё название, иначе «имя блобатара · метка режима»; неизвестный режим показывается как данные. */
 export function getSessionTitle(
     summary: SessionSummaryDto,
-    t: (key: SessionTitleKey) => string
+    t: (key: SessionTitleKey) => string,
+    language?: string
 ): string {
     // ARCHITECT: название задаёт пользователь: пустое, из пробелов или отсутствующее значит «показывать
     // производный заголовок». Проверка типа обязательна: более старый API не отдаёт title, и без неё
     // рассинхрон фронта и бэкенда ронял страницу (RouteErrorBoundary) вместо мягкого фолбэка.
     if (typeof summary.title === "string" && summary.title.trim() !== "") return summary.title;
 
-    const name = getBlobatarById(summary.tutorId)?.name ?? t("sessions.card.tutorFallback");
+    const name = tutorDisplayName(summary.tutorId, language) ?? t("sessions.card.tutorFallback");
     const modeKey = getModeLabelKey(summary.mode);
     const modeLabel = modeKey === null ? summary.mode : t(modeKey);
 

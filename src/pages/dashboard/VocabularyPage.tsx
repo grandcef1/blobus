@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { motion } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import "./vocabulary.css";
 import { BookOpen, Search } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -52,6 +53,17 @@ export function VocabularyPage() {
     // ARCHITECT: очередь повторения читается только в открытом режиме: в покое экран словаря за неё не платит.
     const review = useVocabularyReview(reviewOpen);
 
+    const [params] = useSearchParams();
+    const word = params.get("word");
+    const target = useRef<HTMLElement>(null);
+
+    useEffect(() => {
+        if (word && !result.isLoading && !result.isError) {
+            target.current?.focus({ preventScroll: true });
+            target.current?.scrollIntoView?.({ block: "nearest" });
+        }
+    }, [word, result.isLoading, result.isError]);
+
     if (result.isLoading) return <VocabularySkeleton />;
 
     if (result.isError) {
@@ -71,16 +83,25 @@ export function VocabularyPage() {
     const models =
         result.kind === "mock" ? result.words.map(mockToModel) : result.entries.map(realToModel);
     // ARCHITECT: null-поле в поиске — пустая строка, иначе отсутствующее значение совпало бы с запросом.
-    const query = searchQuery.toLowerCase();
+    const query = searchQuery.trim().toLowerCase();
     const matches = (field: string | null): boolean => (field ?? "").toLowerCase().includes(query);
     const filtered = models.filter((model) => matches(model.term) || matches(model.translation));
+    const selected = filtered.findIndex((entry) => entry.id === word);
+    if (selected > 0) filtered.unshift(...filtered.splice(selected, 1));
     const due = models.filter((model) => Date.parse(model.nextDueAt) <= nowMs());
     // ARCHITECT: запись исхода — единственное место, где страница знает про сеть повторения: сама карточка
     // сообщает исход, а сбой (сеть, 5xx) гасится тостом здесь, чтобы повторение не падало молча.
     const handleReviewed = async (id: string, outcome: ReviewOutcome): Promise<void> => {
         try {
             await markWordReviewed(id, outcome);
-            await queryClient.invalidateQueries({ queryKey: ["vocabulary"] });
+            // Refetching the queue here would remove the answered word and skip the next one.
+            await Promise.all([
+                queryClient.invalidateQueries({
+                    queryKey: ["vocabulary"],
+                    predicate: ({ queryKey }) => queryKey[1] !== "review",
+                }),
+                queryClient.invalidateQueries({ queryKey: ["progress"] }),
+            ]);
         } catch {
             toast.error(tCommon("states.error.title"));
         }
@@ -88,24 +109,44 @@ export function VocabularyPage() {
 
     return (
         <SectionFrame>
-            <div className="mx-auto max-w-4xl">
+            <div className="scene-vocabulary">
                 <VocabularyHeader
                     total={models.length}
-                    reviewDisabled={due.length === 0}
-                    onReview={() => setReviewOpen(true)}
+                    reviewDisabled={reviewOpen || due.length === 0}
+                    onReview={() => {
+                        queryClient.removeQueries({ queryKey: ["vocabulary", "review"] });
+                        setReviewOpen(true);
+                    }}
                 />
 
-                <div className="relative mb-4">
-                    <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#f0f0f5]/40" />
-                    <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder={t("vocabulary.searchPlaceholder")}
-                        className="w-full rounded-xl bg-[#141416] py-2.5 pl-10 pr-4 text-sm text-[#f0f0f5] placeholder:text-[#f0f0f5]/30 focus:outline-none focus:ring-2 focus:ring-[#f0f0f5]/20"
-                    />
-                </div>
-                {reviewOpen ? (
+                {!reviewOpen && models.length > 0 && (
+                    <label className="vocabulary-search">
+                        <Search size={18} aria-hidden="true" />
+                        <input
+                            type="search"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            aria-label={t("vocabulary.searchPlaceholder")}
+                            placeholder={t("vocabulary.searchPlaceholder")}
+                        />
+                    </label>
+                )}
+                {reviewOpen && review.isError ? (
+                    <ErrorState
+                        title={tCommon("states.error.title")}
+                        description={tCommon("states.error.description")}
+                        retryLabel={tCommon("states.error.reload")}
+                        onRetry={() => void review.refetch()}
+                    >
+                        <button
+                            type="button"
+                            className="min-h-11 px-4"
+                            onClick={() => setReviewOpen(false)}
+                        >
+                            {tCommon("actions.close")}
+                        </button>
+                    </ErrorState>
+                ) : reviewOpen ? (
                     <VocabularyReview
                         queue={review.queue}
                         isLoading={review.isLoading}
@@ -124,16 +165,13 @@ export function VocabularyPage() {
                         {tCommon("states.search.empty")}
                     </p>
                 ) : (
-                    <div className="space-y-2">
-                        {filtered.map((model, index) => (
-                            <motion.div
+                    <div className="vocabulary-list">
+                        {filtered.map((model) => (
+                            <VocabularyEntryCard
                                 key={model.id}
-                                initial={{ opacity: 0, y: 8 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                transition={{ duration: 0.2, delay: index * 0.03 }}
-                            >
-                                <VocabularyEntryCard model={model} />
-                            </motion.div>
+                                model={model}
+                                currentRef={model.id === word ? target : undefined}
+                            />
                         ))}
                     </div>
                 )}

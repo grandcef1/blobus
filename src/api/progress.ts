@@ -17,6 +17,20 @@ export interface ProgressDayDto {
     readonly messages: number;
 }
 
+export interface ProgressSession extends SessionSummaryDto {
+    readonly topic?: string;
+    readonly status?: "active" | "completed" | "abandoned";
+}
+
+export interface StudySummary {
+    readonly completed: number;
+    readonly activeDays: number;
+    readonly messages: number;
+    readonly days: readonly ProgressDayDto[];
+    readonly resume: ProgressSession | null;
+    readonly review: { id: string; term: string } | null;
+}
+
 // ARCHITECT: сводка прогресса — ровно те метрики, которые измеряет сервер (GET /api/progress). Минут практики,
 // достижений и прогресса по режимам в схеме нет, поэтому их нет и в контракте: экран не выдумывает числа.
 export interface ProgressDto {
@@ -28,11 +42,30 @@ export interface ProgressDto {
     readonly wordsDueToday: number;
     readonly streakDays: number;
     readonly weeklyActivity: readonly ProgressDayDto[];
-    readonly recentSessions: readonly SessionSummaryDto[];
+    readonly recentSessions: readonly ProgressSession[];
+    readonly study?: StudySummary;
 }
 
 /** Сообщения по дням недели от старого к новому: 0 — день без активности, а не пропуск дня. */
 const MOCK_WEEK = [9, 0, 14, 6, 11, 3, 8] as const;
+const mockMessages = MOCK_WEEK.reduce<number>((sum, count) => sum + count, 0);
+const mockDays = Array.from({ length: 30 }, (_, index) => {
+    const local = new Date();
+    local.setDate(local.getDate() - 29 + index);
+    return {
+        date: local.toLocaleDateString("sv-SE"),
+        messages: MOCK_WEEK[index - 23] ?? 0,
+    };
+});
+const mockResume: ProgressSession = {
+    id: "session_interview_1",
+    title: null,
+    tutorId: "max",
+    mode: "interview",
+    createdAt: new Date(Date.now() - 172800000).toISOString(),
+    updatedAt: new Date(Date.now() - 3600000).toISOString(),
+    status: "active",
+};
 
 // ARCHITECT: мок прогресса повторяет форму серверного DTO, поэтому экран не знает, откуда пришли данные.
 // Идентификаторы сессий совпадают с мок-хранилищем: «продолжить обучение» в мок-режиме ведёт в живой диалог.
@@ -40,34 +73,29 @@ export const MOCK_PROGRESS: ProgressDto = {
     level: "B1",
     score: 58,
     sessionsTotal: 2,
-    messagesTotal: 34,
+    messagesTotal: mockMessages,
+    study: {
+        completed: 8,
+        activeDays: MOCK_WEEK.filter(Boolean).length,
+        messages: mockMessages,
+        days: mockDays,
+        resume: mockResume,
+        review: null,
+    },
     wordsTotal: 23,
     wordsDueToday: 6,
     streakDays: 4,
-    weeklyActivity: MOCK_WEEK.map((messages, index) => ({
-        // ARCHITECT: миллисекунды суток записаны здесь числом, а не общей константой: мок-фикстура вычисляется при
-        // импорте модуля, а DAY_MS объявлена ниже — обращение к ней было бы ошибкой временной зоны видимости.
-        date: new Date(Date.now() - (MOCK_WEEK.length - 1 - index) * 24 * 60 * 60 * 1000)
-            .toISOString()
-            .slice(0, 10),
-        messages,
-    })),
+    weeklyActivity: mockDays.slice(-7),
     recentSessions: [
-        {
-            id: "session_interview_1",
-            title: null,
-            tutorId: "max",
-            mode: "interview",
-            createdAt: "2026-11-18T09:14:00.000Z",
-            updatedAt: "2026-11-18T09:41:00.000Z",
-        },
+        mockResume,
         {
             id: "session_speaking_1",
+            status: "active",
             title: null,
             tutorId: "luna",
             mode: "speaking",
-            createdAt: "2026-11-16T18:02:00.000Z",
-            updatedAt: "2026-11-16T18:27:00.000Z",
+            createdAt: new Date(Date.now() - 86400000).toISOString(),
+            updatedAt: new Date(Date.now() - 7200000).toISOString(),
         },
     ],
 };
@@ -111,10 +139,10 @@ function asWeek(value: unknown): ProgressDayDto[] {
 }
 
 /** Сводки сессий: title необязателен — заголовок соберёт getSessionTitle; запись без id бесполезна. */
-function asSessions(value: unknown): SessionSummaryDto[] {
+function asSessions(value: unknown): ProgressSession[] {
     if (!Array.isArray(value)) return [];
 
-    const sessions: SessionSummaryDto[] = [];
+    const sessions: ProgressSession[] = [];
 
     for (const item of value) {
         const row = asRecord(item);
@@ -123,6 +151,11 @@ function asSessions(value: unknown): SessionSummaryDto[] {
 
         sessions.push({
             id: row.id,
+            topic: typeof row.topic === "string" ? row.topic : undefined,
+            status:
+                row.status === "completed" || row.status === "active" || row.status === "abandoned"
+                    ? row.status
+                    : undefined,
             title: typeof row.title === "string" ? row.title : null,
             tutorId: row.tutorId,
             mode: typeof row.mode === "string" ? row.mode : "",
@@ -134,6 +167,62 @@ function asSessions(value: unknown): SessionSummaryDto[] {
     return sessions;
 }
 
+function isCount(value: unknown): value is number {
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+// Old responses count quota reservations. Never present those as accepted answers,
+// infer completion from session count, or fill a missing day with a made-up zero.
+function asStudy(value: unknown): StudySummary | undefined {
+    const row = asRecord(value);
+    if (
+        !row ||
+        !isCount(row.completed) ||
+        !isCount(row.activeDays) ||
+        !isCount(row.messages) ||
+        !Array.isArray(row.days) ||
+        row.days.length !== 30
+    )
+        return undefined;
+    const days: ProgressDayDto[] = [];
+    let previous: number | undefined;
+    for (const input of row.days) {
+        const day = asRecord(input);
+        if (
+            !day ||
+            typeof day.date !== "string" ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(day.date) ||
+            !isCount(day.messages)
+        )
+            return undefined;
+        const date = Date.parse(day.date);
+        if (
+            !Number.isFinite(date) ||
+            new Date(date).toISOString().slice(0, 10) !== day.date ||
+            (previous !== undefined && date - previous !== 86_400_000)
+        )
+            return undefined;
+        days.push({ date: day.date, messages: day.messages });
+        previous = date;
+    }
+    const [session] = asSessions([row.resume]);
+    const review = asRecord(row.review);
+    return {
+        completed: row.completed,
+        messages: row.messages,
+        activeDays: row.activeDays,
+        days,
+        resume: session?.status === "active" ? session : null,
+        review:
+            review &&
+            typeof review.id === "string" &&
+            typeof review.term === "string" &&
+            review.term.trim()
+                ? { id: review.id, term: review.term }
+                : null,
+    };
+}
+
 /** Полная сводка прогресса из ответа API; null — ответ не объект: это нарушение контракта, а не пустой прогресс. */
 export function normalizeProgressDto(raw: unknown): ProgressDto | null {
     const source = asRecord(raw);
@@ -142,6 +231,7 @@ export function normalizeProgressDto(raw: unknown): ProgressDto | null {
 
     return {
         level: asLevel(source.level),
+        study: asStudy(source.study),
         score:
             typeof source.score === "number" && Number.isFinite(source.score) ? source.score : null,
         sessionsTotal: asCount(source.sessionsTotal),
@@ -156,14 +246,18 @@ export function normalizeProgressDto(raw: unknown): ProgressDto | null {
 
 // ARCHITECT: реальный транспорт — apiFetch (cookie-сессия + 401→refresh), не apiClient: чтение аутентифицировано
 // кукой. Конверт { progress } распаковывается здесь, наружу уходит DTO.
-export async function fetchProgressDto(): Promise<ProgressDto> {
+export async function fetchProgressDto(
+    timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+): Promise<ProgressDto> {
     if (USE_MOCKS) {
         await delayMock();
 
         return MOCK_PROGRESS;
     }
 
-    const { progress } = await apiFetch<{ readonly progress: unknown }>("/progress");
+    const { progress } = await apiFetch<{ readonly progress: unknown }>(
+        `/progress?timeZone=${encodeURIComponent(timeZone)}`
+    );
     const normalized = normalizeProgressDto(progress);
 
     // ARCHITECT: подставить пустую сводку вместо нечитаемого ответа значило бы спрятать поломку контракта:

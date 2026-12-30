@@ -20,6 +20,15 @@ function summary(overrides: Partial<SessionSummaryDto> = {}): SessionSummaryDto 
 }
 
 describe("getSessionTitle", () => {
+    it("имя Найджела в истории следует локали без изменения id", () => {
+        expect(getSessionTitle(summary({ tutorId: "oscar" }), translator, "ru")).toBe(
+            "Найджел · modes.speaking"
+        );
+        expect(getSessionTitle(summary({ tutorId: "oscar" }), translator, "en")).toBe(
+            "Nigel · modes.speaking"
+        );
+    });
+
     it("3.1 известный режим и блобатар: имя и ключ режима через разделитель", () => {
         const title = getSessionTitle(summary(), translator);
 

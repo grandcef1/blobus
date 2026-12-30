@@ -22,8 +22,9 @@ import type { LearningMode } from "@/types/onboarding";
 export interface StartSessionApi {
     readonly startSession: (
         blobatarId: BlobatarId | null,
-        learningMode: LearningMode | null
-    ) => Promise<void>;
+        learningMode: LearningMode | null,
+        options?: { stayOnError?: boolean }
+    ) => Promise<boolean>;
 }
 
 export function useStartSession(): StartSessionApi {
@@ -36,16 +37,17 @@ export function useStartSession(): StartSessionApi {
     // а не на /app без сессии.
     const startSession = async (
         blobatarId: BlobatarId | null,
-        learningMode: LearningMode | null
-    ): Promise<void> => {
+        learningMode: LearningMode | null,
+        options?: { stayOnError?: boolean }
+    ): Promise<boolean> => {
         if (!blobatarId || !learningMode) {
             navigate("/app/sessions", { replace: true });
-            return;
+            return false;
         }
 
         // ARCHITECT: гард против двойного клика и повторного вызова до навигации (§16.7); визуальный
-        // disabled кнопки — отдельный долг (прокинуть isStarting в шаги мастера).
-        if (inFlight.current) return;
+        // disabled кнопки мастера дополняет этот синхронный гард.
+        if (inFlight.current) return false;
 
         inFlight.current = true;
 
@@ -60,7 +62,7 @@ export function useStartSession(): StartSessionApi {
                 });
 
                 navigate(`/app/chat/${session.id}`, { replace: true });
-                return;
+                return true;
             }
 
             try {
@@ -70,17 +72,21 @@ export function useStartSession(): StartSessionApi {
 
                 if (placement === null) {
                     toast.error(t("sessions.create.noPlacement"));
-                    navigate("/onboarding", { replace: true });
-                    return;
+                    navigate("/onboarding?step=assessment", { replace: true });
+                    return false;
                 }
 
                 const created = await createSessionSummary({
                     tutorId: blobatarId,
                     mode: learningMode,
                 });
-                await queryClient.invalidateQueries({ queryKey: ["sessions"] });
+                await Promise.all([
+                    queryClient.invalidateQueries({ queryKey: ["sessions"] }),
+                    queryClient.invalidateQueries({ queryKey: ["progress"] }),
+                ]);
                 // ARCHITECT: чат реальных сессий открывается сразу: сессия уже создана, и список — лишний шаг.
                 navigate(`/app/chat/${created.id}`, { replace: true });
+                return true;
             } catch (error) {
                 if (error instanceof ApiError) {
                     const quotaKey =
@@ -96,13 +102,13 @@ export function useStartSession(): StartSessionApi {
                             onClick: () => navigate("/app/sessions"),
                         });
                         navigate("/app/sessions", { replace: true });
-                        return;
+                        return false;
                     }
 
                     if (error.statusCode === 429) {
                         toast.error(t("errors.tooManyAttempts", { ns: "auth" }));
                         navigate("/app/sessions", { replace: true });
-                        return;
+                        return false;
                     }
                 }
                 // ARCHITECT: один тост на 401: терминальный тост и редирект делает общий useAuthExpiry
@@ -111,7 +117,12 @@ export function useStartSession(): StartSessionApi {
                     toast.error(t("sessions.create.error"));
                 }
 
-                navigate("/app/sessions", { replace: true });
+                if (
+                    !options?.stayOnError ||
+                    (error instanceof ApiError && error.statusCode === 401)
+                )
+                    navigate("/app/sessions", { replace: true });
+                return false;
             }
         } finally {
             inFlight.current = false;

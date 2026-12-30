@@ -166,6 +166,7 @@ async function userWithSession(
     baseUrl: string,
     options: {
         readonly placement?: boolean;
+        readonly tutorId?: "miya" | "kai";
         readonly locale?: "ru" | "en" | "es";
         readonly mode?: string;
     } = {}
@@ -195,7 +196,7 @@ async function userWithSession(
     const created = await postJson(
         baseUrl,
         "/api/sessions",
-        { tutorId: "miya", mode: options.mode ?? "speaking" },
+        { tutorId: options.tutorId ?? "miya", mode: options.mode ?? "speaking" },
         mutationHeaders(jar, baseUrl)
     );
 
@@ -719,6 +720,65 @@ describe("Classroom V2 on existing chat sessions", () => {
         },
         30000
     );
+    it("counts a real stored interview once through failure, resume, replay and finish", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl, { mode: "interview", tutorId: "kai" });
+            const progress = async () => {
+                const response = await getJson(app.baseUrl, "/api/progress?timeZone=UTC", me.jar);
+                expect(response.status).toBe(200);
+                return ((await response.json()) as { progress: unknown }).progress;
+            };
+            const first = (await (await read(app, me)).json()) as Packet;
+            expect(first).toMatchObject({ tutor: "kai", result: { phase: "Setup" } });
+            const topic = "Junior developer";
+            const answer = "I worked on a website with a small team.";
+            openRouterReply = () => new Response(null, { status: 429 });
+            expect((await send(app, me, first, topic)).status).toBe(503);
+            expect(await progress()).toMatchObject({
+                study: { completed: 0, activeDays: 0, messages: 0, resume: null },
+            });
+            openRouterReply = provider;
+            const start = await send(app, me, first, topic);
+            expect(start.status).toBe(200);
+            const view = (await start.json()) as Packet;
+            expect(await progress()).toMatchObject({
+                study: {
+                    completed: 0,
+                    messages: 0,
+                    activeDays: 0,
+                    resume: { id: me.sessionId, topic },
+                },
+            });
+            const accepted = await send(app, me, view, answer);
+            expect(accepted.status).toBe(200);
+            expect((await send(app, me, view, answer)).status).toBe(409);
+            const resumed = (await (await read(app, me)).json()) as Packet;
+            expect(
+                resumed.history.filter((line) => line.author === "you" && line.text === answer)
+            ).toHaveLength(1);
+            expect(await progress()).toMatchObject({
+                study: { completed: 0, messages: 1, activeDays: 1, resume: { id: me.sessionId } },
+            });
+            expect((await send(app, me, resumed, "Finish.")).status).toBe(200);
+            expect((await send(app, me, resumed, "Finish.")).status).toBe(409);
+            const closed = (await (await read(app, me)).json()) as Packet;
+            expect(closed).toMatchObject({
+                result: { phase: "Closed" },
+                acceptedAnswers: 1,
+                examples: { independent: answer },
+            });
+            for (let i = 0; i < 2; i++) {
+                const data = await progress();
+                expect(data).toMatchObject({
+                    study: { completed: 1, messages: 1, activeDays: 1, resume: null },
+                    recentSessions: [{ id: me.sessionId, status: "completed", topic }],
+                });
+                expect(JSON.stringify(data)).not.toContain(answer);
+            }
+            expect(sentBodies).toHaveLength(3);
+            expect(await dbUsage(me.id)).toMatchObject({ messages_used: 2, tokens_used: 1170 });
+        });
+    }, 30000);
     it("blocks forged modes, identities, missing CSRF, foreign history and concurrent orders", async () => {
         await withApp(async (app) => {
             const me = await userWithSession(app.baseUrl);

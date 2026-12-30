@@ -14,6 +14,7 @@ import { createRateLimiter } from "../rate-limit.ts";
 import type { RateLimitStore } from "../rate-limit.ts";
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { SupabaseEnv } from "../supabase.ts";
+import { localCalendar, readActivity } from "./progressActivity.ts";
 
 const LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;
 
@@ -157,6 +158,20 @@ export function createProgressRouter(options: {
         }
 
         const user = createUserClient(env, accessToken);
+        res.setHeader("Cache-Control", "private, no-store");
+        // A zone opts the browser into the local-day dashboard. Preserve the
+        // original UTC response for existing clients without this parameter.
+        let calendar;
+        if (req.query.timeZone !== undefined) {
+            const zone = z.string().min(1).max(80).safeParse(req.query.timeZone);
+            try {
+                if (!zone.success) throw zone.error;
+                calendar = localCalendar(zone.data);
+            } catch {
+                res.status(400).json(errorEnvelope("BAD_REQUEST", res));
+                return;
+            }
+        }
 
         // ARCHITECT: актуальный результат — последний по времени: таблица хранит историю замеров, поэтому
         // читается order + limit 1, а лишние поля отсекает strictObject.
@@ -183,6 +198,45 @@ export function createProgressRouter(options: {
 
         if (sessionsCount.error !== null) throw sessionsCount.error;
 
+        const wordsTotal = await user
+            .from("vocabulary")
+            .select("id", { count: "exact", head: true })
+            .eq("user_id", payload.userId);
+
+        if (wordsTotal.error !== null) throw wordsTotal.error;
+
+        // ARCHITECT: «к повтору сегодня» — срок показа уже наступил: та же граница, что у экрана повторения.
+        const wordsDue = await user
+            .from("vocabulary")
+            .select("id,term", { count: "exact" })
+            .eq("user_id", payload.userId)
+            .lte("next_due_at", new Date().toISOString())
+            .order("next_due_at")
+            .order("id")
+            .limit(1);
+
+        if (wordsDue.error !== null) throw wordsDue.error;
+
+        const common = {
+            level: placementRow === null ? null : placementRow.data.level,
+            score: placementRow === null ? null : placementRow.data.score,
+            sessionsTotal: sessionsCount.count ?? 0,
+            wordsTotal: wordsTotal.count ?? 0,
+            wordsDueToday: wordsDue.count ?? 0,
+        };
+        if (calendar) {
+            const { recent, ...study } = await readActivity(user, payload.userId, calendar);
+            res.status(200).json({
+                progress: {
+                    ...common,
+                    messagesTotal: study.messages,
+                    recentSessions: recent,
+                    study: { ...study, review: wordsDue.data[0] ?? null },
+                },
+            });
+            return;
+        }
+
         const recent = await user
             .from("sessions")
             .select("id, tutor_id, mode, created_at, updated_at")
@@ -196,22 +250,6 @@ export function createProgressRouter(options: {
         const recentRows = z.array(SessionRowSchema).safeParse(recent.data);
 
         if (!recentRows.success) throw recentRows.error;
-
-        const wordsTotal = await user
-            .from("vocabulary")
-            .select("id", { count: "exact", head: true })
-            .eq("user_id", payload.userId);
-
-        if (wordsTotal.error !== null) throw wordsTotal.error;
-
-        // ARCHITECT: «к повтору сегодня» — срок показа уже наступил: та же граница, что у экрана повторения.
-        const wordsDue = await user
-            .from("vocabulary")
-            .select("id", { count: "exact", head: true })
-            .eq("user_id", payload.userId)
-            .lte("next_due_at", new Date().toISOString());
-
-        if (wordsDue.error !== null) throw wordsDue.error;
 
         // ARCHITECT: у сообщений нет user_id: свои считаются вложенным фильтром lessons → sessions. RLS
         // messages_select_own и так отдаёт только свои строки, поэтому вложенный фильтр — вторая линия.
@@ -249,12 +287,8 @@ export function createProgressRouter(options: {
         );
 
         const progress: ProgressDto = {
-            level: placementRow === null ? null : placementRow.data.level,
-            score: placementRow === null ? null : placementRow.data.score,
-            sessionsTotal: sessionsCount.count ?? 0,
+            ...common,
             messagesTotal: messagesCount.count ?? 0,
-            wordsTotal: wordsTotal.count ?? 0,
-            wordsDueToday: wordsDue.count ?? 0,
             streakDays: countStreak(activeDates, today),
             weeklyActivity: weeklyActivity(counterRows.data, today),
             recentSessions: recentRows.data.map((row) => ({

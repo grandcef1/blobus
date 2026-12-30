@@ -107,5 +107,22 @@
     "failPaymentOff": "The next payment will go through",
     "reset": "Reset mock db",
     "resetDone": "Subscription mock db reset"
+  },
+  "account": {
+    "eyebrow": "Plan and access",
+    "description": "See how many lessons you can start and how many messages you can send.",
+    "loading": "Loading your current plan…",
+    "catalogPrice": "{{price}} per month at the listed rate",
+    "dailyLessons": "New lessons per day",
+    "monthlyLessons": "New lessons per month",
+    "dailyMessages": "Messages per day",
+    "limitsNote": "Daily and monthly limits both apply. The number of lessons and messages you have left is currently unavailable.",
+    "compare": "Compare limits",
+    "limit": "Allowance",
+    "monthlyPrice": "Monthly price, USD",
+    "contactTitle": "A question about your plan?",
+    "unavailable": "Payments, plan changes and payment history are not available in the app yet. Contact support with questions about access or your plan.",
+    "emailNote": "The link opens your email app. You send the message yourself.",
+    "contact": "Email support"
   }
 }

@@ -1,161 +1,117 @@
-// ARCHITECT: Профиль. Шапка складывается в колонку на телефоне, аватар и имя растут с
-// брейкпоинтом: на 360px имя не помещается в одну строку рядом с аватаром, а email усечён,
-// чтобы длинный адрес не растягивал карточку. Цветные акценты убраны: тариф показан текстом
-// с тонким маркером, значения — tabular-nums.
-
-import { motion } from "framer-motion";
-import { BookOpen, Calendar } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { ArrowUpRight, Calendar } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { getResult } from "@/api/placement";
-import { fetchProfileUser } from "@/api/profile";
-import { useMockQuery } from "@/hooks/useMockQuery";
+import { fetchSettings } from "@/api/settings";
 import { useProfile } from "@/hooks/useProfile";
 import { useProgress } from "@/hooks/useProgress";
+import { useAuthExpiry } from "@/hooks/useAuthExpiry";
 import { useAuthStore } from "@/store/auth";
 import { SectionFrame } from "@/components/shared/SectionFrame";
 import { ErrorState } from "@/components/shared/ErrorState";
-import { StatusMarker } from "@/components/shared/StatusMarker";
 import { ProfileSkeleton } from "@/components/dashboard/skeletons/ProfileSkeleton";
+import { USE_MOCKS } from "@/lib/env";
 import { ProfileSkillsCard } from "./ProfileSkillsCard";
 import { ProfileEmailRow } from "./ProfileEmailRow";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { ProfileNameEdit } from "./ProfileNameEdit";
-
-// ARCHITECT: из мок-слоя профилю остался только ярлык тарифа: сам профиль, уровень и счётчики приходят с сервера
-// (useProfile + useProgress), а строка тарифа живёт в биллинге и появится вместе с ним.
-async function loadProfile() {
-    const user = await fetchProfileUser();
-
-    return { user };
-}
+import "./account.css";
 
 export function ProfilePage() {
     const { t } = useTranslation("dashboard");
     const { t: tCommon } = useTranslation("common");
-    const { data, isLoading } = useMockQuery(loadProfile);
-    const {
-        profile,
-        memberSinceLabel,
-        isLoading: isProfileLoading,
-        isError,
-        refetch,
-    } = useProfile();
-    // ARCHITECT: статус подтверждения почты живёт в auth-store, поэтому хук вызывается до раннего
-    // возврата скелетона: иначе порядок хуков менялся бы между рендерами.
+    const { t: tBilling } = useTranslation("billing");
     const authUser = useAuthStore((state) => state.user);
+    const profileQuery = useProfile();
+    const progressQuery = useProgress();
+    const settings = useQuery({
+        queryKey: ["settings", USE_MOCKS ? "mock" : (authUser?.id ?? null)],
+        queryFn: fetchSettings,
+        enabled: USE_MOCKS || authUser !== null,
+        retry: false,
+    });
+    useAuthExpiry(settings.error, settings.isSuccess);
+    const { profile, memberSinceLabel } = profileQuery;
+    const { progress } = progressQuery;
 
-    const { progress, isLoading: isProgressLoading } = useProgress();
-
-    if (isLoading || data === null || isProfileLoading || isProgressLoading || progress === null)
-        return <ProfileSkeleton />;
-
-    // ARCHITECT: отказ загрузки показывает общий ErrorState с повтором, как на экране подписки.
-    if (isError || !profile) {
+    if (profileQuery.isError || progressQuery.isError || settings.isError) {
         return (
             <SectionFrame>
-                <div className="mx-auto max-w-6xl">
+                <div className="account-page">
+                    <header>
+                        <h1>{t("profile.title")}</h1>
+                    </header>
                     <ErrorState
                         title={tCommon("states.error.title")}
                         description={tCommon("states.error.description")}
                         retryLabel={tCommon("states.error.reload")}
-                        onRetry={() => void refetch()}
+                        onRetry={() => {
+                            void profileQuery.refetch();
+                            void progressQuery.refetch();
+                            void settings.refetch();
+                        }}
                     />
                 </div>
             </SectionFrame>
         );
     }
-
-    const { user } = data;
-
-    // ARCHITECT: счётчики берутся из сводки прогресса: сессии и слова измеряются, а достижений и минут практики в
-    // схеме нет — вместо выдуманных чисел в профиле стоят настоящие.
-    const stats = [
-        {
-            id: "sessions",
-            icon: Calendar,
-            label: t("profile.stats.sessions"),
-            value: String(progress.sessionsTotal),
-        },
-        {
-            id: "words",
-            icon: BookOpen,
-            label: t("profile.stats.words"),
-            value: String(progress.wordsTotal),
-        },
-    ];
+    if (
+        profileQuery.isLoading ||
+        progressQuery.isLoading ||
+        settings.isPending ||
+        !profile ||
+        !progress
+    )
+        return <ProfileSkeleton />;
 
     return (
         <SectionFrame>
-            <div className="mx-auto max-w-6xl">
-                <motion.header
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.2 }}
-                    className="mb-5"
-                >
-                    <h1 className="text-xl font-semibold text-[#f0f0f5]">{t("profile.title")}</h1>
-                </motion.header>
-
-                <div className="space-y-4">
-                    <section className="flex flex-col gap-4 rounded-2xl bg-[#111113] p-4 sm:flex-row sm:items-center md:p-5">
-                        <ProfileAvatar
-                            avatarUrl={profile.avatarUrl}
-                            providerAvatarUrl={profile.providerAvatarUrl}
-                            displayName={profile.displayName}
-                        />
-
-                        <div className="min-w-0 flex-1">
-                            <ProfileNameEdit displayName={profile.displayName} />
-
-                            {/* ARCHITECT: почта переехала в отдельную строку со статусом подтверждения,
-                                поэтому дублировать адрес в шапке больше не нужно. */}
-                            <div className="mt-2 flex items-center gap-1.5 text-sm text-[#f0f0f5]/40">
-                                <Calendar className="size-3.5 shrink-0" aria-hidden="true" />
-                                {memberSinceLabel}
-                            </div>
-
-                            <StatusMarker label={user.planLabel} className="mt-2" />
-                        </div>
-                    </section>
-
-                    <section className="rounded-2xl bg-[#111113] p-4 md:p-5">
-                        <ProfileEmailRow
-                            email={authUser?.email ?? ""}
-                            isVerified={Boolean(authUser?.emailVerified)}
-                        />
-                    </section>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {stats.map((stat) => (
-                            <div
-                                key={stat.id}
-                                className="flex items-center gap-3 rounded-xl bg-[#141416] p-4"
-                            >
-                                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-[#1a1a1c]">
-                                    <stat.icon
-                                        className="size-4 text-[#f0f0f5]/60"
-                                        strokeWidth={1.5}
-                                        aria-hidden="true"
-                                    />
-                                </span>
-                                <span className="min-w-0">
-                                    <span className="block truncate text-xs text-[#f0f0f5]/40">
-                                        {stat.label}
-                                    </span>
-                                    <span className="block text-xl font-semibold tabular-nums text-[#f0f0f5]">
-                                        {stat.value}
-                                    </span>
-                                </span>
-                            </div>
-                        ))}
-                    </div>
-
-                    <ProfileSkillsCard
-                        level={progress.level}
-                        score={progress.score}
-                        listening={getResult()?.listening ?? null}
+            <div className="account-page">
+                <header>
+                    <h1>{t("profile.title")}</h1>
+                </header>
+                <section className="profile-identity">
+                    <ProfileAvatar
+                        avatarUrl={profile.avatarUrl}
+                        providerAvatarUrl={profile.providerAvatarUrl}
+                        displayName={profile.displayName}
                     />
-                </div>
+                    <div className="profile-identity-copy">
+                        <ProfileNameEdit displayName={profile.displayName} />
+                        {memberSinceLabel && (
+                            <p className="profile-member">
+                                <Calendar size={16} aria-hidden="true" />
+                                {memberSinceLabel}
+                            </p>
+                        )}
+                    </div>
+                    <Link to="/app/billing" className="profile-plan-link">
+                        <span>{tBilling("current.title")}</span>
+                        <strong>
+                            {tBilling(
+                                settings.data.plan === "pro" ? "plans.pro.name" : "plans.free.name"
+                            )}
+                        </strong>
+                        <ArrowUpRight size={18} aria-hidden="true" />
+                    </Link>
+                </section>
+                <section className="account-section">
+                    <ProfileEmailRow
+                        email={authUser?.email ?? ""}
+                        isVerified={Boolean(authUser?.emailVerified)}
+                    />
+                </section>
+                <dl className="profile-stats">
+                    <div>
+                        <dt>{t("profile.stats.sessions")}</dt>
+                        <dd>{progress.sessionsTotal}</dd>
+                    </div>
+                    <div>
+                        <dt>{t("profile.stats.words")}</dt>
+                        <dd>{progress.wordsTotal}</dd>
+                    </div>
+                </dl>
+                <ProfileSkillsCard score={progress.score} />
             </div>
         </SectionFrame>
     );

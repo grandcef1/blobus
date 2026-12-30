@@ -2,7 +2,6 @@
 // тело страницы не растёт вместе с ним (§5.2). Ручного добавления слова здесь больше нет: словарь наполняет
 // авто-слово урока, поэтому кнопка и диалог удалены вместе с серверным POST (§спец. 2).
 
-import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { RotateCcw } from "lucide-react";
 
@@ -16,7 +15,7 @@ interface VocabularyHeaderProps {
 }
 
 const ACTION_BUTTON =
-    "flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm transition-colors disabled:opacity-40";
+    "flex min-h-11 items-center gap-2 rounded-full px-5 py-2.5 text-sm transition-colors disabled:opacity-40";
 const REVIEW_BUTTON = cn(
     ACTION_BUTTON,
     "bg-[#f0f0f5] font-medium text-black hover:bg-[#f0f0f5]/90"
@@ -27,12 +26,7 @@ export function VocabularyHeader({ total, reviewDisabled, onReview }: Vocabulary
     const { t } = useTranslation("dashboard");
 
     return (
-        <motion.header
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.2 }}
-            className="mb-5 flex flex-wrap items-center justify-between gap-3"
-        >
+        <header className="flex flex-wrap items-center justify-between gap-4">
             <div>
                 <h1 className="text-xl font-semibold text-[#f0f0f5]">{t("vocabulary.title")}</h1>
                 <p className="mt-1 text-sm text-[#f0f0f5]/50">{t("vocabulary.count", { total })}</p>
@@ -49,6 +43,6 @@ export function VocabularyHeader({ total, reviewDisabled, onReview }: Vocabulary
                     {t("vocabulary.review.label")}
                 </button>
             </div>
-        </motion.header>
+        </header>
     );
 }

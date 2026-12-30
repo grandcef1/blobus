@@ -6,7 +6,8 @@
 // описание озвучки: тумблер доступен обоим тарифам — free озвучивает голосом устройства.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { Link } from "react-router-dom";
+import { ArrowUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError } from "@/api/client";
@@ -14,14 +15,16 @@ import { fetchSettings, updateSettings } from "@/api/settings";
 import type { SettingsPatch } from "@/api/settings";
 import { SectionFrame } from "@/components/shared/SectionFrame";
 import { ErrorState } from "@/components/shared/ErrorState";
-import { SettingSelect } from "@/components/dashboard/SettingSelect";
-import { SettingToggle } from "@/components/dashboard/SettingToggle";
+import { SettingSelect, SettingToggle } from "./SettingsControls";
 import { SettingsSkeleton } from "@/components/dashboard/skeletons/SettingsSkeleton";
 import { useAuthExpiry } from "@/hooks/useAuthExpiry";
 import { SUPPORTED_LANGUAGES } from "@/lib/i18n";
 import { useLanguageStore } from "@/store/language";
 import { toast } from "@/store/toast";
 import type { SettingsState } from "@/types/settings";
+import { useAuthStore } from "@/store/auth";
+import { USE_MOCKS } from "@/lib/env";
+import "./account.css";
 
 const SETTINGS_KEY = ["settings"] as const;
 
@@ -41,11 +44,19 @@ const VOICE_DESCRIPTION_KEYS = {
 export function SettingsPage() {
     const { t } = useTranslation("dashboard");
     const { t: tCommon } = useTranslation("common");
+    const { t: tBilling } = useTranslation("billing");
     const queryClient = useQueryClient();
     const currentLang = useLanguageStore((state) => state.lang);
     const setLanguage = useLanguageStore((state) => state.setLanguage);
+    const userId = useAuthStore((state) => state.user?.id ?? null);
+    const settingsKey = [...SETTINGS_KEY, USE_MOCKS ? "mock" : userId];
 
-    const query = useQuery({ queryKey: SETTINGS_KEY, queryFn: fetchSettings });
+    const query = useQuery({
+        queryKey: settingsKey,
+        queryFn: fetchSettings,
+        enabled: USE_MOCKS || userId !== null,
+        retry: false,
+    });
 
     // ARCHITECT: истёкшую сессию разбирает общий хук: один тост и один редирект на все запросы страницы.
     useAuthExpiry(query.error, query.isSuccess);
@@ -56,21 +67,21 @@ export function SettingsPage() {
         // при медленной сети интерфейс не ждёт ответа, но и не врёт при ошибке.
         onMutate: async (patch) => {
             await queryClient.cancelQueries({ queryKey: SETTINGS_KEY });
-            const previous = queryClient.getQueryData<SettingsState>(SETTINGS_KEY);
+            const previous = queryClient.getQueryData<SettingsState>(settingsKey);
 
             // ARCHITECT: патч накладывается на текущее состояние: тариф и незатронутые настройки целы.
             if (previous !== undefined) {
-                queryClient.setQueryData<SettingsState>(SETTINGS_KEY, {
+                queryClient.setQueryData<SettingsState>(settingsKey, {
                     ...previous,
                     preferences: { ...previous.preferences, ...patch },
                 });
             }
 
-            return { previous };
+            return { previous, key: settingsKey };
         },
         onError: (error, _patch, context) => {
             if (context?.previous !== undefined) {
-                queryClient.setQueryData(SETTINGS_KEY, context.previous);
+                queryClient.setQueryData(context.key, context.previous);
             }
 
             // ARCHITECT: 401 разбирает useAuthExpiry — свой тост был бы вторым.
@@ -83,13 +94,17 @@ export function SettingsPage() {
             void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
         },
     });
+    useAuthExpiry(mutation.error, false);
 
     if (query.isLoading) return <SettingsSkeleton />;
 
     if (query.isError || query.data === undefined) {
         return (
             <SectionFrame>
-                <div className="mx-auto max-w-2xl">
+                <div className="account-page settings-page">
+                    <header>
+                        <h1>{t("settings.title")}</h1>
+                    </header>
                     <ErrorState
                         title={tCommon("states.error.title")}
                         description={tCommon("states.error.description")}
@@ -116,68 +131,69 @@ export function SettingsPage() {
 
     return (
         <SectionFrame>
-            <div className="mx-auto max-w-2xl">
-                <motion.header
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.2 }}
-                    className="mb-5"
-                >
-                    <h1 className="text-xl font-semibold text-[#f0f0f5]">{t("settings.title")}</h1>
-                </motion.header>
+            <div className="account-page settings-page">
+                <header>
+                    <h1>{t("settings.title")}</h1>
+                </header>
 
-                <div className="space-y-4">
-                    <div className="rounded-2xl bg-[#111113] p-5">
-                        <h2 className="mb-4 text-base font-medium text-[#f0f0f5]/80">
-                            {t("settings.preferences.title")}
-                        </h2>
-                        <div className="space-y-2">
-                            <SettingToggle
-                                label={t("settings.preferences.soundEffects.label")}
-                                description={t("settings.preferences.soundEffects.description")}
-                                checked={preferences.soundEffects}
-                                disabled={busy}
-                                onChange={(checked) => update({ soundEffects: checked })}
-                            />
+                <section className="account-section settings-preferences">
+                    <h2>{t("settings.preferences.title")}</h2>
+                    <div>
+                        <SettingToggle
+                            label={t("settings.preferences.soundEffects.label")}
+                            description={t("settings.preferences.soundEffects.description")}
+                            checked={preferences.soundEffects}
+                            disabled={busy}
+                            onChange={(checked) => update({ soundEffects: checked })}
+                        />
 
-                            <SettingSelect
-                                label={t("settings.preferences.language.label")}
-                                value={currentLang}
-                                onChange={(value) => {
-                                    const next = SUPPORTED_LANGUAGES.find((code) => code === value);
-                                    if (next) setLanguage(next);
-                                }}
-                                options={languageOptions}
-                            />
+                        <SettingSelect
+                            label={t("settings.preferences.language.label")}
+                            value={currentLang}
+                            onChange={(value) => {
+                                const next = SUPPORTED_LANGUAGES.find((code) => code === value);
+                                if (next) setLanguage(next);
+                            }}
+                            options={languageOptions}
+                        />
 
-                            <SettingSelect
-                                label={t("settings.preferences.explanationLanguage.label")}
-                                value={preferences.explanationLocale}
-                                onChange={(value) => {
-                                    const next = SUPPORTED_LANGUAGES.find((code) => code === value);
-                                    if (next) update({ explanationLocale: next });
-                                }}
-                                options={languageOptions}
-                            />
+                        <SettingSelect
+                            label={t("settings.preferences.explanationLanguage.label")}
+                            disabled={busy}
+                            value={preferences.explanationLocale}
+                            onChange={(value) => {
+                                const next = SUPPORTED_LANGUAGES.find((code) => code === value);
+                                if (next) update({ explanationLocale: next });
+                            }}
+                            options={languageOptions}
+                        />
 
-                            <SettingToggle
-                                label={t("settings.preferences.autoCorrection.label")}
-                                description={t("settings.preferences.autoCorrection.description")}
-                                checked={preferences.autoCorrection}
-                                disabled={busy}
-                                onChange={(checked) => update({ autoCorrection: checked })}
-                            />
+                        <SettingToggle
+                            label={t("settings.preferences.autoCorrection.label")}
+                            description={t("settings.preferences.autoCorrection.description")}
+                            checked={preferences.autoCorrection}
+                            disabled={busy}
+                            onChange={(checked) => update({ autoCorrection: checked })}
+                        />
 
-                            <SettingToggle
-                                label={t("settings.preferences.voice.label")}
-                                description={t(VOICE_DESCRIPTION_KEYS[plan])}
-                                checked={preferences.voiceEnabled}
-                                disabled={busy}
-                                onChange={(checked) => update({ voiceEnabled: checked })}
-                            />
-                        </div>
+                        <SettingToggle
+                            label={t("settings.preferences.voice.label")}
+                            description={t(VOICE_DESCRIPTION_KEYS[plan])}
+                            checked={preferences.voiceEnabled}
+                            disabled={busy}
+                            onChange={(checked) => update({ voiceEnabled: checked })}
+                        />
                     </div>
-                </div>
+                </section>
+                <Link to="/app/billing" className="settings-billing account-section">
+                    <span>
+                        <strong>{tBilling("page.title")}</strong>
+                        <span>
+                            {tBilling(plan === "pro" ? "plans.pro.name" : "plans.free.name")}
+                        </span>
+                    </span>
+                    <ArrowUpRight size={20} aria-hidden="true" />
+                </Link>
             </div>
         </SectionFrame>
     );

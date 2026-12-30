@@ -17,6 +17,7 @@ import ruFooter from "@/locales/ru/footer.json";
 import ruLanding from "@/locales/ru/landing.json";
 import ruLegal from "@/locales/ru/legal.json";
 import ruOnboarding from "@/locales/ru/onboarding.json";
+import ruHelp from "@/locales/ru/help.json";
 import ruPlacement from "@/locales/ru/placement.json";
 
 export const SUPPORTED_LANGUAGES = ["ru", "en", "es"] as const;
@@ -27,7 +28,20 @@ export const LANGUAGE_STORAGE_KEY = "blobus-lang";
 // графа, ru остаётся статически как fallback и эталон типов, поэтому интерфейс никогда не покажет сырые
 // ключи. Смена языка сначала грузит бандл, потом переключает, иначе интерфейс мигнёт ключами; при
 // отказе загрузки остаёмся на текущем языке и не пишем localStorage.
-const NAMESPACES = ["common", "landing", "footer", "auth", "legal", "billing", "dashboard", "docs", "chat", "onboarding", "placement"] as const;
+const NAMESPACES = [
+    "common",
+    "landing",
+    "footer",
+    "auth",
+    "legal",
+    "billing",
+    "dashboard",
+    "docs",
+    "chat",
+    "onboarding",
+    "placement",
+    "help",
+] as const;
 
 type Namespace = (typeof NAMESPACES)[number];
 type Bundle = Record<Namespace, Record<string, unknown>>;
@@ -43,9 +57,10 @@ const RU_RESOURCES: Bundle = {
     chat: ruChat,
     onboarding: ruOnboarding,
     placement: ruPlacement,
+    help: ruHelp,
 };
 // ARCHITECT: загрузка идёт через баррели языков (src/locales/en|es/index.ts): Vite собирает каждый язык
-// в ОДИН чанк, поэтому холодный старт с выбранным en — один запрос вместо одиннадцати. Имена экспортов
+// в ОДИН чанк, поэтому холодный старт с выбранным en — один запрос на все разделы. Имена экспортов
 // барреля совпадают с NAMESPACES, иначе addResourceBundle положил бы переводы не в тот неймспейс.
 type EnBundle = typeof import("../locales/en");
 type EsBundle = typeof import("../locales/es");
@@ -141,6 +156,7 @@ declare module "i18next" {
             chat: typeof ruChat;
             onboarding: typeof ruOnboarding;
             placement: typeof ruPlacement;
+            help: typeof ruHelp;
         };
     }
 }

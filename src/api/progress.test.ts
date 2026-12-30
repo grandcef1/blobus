@@ -372,3 +372,31 @@ describe("normalizeProgressDto: частичный payload старого API", 
         expect(normalizeProgressDto(42)).toBeNull();
     });
 });
+describe("Статистика занятий", () => {
+    it("не превращает неполную серию, пропуск даты и повреждённое число в нулевой день", async () => {
+        const { normalizeProgressDto } = await import("@/api/progress");
+        const days = Array.from({ length: 30 }, (_, index) => ({
+            date: new Date(Date.UTC(2026, 2, index + 1)).toISOString().slice(0, 10),
+            messages: 0,
+        }));
+        const summary = (values: unknown[]) =>
+            normalizeProgressDto({
+                study: {
+                    completed: 0,
+                    activeDays: 0,
+                    messages: 0,
+                    days: values,
+                    resume: { id: "closed", tutorId: "luna", status: "completed" },
+                },
+            })?.study;
+        expect(summary(days)).toMatchObject({
+            completed: 0,
+            activeDays: 0,
+            messages: 0,
+            resume: null,
+        });
+        expect(summary(days.slice(0, 7))).toBeUndefined();
+        expect(summary([...days.slice(1), days[0]])).toBeUndefined();
+        expect(summary([...days.slice(0, 29), { ...days[29], messages: null }])).toBeUndefined();
+    });
+});

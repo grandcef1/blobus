@@ -459,6 +459,48 @@ afterEach(() => {
 });
 
 describe("GET /api/sessions", () => {
+    it("возвращает следующую страницу владельца при совпадении дат и удалении границы", async () => {
+        await withApp(async (app) => {
+            const me = await freshUser(app.baseUrl);
+            const other = await freshUser(app.baseUrl);
+            const at = "2026-11-18T10:00:00.123456Z";
+            const ids = Array.from({ length: 51 }, () => randomUUID())
+                .sort()
+                .reverse();
+            const admin = createAdminClient();
+            const insert = await admin.from("sessions").insert(
+                ids.map((id) => ({
+                    id,
+                    user_id: me.id,
+                    tutor_id: TUTOR_ID,
+                    mode: MODE,
+                    created_at: at,
+                }))
+            );
+            if (insert.error) throw insert.error;
+            const previous = await insertSession(me.id, "2026-11-18T10:00:00.123455Z");
+            await insertSession(other.id, "2026-11-17T10:00:00.000Z");
+            const read = (suffix = "") =>
+                fetch(`${app.baseUrl}/api/sessions${suffix}`, {
+                    headers: { cookie: cookieHeader(me.jar) },
+                });
+            const first = (await (await read()).json()) as SessionListBody;
+            expect(first.sessions.map((row) => row.id)).toEqual(ids.slice(0, 50));
+            const last = first.sessions[49];
+            const removed = await admin
+                .from("sessions")
+                .delete()
+                .eq("user_id", me.id)
+                .eq("id", last.id);
+            if (removed.error) throw removed.error;
+            const params = new URLSearchParams({ before: last.createdAt, beforeId: last.id });
+            const rest = (await (await read("?" + params)).json()) as SessionListBody;
+            expect(rest.sessions.map((row) => row.id)).toEqual([ids[50], previous]);
+            expect((await read("?beforeId=" + last.id)).status).toBe(400);
+            expect((await read("?before=invalid&beforeId=" + last.id)).status).toBe(400);
+        });
+    }, 30_000);
+
     it("3.1 отдаёт свои сессии порядком created_at desc, id desc, без названия и user_id", async () => {
         await withApp(async (app) => {
             const me = await freshUser(app.baseUrl);

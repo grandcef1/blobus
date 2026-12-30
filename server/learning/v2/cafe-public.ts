@@ -42,4 +42,10 @@ export type View = {
     localGap?: true;
     gap?: z.infer<typeof Gap>;
     facts?: string[];
+    nextStep?: string;
+    examples?: {
+        independent?: string;
+        assisted?: string;
+        revision?: { before: string; after: string; reason?: string };
+    };
 };

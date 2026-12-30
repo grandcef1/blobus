@@ -4,12 +4,13 @@
 // месте, и шаг не знает про маршруты.
 
 import { useTranslation } from "react-i18next";
-import { BlobatarAvatar } from "@/components/shared/BlobatarAvatar";
+import { Identity } from "@/live/Identity";
+import { galleryCopy, galleryLocale } from "@/live/galleryCopy";
 import { StepCard } from "@/components/onboarding/StepCard";
 import { StepHeader } from "@/components/onboarding/StepHeader";
 import { StepNav } from "@/components/onboarding/StepNav";
-import { getBlobatarById } from "@/api/mocks/blobatars";
-import { MOCK_LEARNING_MODES } from "@/api/mocks/repetitors";
+import { primaryTutor } from "@/live/profiles";
+
 import type { OnboardingData, SchedulePreference } from "@/types/onboarding";
 import { ONBOARDING_STEP_TITLE_KEYS } from "@/types/onboarding";
 
@@ -29,10 +30,10 @@ const FREQUENCY_LABEL_KEYS = {
 } as const satisfies Record<SchedulePreference["frequency"], string>;
 
 export function LessonStep({ data, onNext, onBack, step, totalSteps }: LessonStepProps) {
-    const { t } = useTranslation("onboarding");
+    const { t, i18n } = useTranslation("onboarding");
     const { t: tCommon } = useTranslation("common");
-    const repetitor = data.blobatarId === null ? undefined : getBlobatarById(data.blobatarId);
-    const mode = MOCK_LEARNING_MODES.find((item) => item.id === data.learningMode);
+    const tutorId = primaryTutor(data.blobatarId);
+    const [name, , style] = galleryCopy[galleryLocale(i18n.language)].tutors[tutorId];
 
     const describeSchedule = (schedule: SchedulePreference | null): string =>
         schedule === null
@@ -43,9 +44,23 @@ export function LessonStep({ data, onNext, onBack, step, totalSteps }: LessonSte
               });
 
     const rows = [
-        { id: "mode", label: t("lesson.goalLabel"), value: mode?.label ?? t("lesson.goalNotSelected") },
-        { id: "level", label: t("lesson.levelLabel"), value: data.englishLevel ?? t("lesson.levelUnknown") },
-        { id: "schedule", label: t("lesson.scheduleLabel"), value: describeSchedule(data.schedule) },
+        {
+            id: "mode",
+            label: t("lesson.goalLabel"),
+            value: data.learningMode
+                ? t(`modes.${data.learningMode}.title`)
+                : t("lesson.goalNotSelected"),
+        },
+        {
+            id: "level",
+            label: t("lesson.levelLabel"),
+            value: data.englishLevel ?? t("lesson.levelUnknown"),
+        },
+        {
+            id: "schedule",
+            label: t("lesson.scheduleLabel"),
+            value: describeSchedule(data.schedule),
+        },
     ];
 
     return (
@@ -59,17 +74,13 @@ export function LessonStep({ data, onNext, onBack, step, totalSteps }: LessonSte
             />
 
             <StepCard className="flex flex-col gap-4">
-                {repetitor && (
-                    <div className="flex items-center gap-3">
-                        <BlobatarAvatar id={repetitor.id} className="size-11" />
-                        <div className="min-w-0">
-                            <p className="text-sm font-medium text-[#f0f0f5]">{repetitor.name}</p>
-                            <p className="text-xs leading-[1.6] text-[#f0f0f5]/50">
-                                {repetitor.persona.teachingStyle}
-                            </p>
-                        </div>
+                <div className="setup-summary-tutor">
+                    <Identity id={tutorId} scripted state="waiting" name={name} />
+                    <div>
+                        <h2>{name}</h2>
+                        <p>{style}</p>
                     </div>
-                )}
+                </div>
 
                 <dl className="flex flex-col gap-3 border-t border-white/5 pt-4 text-sm">
                     {rows.map((row) => (

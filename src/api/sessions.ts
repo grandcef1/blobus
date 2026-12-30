@@ -248,6 +248,18 @@ export async function fetchSessionSummaries(): Promise<SessionSummaryDto[]> {
     return sessions;
 }
 
+export const SESSION_PAGE_SIZE = 50;
+
+/** Reuse the server timestamp verbatim so two rows within one millisecond stay distinct. */
+export async function fetchEarlierSessions(cursor: Pick<SessionSummaryDto, "createdAt" | "id">) {
+    if (USE_MOCKS) return [];
+    const params = new URLSearchParams({ before: cursor.createdAt, beforeId: cursor.id });
+    const { sessions } = await apiFetch<{ sessions: SessionSummaryDto[] }>(`/sessions?${params}`);
+    // An older server may ignore the cursor. Do not keep appending the same page.
+    if (sessions.some((row) => row.id === cursor.id)) throw new Error("Repeated session page");
+    return sessions;
+}
+
 /** Тело создания своей сессии: ровно поля контракта POST /api/sessions, без user_id. */
 export interface CreateSessionSummaryInput {
     tutorId: string;

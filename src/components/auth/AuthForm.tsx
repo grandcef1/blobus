@@ -11,6 +11,8 @@ import { AuthProviderButtons } from "@/components/auth/AuthProviderButtons";
 import { AuthModeTabs, type AuthMode } from "@/components/onboarding/AuthModeTabs";
 import { useTranslation } from "react-i18next";
 import { useAuthStore } from "@/store/auth";
+import { trackLanding } from "@/lib/landingEvents";
+import { beginGoogleSetup } from "@/lib/googleSetup";
 import type { AuthUser } from "@/api/auth";
 import { ApiError } from "@/api/client";
 import { toast } from "@/store/toast";
@@ -101,6 +103,8 @@ export function AuthForm({ mode, onModeChange, onAuthenticated, showTabs = true 
                 mode === "register"
                     ? await signUp(values.name, values.email, values.password)
                     : await signIn(values.email, values.password);
+            if (mode === "register" && user.onboardingCompleted === false)
+                trackLanding("registration_completed");
             onAuthenticated(user);
         } catch (error) {
             // ARCHITECT: без тоста отказ уходил исключением наверх и пользователь видел только замершую кнопку.
@@ -112,6 +116,7 @@ export function AuthForm({ mode, onModeChange, onAuthenticated, showTabs = true 
 
     const handleGoogle = async () => {
         try {
+            beginGoogleSetup(mode === "register");
             onAuthenticated(await signInWithGoogle());
         } catch (error) {
             // ARCHITECT: при редиректе на провайдера промис не завершается, поэтому сюда попадает только отказ

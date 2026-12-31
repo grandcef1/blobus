@@ -15,78 +15,35 @@
     }
   },
   "cta": {
-    "continueLearning": "Continuar aprendiendo"
-  },
-  "features": {
-    "title": "Inglés a tu ritmo",
-    "subtitle": "Elige con quién estudiar y qué practicar.",
-    "cards": {
-      "personalization": {
-        "title": "Tu tutor",
-        "description": "Elige un tutor cuyo carácter y voz te encajen"
-      },
-      "assessment": {
-        "title": "Listo en 10 minutos",
-        "description": "Una prueba de 30 preguntas sitúa tu nivel entre A1 y C2"
-      },
-      "modes": {
-        "title": "Modos de estudio",
-        "description": "De la gramática a la entrevista: cambia cuando quieras"
-      },
-      "chat": {
-        "title": "Un sábado de cine",
-        "description": "Clase de ejemplo"
-      }
-    },
-    "assessment": {
-      "stepsLabel": "Pasos de inicio",
-      "note": "Una prueba de 30 preguntas sitúa tu nivel entre A1 y C2",
-      "durations": {
-        "intro": "1 min",
-        "assessment": "10 min",
-        "goals": "1 min",
-        "schedule": "1 min",
-        "lesson": "al instante"
-      }
-    },
-    "modesLabel": "Modos de estudio",
-    "modes": {
-      "interview": {
-        "label": "Entrevistas",
-        "hint": "Habla de tu experiencia",
-        "badge": "Carrera"
-      },
-      "speaking": {
-        "label": "Práctica oral",
-        "hint": "Mantén una conversación"
-      },
-      "grammar": {
-        "label": "Gramática",
-        "hint": "Aplica una regla en contexto"
-      },
-      "general": {
-        "label": "Inglés general",
-        "hint": "Aprende frases cotidianas"
-      }
-    }
+    "continueLearning": "Continuar aprendiendo",
+    "tryLesson": "Probar una clase",
+    "keepLearning": "Seguir aprendiendo",
+    "interview": "Preparar una entrevista",
+    "setup": "Terminar la configuración",
+    "verify": "Verificar el correo",
+    "resume": "Continuar la clase",
+    "overview": "Ir al panel"
   },
   "howItWorks": {
     "title": "Cómo es una clase",
-    "steps": {
-      "goal": {
-        "title": "Elige un tema",
-        "description": "Cuéntale al tutor qué te interesa y recibirás una actividad de tu nivel."
-      },
-      "dialogue": {
-        "title": "Responde a tu manera",
-        "description": "Habla o escribe. Revisa una corrección de tu propia frase y vuelve a intentarlo."
-      },
-      "growth": {
-        "title": "Repasa lo aprendido",
-        "description": "Al final, revisa las correcciones y las palabras nuevas. Decide qué practicar."
-      }
-    },
-    "subtitle": "De tu primera respuesta a la práctica autónoma."
+    "subtitle": "Ejemplo de entrevista de trabajo en inglés",
+    "question": "Pregunta",
+    "answer": "Tu respuesta",
+    "feedback": "Corrección",
+    "transfer": "Otro intento",
+    "summary": "Resumen",
+    "next": "Siguiente",
+    "reset": "Volver al inicio",
+    "you": "Tú",
+    "situation": "Tu tutor te pregunta por tu experiencia. Imagina que desarrollas software y hablas de un proyecto anterior.",
+    "freedom": "Responde con tus propias palabras. Basta con una frase, aunque tengas dudas sobre el verbo.",
+    "reason": "El proyecto ya terminó. El pasado de build es built.",
+    "prompt": "Vuelve a usar built, esta vez sin ayuda.",
+    "example": "Ejemplo de resumen de la clase",
+    "success": "Lo que salió bien",
+    "improve": "Qué mejorar",
+    "nextStep": "Siguiente paso",
+    "challenge": "Explica cómo ayudó tu herramienta al equipo. Usa otro verbo en pasado."
   },
   "pricing": {
     "title": "Planes",
@@ -176,55 +133,6 @@
         "full": "Encontrarás la política de privacidad en la sección legal al pie de página.",
         "short": "Consulta la política de privacidad."
       }
-    }
-  },
-  "demo": {
-    "restart": "Reiniciar",
-    "line": {
-      "correction": "Let’s talk about last Saturday.",
-      "quiz": "Which form fits here?",
-      "word": "Which screening did you go to?",
-      "result": "Let’s review the past tense."
-    },
-    "translation": {
-      "correction": "El sábado pasado fuiste al cine. Usa el pasado.",
-      "quiz": "¿Qué forma del verbo encaja?",
-      "word": "¿Qué sesión elegiste?",
-      "result": "Repasemos el pasado."
-    },
-    "title": {
-      "correction": "Corrección",
-      "quiz": "Elige la respuesta",
-      "word": "Nueva palabra",
-      "result": "Resumen"
-    },
-    "why": "Last Saturday indica el pasado. El pasado de go es went.",
-    "ok": "Entendido",
-    "next": "Continuar",
-    "meaning": "sesión",
-    "finish": "Ver resumen",
-    "review": "Un error frecuente fue usar el presente en lugar del pasado. Recuerda go → went y see → saw.",
-    "pattern": "El pasado",
-    "practice": "Practica. ¿Adónde fuiste ayer y qué viste?"
-  },
-  "practice": {
-    "title": "Del error a la práctica",
-    "subtitle": "El tutor elige un ejercicio según el tipo de error. Explora tres ejemplos.",
-    "sentence": "Ejemplo de corrección",
-    "labels": {
-      "tense": "Tiempo verbal",
-      "form": "Forma de la palabra",
-      "order": "Orden de palabras"
-    },
-    "tasks": {
-      "tense": "Elegir respuesta",
-      "form": "Completar el hueco",
-      "order": "Formar una frase"
-    },
-    "notes": {
-      "tense": "Last night indica el pasado. Practica eligiendo el verbo adecuado en otra frase.",
-      "form": "Con she en presente simple, watch lleva -es. En otra frase tendrás que escribir la forma que falta.",
-      "order": "En esta pregunta did va antes de you. Practica ordenando las palabras de otra pregunta."
     }
   }
 }

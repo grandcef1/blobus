@@ -43,6 +43,15 @@ describe("completeOnboarding", () => {
         });
     });
 
+    it("не завершает настройку другого аккаунта при запоздалом ответе", async () => {
+        useAuthStore.setState({ user: { ...INCOMPLETE } });
+        completeOnboardingMock.mockResolvedValue(undefined);
+        const pending = useAuthStore.getState().completeOnboarding();
+        useAuthStore.setState({ user: { ...INCOMPLETE, id: "another" } });
+        await expect(pending).rejects.toThrow("Session changed");
+        expect(useAuthStore.getState().user?.onboardingCompleted).toBe(false);
+    });
+
     it("при отказе сервера флаг не ставится", async () => {
         useAuthStore.setState({ user: { ...INCOMPLETE } });
         completeOnboardingMock.mockRejectedValue(new Error("auth service unavailable"));

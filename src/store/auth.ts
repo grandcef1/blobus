@@ -1,6 +1,5 @@
-// ARCHITECT: единственный источник auth-состояния приложения. В persist попадает только
-// сериализуемый AuthUser: пароль в состояние не пишется по конструкции, поэтому его нет и в
-// localStorage. Замена провайдера делается в api/auth, здесь ничего не меняется.
+// ARCHITECT: persist хранит только мок-пользователя. В реальном режиме локальное хранилище
+// передаёт соседним вкладкам сигнал смены сессии, а данные всегда приходят по HttpOnly-куке.
 // ARCHITECT: у состояния явные фазы: resolving (сессия проверяется) → authenticated | anonymous.
 // Пока идёт resolving, экраны входа и /app показывают лоадер и не рендерят форму — иначе при
 // валидной куке пользователь сначала видел бы форму входа и только потом приложение (мигание).
@@ -10,6 +9,7 @@ import { persist } from "zustand/middleware";
 import {
     completeOnboarding as completeOnboardingRequest,
     fetchCurrentUser,
+    fetchLandingSession,
     handleOAuthRedirect,
     signIn as signInRequest,
     signInWithGoogle as signInWithGoogleRequest,
@@ -18,10 +18,22 @@ import {
     USE_REAL_AUTH,
 } from "@/api/auth";
 import type { AuthUser } from "@/api/auth";
+import { queryClient } from "@/lib/query-client";
 
 // ARCHITECT: ключ persist вынесен константой: его читает и межвкладочная синхронизация
 // (useAuthStorageSync), а строка в двух местах разошлась бы при первом же переименовании.
 export const AUTH_STORAGE_KEY = "blobus-auth";
+const SIGNED_OUT = "signed-out";
+let sessionRevision = 0;
+
+function notifyTabs(signedIn: boolean): void {
+    if (!USE_REAL_AUTH) return;
+    try {
+        window.localStorage.setItem(AUTH_STORAGE_KEY, signedIn ? crypto.randomUUID() : SIGNED_OUT);
+    } catch {
+        // ARCHITECT: запрет localStorage в браузере не отменяет подтверждённый сервером вход.
+    }
+}
 
 /** Фазы аутентификации: resolving — сессия ещё проверяется, дальше только authenticated | anonymous. */
 export type AuthStatus = "resolving" | "authenticated" | "anonymous";
@@ -50,42 +62,32 @@ export function selectAuthStatus(state: AuthState): AuthStatus {
 
 export const useAuthStore = create<AuthState>()(
     persist(
-        (set) => ({
+        (set, get) => ({
             user: null,
             // ARCHITECT: в мок-режиме гидратации нет — ответ приходит синхронно, поэтому фаза сразу разрешена.
             resolving: USE_REAL_AUTH,
-            signIn: async (email, password) => {
-                const user = await signInRequest(email, password);
-                // ARCHITECT: успешный вход сам снимает resolving: пользователь уже известен.
-                set({ user, resolving: false });
-                return user;
-            },
-            signUp: async (name, email, password) => {
-                const user = await signUpRequest(name, email, password);
-                set({ user, resolving: false });
-                return user;
-            },
-            signInWithGoogle: async () => {
-                const user = await signInWithGoogleRequest();
-                set({ user, resolving: false });
-                return user;
-            },
+            signIn: (email, password) => acceptLogin(signInRequest(email, password)),
+            signUp: (name, email, password) => acceptLogin(signUpRequest(name, email, password)),
+            signInWithGoogle: () => acceptLogin(signInWithGoogleRequest()),
             signOut: () => {
                 // ARCHITECT: состояние чистится сразу, а серверный выход идёт фоном: экшены стора синхронные
                 // (их так вызывают SidebarProfileCard и другие), и ждать сеть в обработчике клика нельзя.
                 // Ошибку гасим — она уже залогирована в apiFetch, а интерфейс к этому моменту гость.
                 void signOutRequest().catch(() => undefined);
+                sessionRevision++;
                 set({ user: null, resolving: false });
+                notifyTabs(false);
             },
             completeOnboarding: async () => {
+                const owner = get().user?.id;
+                const revision = sessionRevision;
                 await completeOnboardingRequest();
-                // ARCHITECT: пустой патч для гостя, как в markEmailVerified; флаг ставится только после
-                // успешного ответа сервера.
-                set((state) =>
-                    state.user === null
-                        ? {}
-                        : { user: { ...state.user, onboardingCompleted: true } }
-                );
+                if (revision !== sessionRevision || get().user?.id !== owner)
+                    throw new Error("Session changed during setup");
+                const user = get().user;
+                if (!user || user.onboardingCompleted) return;
+                set({ user: { ...user, onboardingCompleted: true } });
+                notifyTabs(true);
             },
             // ARCHITECT: пустой патч, когда пользователя нет: гость, открывший ссылку из письма, не
             // должен получить аккаунт — подтверждение применимо только к существующей сессии.
@@ -100,6 +102,13 @@ export const useAuthStore = create<AuthState>()(
             // HttpOnly-кука, а мок-пользователь из localStorage входом не считается (иначе лендинг показывал
             // бы «Алекса» без сессии).
             skipHydration: USE_REAL_AUTH,
+            ...(USE_REAL_AUTH && {
+                storage: {
+                    getItem: () => null,
+                    setItem: () => undefined,
+                    removeItem: () => undefined,
+                },
+            }),
             // ARCHITECT: в хранилище уходит только user: resolving описывает текущую загрузку страницы,
             // и восстановленный из localStorage лоадер пережил бы перезагрузку.
             partialize: (state) => ({ user: state.user }),
@@ -107,17 +116,62 @@ export const useAuthStore = create<AuthState>()(
     )
 );
 
-// ARCHITECT: в реальном режиме при загрузке модуля сначала закрывается возможный OAuth-редирект (в адресе
-// мог остаться code), и только если пользователя нет — идёт обычная гидратация по серверной куке. Оба шага
-// только поднимают пользователя и не гасят сессию, которую успел установить вход, пока шёл запрос.
-// ARCHITECT: фаза resolving закрывается в finally, а не в then: зависшая проверка сессии не должна
-// оставлять пользователя на лоадере навсегда — гость с ошибкой сети всё равно дойдёт до формы.
-if (USE_REAL_AUTH) {
-    void handleOAuthRedirect()
-        .then((oauthUser) => (oauthUser === null ? fetchCurrentUser() : oauthUser))
-        .then((user) => {
-            if (user !== null) useAuthStore.setState({ user });
-        })
-        .catch(() => undefined)
-        .finally(() => useAuthStore.setState({ resolving: false }));
+async function acceptLogin(request: Promise<AuthUser>): Promise<AuthUser> {
+    const revision = ++sessionRevision;
+    try {
+        const user = await request;
+        if (revision === sessionRevision) {
+            useAuthStore.setState({ user, resolving: false });
+            notifyTabs(true);
+        }
+        return user;
+    } finally {
+        if (revision === sessionRevision && useAuthStore.getState().resolving) {
+            useAuthStore.setState({ resolving: false });
+        }
+    }
 }
+
+useAuthStore.subscribe(({ user }, previous) => {
+    if (previous.user && previous.user.id !== user?.id) {
+        queryClient.removeQueries({ queryKey: ["profile", previous.user.id] });
+        queryClient.removeQueries({ queryKey: ["progress", previous.user.id] });
+    }
+});
+
+// ARCHITECT: один снимок сессии и профиля публикуется до первого рендера чипа.
+// Результат старой проверки после выхода или смены аккаунта отбрасываем целиком.
+async function restoreSession(checkRedirect: boolean): Promise<void> {
+    const revision = ++sessionRevision;
+    try {
+        const oauthUser = checkRedirect ? await handleOAuthRedirect() : null;
+        if (revision !== sessionRevision) return;
+        const session = oauthUser
+            ? { user: oauthUser }
+            : window.location.pathname === "/"
+              ? await fetchLandingSession()
+              : { user: await fetchCurrentUser() };
+        if (revision !== sessionRevision) return;
+        const { user } = session;
+        if (user && "profile" in session && session.profile) {
+            queryClient.setQueryData(["profile", user.id], session.profile);
+        }
+        useAuthStore.setState({ user, resolving: false });
+        if (oauthUser) notifyTabs(true);
+    } catch {
+        if (revision === sessionRevision) useAuthStore.setState({ user: null, resolving: false });
+    }
+}
+
+export function syncAuthStorage(value: string | null): void {
+    if (!USE_REAL_AUTH) {
+        void useAuthStore.persist.rehydrate();
+        return;
+    }
+    sessionRevision++;
+    const resolving = value !== null && value !== SIGNED_OUT;
+    useAuthStore.setState({ user: null, resolving });
+    if (resolving) void restoreSession(false);
+}
+
+if (USE_REAL_AUTH) void restoreSession(true);

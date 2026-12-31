@@ -422,6 +422,26 @@ afterEach(() => {
 });
 
 describe("GET /api/profile", () => {
+    it("выдаёт сессию только вместе с собственным профилем и запрещает общий кеш", async () => {
+        await withApp(async (app) => {
+            const { id, email, jar } = await freshSession(app.baseUrl);
+            const url = `${app.baseUrl}/api/profile?session=1&id=${ctxUser().id}`;
+            const denied = await fetch(url);
+            expect(denied.status).toBe(401);
+            expect(await denied.json()).not.toHaveProperty("user");
+            const response = await fetch(url, { headers: { cookie: cookieHeader(jar) } });
+            expect(response.status).toBe(200);
+            expect(response.headers.get("cache-control")).toBe("private, no-store");
+            expect(await response.json()).toEqual({
+                user: { id, email, onboardingCompleted: false },
+                profile: expect.objectContaining({
+                    memberSince: (await dbProfile(id)).created_at,
+                    onboardingCompleted: false,
+                }),
+            });
+        });
+    }, 30_000);
+
     it("отдаёт только DTO профиля по access-куке и совпадает с БД", async () => {
         await withApp(async (app) => {
             const jar = await loginSession(app.baseUrl);
@@ -432,6 +452,7 @@ describe("GET /api/profile", () => {
             const db = await dbProfile(ctxUser().id);
 
             expect(response.status).toBe(200);
+            expect(body).not.toHaveProperty("user");
             // ARCHITECT: наружу уходят только поля DTO: ни email, ни id, ни updated_at.
             expect(Object.keys(body.profile).sort()).toEqual([
                 "avatarUrl",

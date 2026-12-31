@@ -17,6 +17,8 @@ import {
     saveOnboardingDraft,
 } from "@/components/onboarding/onboardingDraft";
 import { primaryTutorIds } from "../../server/activeTutors";
+import { landingChoice, withLessonChoice } from "@/lib/landingIntent";
+import { trackLanding } from "@/lib/landingEvents";
 
 export type OnboardingFlow = "full" | "session";
 interface OnboardingProps {
@@ -36,15 +38,24 @@ export function Onboarding({ flow = "full" }: OnboardingProps) {
     const owner = useAuthStore((state) => state.user?.id ?? "anonymous");
     const key = onboardingDraftKey(flow, owner);
     const stepOrder = STEP_ORDERS[flow];
+    const fromLanding = searchParams.get("from") === "landing";
+    const needsSetup = useAuthStore((s) => s.user?.onboardingCompleted === false);
+    const choice = landingChoice(searchParams);
     const selected =
-        flow === "session"
+        flow === "session" && !fromLanding
             ? primaryTutorIds.find((id) => id === searchParams.get("tutor"))
             : undefined;
     const [initial] = useState(() => readOnboardingDraft(key, stepOrder));
+    const startStep =
+        flow === "session" && choice.tutor
+            ? "mode-selection"
+            : flow === "full" && fromLanding && needsSetup
+              ? "assessment"
+              : stepOrder[0];
     const currentStep = resolveOnboardingStep(
         stepOrder,
         searchParams.get("step"),
-        selected ? "mode-selection" : (initial?.step ?? stepOrder[0])
+        selected ? "mode-selection" : (initial?.step ?? startStep)
     );
     const setCurrentStep = useCallback(
         (step: OnboardingStep) => {
@@ -60,10 +71,21 @@ export function Onboarding({ flow = "full" }: OnboardingProps) {
         },
         [setSearchParams]
     );
-    const [data, setData] = useState<OnboardingData>(() => ({
-        ...(initial?.data ?? emptyOnboardingData()),
-        ...(selected ? { blobatarId: selected } : {}),
-    }));
+    const [data, setData] = useState<OnboardingData>(() => {
+        const saved = initial?.data ?? emptyOnboardingData();
+        if (selected) return { ...saved, blobatarId: selected };
+        if (flow === "session") return withLessonChoice(saved, choice);
+        if (owner !== "anonymous" || !fromLanding) return saved;
+        // A guest can return to the landing page and change the initial suggestion.
+        // Never replace an account's choices or progress made inside the wizard.
+        if (initial?.step === "intro")
+            return {
+                ...saved,
+                blobatarId: choice.tutor ?? saved.blobatarId,
+                learningMode: choice.mode ?? saved.learningMode,
+            };
+        return withLessonChoice(saved, choice);
+    });
     const [busy, setBusy] = useState(false);
     const [failed, setFailed] = useState(false);
     const inFlight = useRef(false);
@@ -78,9 +100,11 @@ export function Onboarding({ flow = "full" }: OnboardingProps) {
 
     useEffect(() => {
         // ARCHITECT: registration moves the anonymous choices to the new account; other account switches never share a draft.
-        if (activeKey.current !== key && !activeKey.current.endsWith(":anonymous")) {
+        const changed = activeKey.current !== key;
+        const restored = changed ? readOnboardingDraft(key, stepOrder) : null;
+        if (changed && (restored || !activeKey.current.endsWith(":anonymous"))) {
+            if (activeKey.current.endsWith(":anonymous")) clearOnboardingDraft(activeKey.current);
             activeKey.current = key;
-            const restored = readOnboardingDraft(key, stepOrder);
             setData(restored?.data ?? emptyOnboardingData());
             setCurrentStep(restored?.step ?? stepOrder[0]);
             return;
@@ -121,8 +145,10 @@ export function Onboarding({ flow = "full" }: OnboardingProps) {
             const started = await startSession(data.blobatarId, data.learningMode, {
                 stayOnError: true,
             });
-            if (started) clearOnboardingDraft(key);
-            else setFailed(true);
+            if (started) {
+                if (flow === "full" && needsSetup) trackLanding("first_lesson_started");
+                clearOnboardingDraft(key);
+            } else setFailed(true);
         } catch {
             setFailed(true);
             toast.error(t("shell.startError"));

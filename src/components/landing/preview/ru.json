@@ -1,0 +1,42 @@
+{
+    "title": "Разговор в кофейне",
+    "demo": "Пример урока",
+    "gallery": "Выбери репетитора",
+    "try": "Попробовать урок",
+    "restart": "Начать заново",
+    "translate": "Перевод",
+    "hint": "Подсказка",
+    "translation": {
+        "order": "Что вам приготовить?",
+        "fix": "Латте со льдом, верно?",
+        "snack": "Что-нибудь из еды?",
+        "done": "Ваш заказ. Приятного аппетита!"
+    },
+    "support": {
+        "order": "Начни с I’d like — так можно вежливо сделать заказ.",
+        "snack": "Произнеси blueberry. Какой звук слышно в начале?"
+    },
+    "choose": "Закажи напиток",
+    "fix": "Как сказать точнее",
+    "explain": "Слово iced начинается с гласного звука. Перед ним нужен артикль an.",
+    "next": "Добавить к заказу",
+    "snack": "Закажи маффин. Выбери артикль.",
+    "retry": "В начале blueberry согласный звук «б». Попробуй ещё раз.",
+    "done": "Заказ принят",
+    "review": "Перед гласным звуком ставь an, перед согласным — a.",
+    "you": "Твой ответ",
+    "question": {
+        "order": "What can I get you?",
+        "fix": "An iced latte, right?",
+        "snack": "Anything to eat?",
+        "done": "Here you go. Enjoy!"
+    },
+    "answer": {
+        "espresso": "I’d like an espresso, please.",
+        "latte": "I’d like a iced latte, please.",
+        "tea": "A green tea, please.",
+        "start": "I’d like",
+        "drink": "iced latte, please.",
+        "snack": "blueberry muffin, please."
+    }
+}

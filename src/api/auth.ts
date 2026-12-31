@@ -5,6 +5,7 @@
 import { resolveRole, type UserRole } from "@/lib/admin";
 import i18n from "@/lib/i18n";
 import { ApiError, apiFetch } from "@/api/client";
+import type { ProfileDto } from "@/api/profile";
 import { delayMock } from "@/api/mockDelay";
 import { toast } from "@/store/toast";
 // ARCHITECT: только тип: сам supabase-js грузится динамическим импортом в PKCE-ветке, чтобы не попадать в
@@ -246,6 +247,15 @@ export async function handleOAuthRedirect(): Promise<AuthUser | null> {
         // серверный выход отозвал бы ровно ту сессию, которую мы только что завели (§16.4).
         clearBrowserAuthStorage();
 
+        // The preset is optional. A failed transfer must never invalidate a successful OAuth login.
+        if (user.onboardingCompleted === false && data.session.user?.created_at) {
+            try {
+                const { completeGoogleSetup } = await import("@/lib/googleSetup");
+                completeGoogleSetup(user.id, data.session.user.created_at);
+            } catch {
+                // Storage or the optional chunk may be unavailable.
+            }
+        }
         return toSessionAuthUser(user);
     } catch (error) {
         // ARCHITECT: без тоста отказ обмена выглядел как «ничего не произошло»: гость оставался гостем.
@@ -323,6 +333,26 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
     } catch {
         return null;
     }
+}
+
+interface LandingSession {
+    readonly user: AuthUser | null;
+    readonly profile?: ProfileDto;
+}
+
+// ARCHITECT: у /profile уже есть проверка куки, refresh и строка с флагом онбординга.
+// Старый сервер или недоступное хранилище аватаров не должны лишать пользователя входа.
+export async function fetchLandingSession(): Promise<LandingSession> {
+    try {
+        const { user, profile } = await apiFetch<{ user?: SessionUser; profile: ProfileDto }>(
+            "/profile?session=1"
+        );
+        if (user) return { user: toSessionAuthUser(user), profile };
+    } catch (error) {
+        if (error instanceof ApiError && error.statusCode === 401) return { user: null };
+    }
+
+    return { user: await fetchCurrentUser() };
 }
 
 /** Завершает сессию на сервере: HttpOnly-куки снимает только сервер. */

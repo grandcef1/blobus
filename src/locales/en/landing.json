@@ -15,78 +15,35 @@
     }
   },
   "cta": {
-    "continueLearning": "Continue learning"
-  },
-  "features": {
-    "title": "English at your pace",
-    "subtitle": "Choose a tutor and decide what to practise.",
-    "cards": {
-      "personalization": {
-        "title": "Your tutor",
-        "description": "Pick a tutor whose character and voice fit you"
-      },
-      "assessment": {
-        "title": "Ready in 10 minutes",
-        "description": "A 30-question test places your level between A1 and C2"
-      },
-      "modes": {
-        "title": "Learning modes",
-        "description": "From grammar to interview prep — switch whenever you want"
-      },
-      "chat": {
-        "title": "Weekend at the movies",
-        "description": "Sample lesson"
-      }
-    },
-    "assessment": {
-      "stepsLabel": "Onboarding steps",
-      "note": "A 30-question test places your level between A1 and C2",
-      "durations": {
-        "intro": "1 min",
-        "assessment": "10 min",
-        "goals": "1 min",
-        "schedule": "1 min",
-        "lesson": "right away"
-      }
-    },
-    "modesLabel": "Learning modes",
-    "modes": {
-      "interview": {
-        "label": "Interview prep",
-        "hint": "Describe your experience",
-        "badge": "Career"
-      },
-      "speaking": {
-        "label": "Speaking practice",
-        "hint": "Keep a conversation going"
-      },
-      "grammar": {
-        "label": "Grammar",
-        "hint": "Use a rule in context"
-      },
-      "general": {
-        "label": "General English",
-        "hint": "Learn everyday phrases"
-      }
-    }
+    "continueLearning": "Continue learning",
+    "tryLesson": "Try a lesson",
+    "keepLearning": "Keep learning",
+    "interview": "Prepare for an interview",
+    "setup": "Finish setup",
+    "verify": "Verify email",
+    "resume": "Resume lesson",
+    "overview": "Open dashboard"
   },
   "howItWorks": {
     "title": "How lessons work",
-    "steps": {
-      "goal": {
-        "title": "Pick a topic",
-        "description": "Tell your tutor what interests you and get a task at your level."
-      },
-      "dialogue": {
-        "title": "Use your own words",
-        "description": "Speak or type. Review a correction from your own sentence and try again."
-      },
-      "growth": {
-        "title": "Review what mattered",
-        "description": "Review corrections and new words at the end of the lesson. Decide what to practise next."
-      }
-    },
-    "subtitle": "From your first answer to independent practice."
+    "subtitle": "A sample job interview in English",
+    "question": "Question",
+    "answer": "Your answer",
+    "feedback": "Feedback",
+    "transfer": "Try again",
+    "summary": "Summary",
+    "next": "Next",
+    "reset": "Start over",
+    "you": "You",
+    "situation": "Your tutor asks about your experience. Imagine you’re a developer talking about a past project.",
+    "freedom": "Use your own words. One sentence is enough, even if you’re unsure about the verb.",
+    "reason": "The project is in the past. The past tense of build is built.",
+    "prompt": "Use built again, this time without a hint.",
+    "example": "Sample lesson summary",
+    "success": "What went well",
+    "improve": "What to work on",
+    "nextStep": "Next step",
+    "challenge": "Explain how your tool helped the team. Use another past-tense verb."
   },
   "pricing": {
     "title": "Plans",
@@ -176,55 +133,6 @@
         "full": "Find the privacy policy in the legal section at the bottom of this page.",
         "short": "See our privacy policy for details."
       }
-    }
-  },
-  "demo": {
-    "restart": "Restart",
-    "line": {
-      "correction": "Let’s talk about last Saturday.",
-      "quiz": "Which form fits here?",
-      "word": "Which screening did you go to?",
-      "result": "Let’s review the past tense."
-    },
-    "translation": {
-      "correction": "Use the past tense for last Saturday.",
-      "quiz": "Think about when it happened.",
-      "word": "A useful word for a trip to the cinema.",
-      "result": "A quick review of the past tense."
-    },
-    "title": {
-      "correction": "Correction",
-      "quiz": "Choose an answer",
-      "word": "New word",
-      "result": "Lesson recap"
-    },
-    "why": "Last Saturday means the past. The past of go is went.",
-    "ok": "Got it",
-    "next": "Continue",
-    "meaning": "showing of a film",
-    "finish": "View recap",
-    "review": "A common slip was using the present for past events. Remember go → went and see → saw.",
-    "pattern": "Past tense",
-    "practice": "Practise it. Where did you go yesterday and what did you see?"
-  },
-  "practice": {
-    "title": "From feedback to practice",
-    "subtitle": "The tutor uses the kind of mistake you made to pick an exercise. Explore three examples.",
-    "sentence": "Example correction",
-    "labels": {
-      "tense": "Verb tense",
-      "form": "Word form",
-      "order": "Word order"
-    },
-    "tasks": {
-      "tense": "Multiple choice",
-      "form": "Fill the gap",
-      "order": "Build a sentence"
-    },
-    "notes": {
-      "tense": "Last night calls for a past tense. Practise by choosing the right verb in a new sentence.",
-      "form": "With she in the present simple, watch takes -es. Fill in the missing form in another example.",
-      "order": "In this question, did comes before you. Put the words of a different question in order to practise."
     }
   }
 }

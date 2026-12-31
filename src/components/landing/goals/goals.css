@@ -1,0 +1,169 @@
+.landing-goals-caption {
+    color: #b4b4bb;
+    font-size: clamp(1rem, 1.4vw, 1.125rem);
+    line-height: 1.5;
+    text-wrap: pretty;
+}
+
+.landing-goal-choice {
+    position: relative;
+    display: block;
+    cursor: pointer;
+    font-size: clamp(1.25rem, 2.1vw, 1.75rem);
+    line-height: 1.3;
+    letter-spacing: -0.025em;
+    color: #b4b4bb;
+    border-bottom: 1px solid rgb(255 255 255 / 15%);
+}
+
+.landing-goal-choice:hover {
+    color: white;
+    border-color: rgb(255 255 255 / 40%);
+}
+
+.landing-goal-choice:active,
+.landing-practice-next:active {
+    opacity: 0.75;
+}
+
+/* ARCHITECT: все примеры участвуют в расчёте высоты, чтобы при выборе цели кнопка оставалась на месте. */
+.landing-goal-example {
+    grid-area: 1 / 1;
+}
+
+.landing-goal-example[aria-hidden="true"] {
+    visibility: hidden;
+}
+
+.landing-goal-prompt,
+.landing-practice-example {
+    text-wrap: balance;
+    font-size: clamp(1.875rem, 3.25vw, 2.75rem);
+    line-height: 1.16;
+    letter-spacing: -0.035em;
+    font-weight: 500;
+}
+
+.landing-practice-example {
+    font-size: clamp(2rem, 4vw, 3.5rem);
+}
+
+.landing-practice-sentence {
+    font-size: clamp(1.375rem, 2vw, 1.75rem);
+    line-height: 1.45;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+}
+
+.landing-practice-gap {
+    display: inline-block;
+    min-width: 4.5ch;
+    border-bottom: 2px solid currentColor;
+    text-align: center;
+    vertical-align: baseline;
+    white-space: nowrap;
+}
+
+.landing-practice-gap[data-long="true"] {
+    min-width: 8ch;
+}
+
+.landing-practice-gap > [data-correct] {
+    display: inline-block;
+    color: var(--color-rose-300);
+}
+
+.landing-practice-gap > [data-correct="true"] {
+    color: var(--color-emerald-300);
+}
+
+.landing-practice-option,
+.landing-practice-next {
+    min-height: 2.75rem;
+    line-height: 1.4;
+}
+
+.landing-practice-option {
+    min-width: 4rem;
+    border: 1px solid rgb(255 255 255 / 35%);
+    border-radius: var(--radius-xl);
+    padding: 0.5rem 0.75rem;
+    font-size: clamp(1rem, 1.5vw, 1.125rem);
+}
+
+.landing-practice-option:enabled:hover:not([aria-disabled="true"]) {
+    border-color: white;
+}
+
+.landing-practice-option:active,
+.landing-practice-option[aria-pressed="true"] {
+    color: black;
+    background: white;
+}
+
+.landing-practice-option[aria-disabled="true"] {
+    cursor: default;
+}
+
+.landing-practice-option[aria-disabled="true"][aria-pressed="false"] {
+    color: #b4b4bb;
+    background: transparent;
+}
+
+.landing-practice-status {
+    line-height: 1.5;
+    min-height: 3lh;
+    text-wrap: pretty;
+}
+
+.landing-practice-next {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: #b4b4bb;
+}
+
+.landing-practice-next:hover {
+    color: white;
+}
+
+.landing-practice-option:focus-visible,
+.landing-practice-next:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 4px;
+}
+
+@media (min-width: 48rem) {
+    .landing-goals-layout {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        column-gap: 8%;
+    }
+
+    .landing-practice-layout {
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+        column-gap: 6%;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .landing-goal-choice,
+    .landing-practice-option,
+    .landing-practice-next {
+        transition:
+            color 200ms,
+            border-color 200ms,
+            background-color 200ms;
+    }
+
+    .landing-goal-example[aria-hidden="false"],
+    .landing-practice-gap > [data-correct] {
+        animation: landing-goals-insert 220ms ease-out;
+    }
+}
+
+@keyframes landing-goals-insert {
+    from {
+        opacity: 0;
+        transform: translateY(0.25rem);
+    }
+}

@@ -1,0 +1,42 @@
+{
+    "title": "At the coffee shop",
+    "demo": "Sample lesson",
+    "gallery": "Choose your tutor",
+    "try": "Try a lesson",
+    "restart": "Start over",
+    "translate": "Meaning",
+    "hint": "Hint",
+    "translation": {
+        "order": "What would you like to order?",
+        "fix": "Is an iced latte what you want?",
+        "snack": "Would you like some food too?",
+        "done": "Here’s your order. I hope you like it."
+    },
+    "support": {
+        "order": "Start your order with “I’d like…” to sound polite.",
+        "snack": "Say blueberry out loud. What sound comes first?"
+    },
+    "choose": "Order a drink",
+    "fix": "A small correction",
+    "explain": "Iced starts with a vowel sound, so use an before it.",
+    "next": "Add to your order",
+    "snack": "Order a muffin. Choose the article.",
+    "retry": "Blueberry starts with a consonant sound, /b/. Try again.",
+    "done": "Order complete",
+    "review": "Use an before a vowel sound and a before a consonant sound.",
+    "you": "Your answer",
+    "question": {
+        "order": "What can I get you?",
+        "fix": "An iced latte, right?",
+        "snack": "Anything to eat?",
+        "done": "Here you go. Enjoy!"
+    },
+    "answer": {
+        "espresso": "I’d like an espresso, please.",
+        "latte": "I’d like a iced latte, please.",
+        "tea": "A green tea, please.",
+        "start": "I’d like",
+        "drink": "iced latte, please.",
+        "snack": "blueberry muffin, please."
+    }
+}

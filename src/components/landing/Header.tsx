@@ -69,21 +69,23 @@ export function Header() {
                     <span className="h-5 w-px bg-white/10" aria-hidden="true" />
                     {/* ARCHITECT: у гостя пара кнопок остаётся как была; у вошедшего её заменяет
                         одна плашка с аватаром, именем и переходом в кабинет. */}
-                    <AuthAwareCta>
-                        <Button
-                            variant="outline"
-                            onClick={handleLogin}
-                            className="rounded-full shadow-none border border-[#f0f0f5]/30 bg-transparent text-[#f0f0f5] hover:bg-[#f0f0f5]/10 hover:text-white"
-                        >
-                            {tCommon("actions.login")}
-                        </Button>
-                        <Button
-                            onClick={handleGetStarted}
-                            className="rounded-full shadow-none bg-[#f0f0f5] text-black hover:bg-white"
-                        >
-                            {tCommon("actions.start")}
-                        </Button>
-                    </AuthAwareCta>
+                    <div className="flex h-11 w-60 items-center justify-end gap-3">
+                        <AuthAwareCta>
+                            <Button
+                                variant="outline"
+                                onClick={handleLogin}
+                                className="rounded-full shadow-none border border-[#f0f0f5]/30 bg-transparent text-[#f0f0f5] hover:bg-[#f0f0f5]/10 hover:text-white"
+                            >
+                                {tCommon("actions.login")}
+                            </Button>
+                            <Button
+                                onClick={handleGetStarted}
+                                className="rounded-full shadow-none bg-[#f0f0f5] text-black hover:bg-white"
+                            >
+                                {tCommon("actions.start")}
+                            </Button>
+                        </AuthAwareCta>
+                    </div>
                 </div>
 
                 {/* ARCHITECT: мобильное меню (< md) вынесено в HeaderMobileMenu: хедер остаётся в

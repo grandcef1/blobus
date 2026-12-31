@@ -2,6 +2,8 @@
 // имена экспортов обязаны совпадать с NAMESPACES, иначе addResourceBundle положит переводы не в тот неймспейс.
 export { default as common } from "./common.json";
 export { default as landing } from "./landing.json";
+export { default as landingPreview } from "@/components/landing/preview/es.json";
+export { default as landingGoals } from "@/components/landing/goals/es.json";
 export { default as footer } from "./footer.json";
 export { default as auth } from "./auth.json";
 export { default as legal } from "./legal.json";

@@ -1,142 +1,117 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { motion, useInView, useReducedMotion } from "framer-motion";
-import { RotateCcw } from "lucide-react";
-import { MOCK_BLOBATARS } from "@/api/mocks/blobatars";
-import { StudentAnnotation } from "@/components/lesson-stage/StudentAnnotation";
-import { TranslateToggle } from "@/components/lesson-stage/TranslateToggle";
-import { TutorPresence } from "@/components/lesson-stage/TutorPresence";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { resolveStagePose, type TransientState } from "@/lib/lesson-stage/pose";
-import { LessonExercise } from "./LessonExercise";
+import { Languages, Lightbulb, RotateCcw } from "lucide-react";
+import { Identity } from "@/live/Identity";
+import { galleryCopy, galleryLocale } from "@/live/galleryCopy";
+import type { PrimaryTutorId } from "@/live/profiles";
+import { OrderBoard, type Turn } from "./preview/OrderBoard";
+import "./preview/preview.css";
 
-const progress = { correction: 0.25, quiz: 0.5, word: 0.75, result: 1 };
-export type Phase = keyof typeof progress;
-const tutor = MOCK_BLOBATARS.find((item) => item.id === "nova") ?? MOCK_BLOBATARS[0];
-const annotation = {
-    text: "I go to the cinema last Saturday.",
-    spans: [{ start: 2, end: 4, fragment: "go", correctionId: "verb" }],
-};
+interface LessonStagePreviewProps {
+    tutorId: PrimaryTutorId;
+    cta: ReactNode;
+    onInteract?: () => void;
+}
 
-export function LessonStagePreview() {
-    const { t } = useTranslation("landing");
-    const [phase, setPhase] = useState<Phase>("correction");
-    const [reaction, react] = useState<TransientState | null>(null);
-    const scene = useRef<HTMLDivElement>(null);
-    const panel = useRef<HTMLDivElement>(null);
-    const visible = useInView(scene);
-    const reducedMotion = Boolean(useReducedMotion());
-    const desktop = useMediaQuery("(min-width: 1024px)");
-    const quiz = phase === "quiz";
-    const pose = resolveStagePose({
-        event: quiz ? "task" : "idle",
-        expects: quiz ? "choice" : "none",
-        activeCard: quiz ? { kind: "choice", viewport: desktop ? "desktop" : "mobile" } : null,
-        phase: quiz && !reaction ? "awaiting_user" : "idle",
-        isRecording: false,
-        isComposing: false,
-        audioPlaying: false,
-        audioLevel: 0,
-        transient:
-            reaction ??
-            (phase === "correction" ? "correcting" : phase === "result" ? "wrap" : null),
-        reducedMotion,
-        visible,
-    });
-    const focusCard = () => {
-        panel.current?.focus({ preventScroll: true });
-        panel.current?.scrollIntoView({
-            block: "nearest",
-            behavior: reducedMotion ? "instant" : "smooth",
-        });
+const poses = { order: "waiting", fix: "correcting", snack: "listening", done: "finished" };
+type Help = "translation" | "hint";
+
+export function LessonStagePreview({ tutorId, cta, onInteract }: LessonStagePreviewProps) {
+    const { t, i18n } = useTranslation("landingPreview");
+    const [turn, setTurn] = useState<Turn>({ step: "order" });
+    const [help, setHelp] = useState<Help | null>(null);
+    const question = useRef<HTMLParagraphElement>(null);
+    const focusNext = useRef(false);
+    const [name] = galleryCopy[galleryLocale(i18n.language)].tutors[tutorId];
+    const { step } = turn;
+    const canHint = step === "order" || step === "snack";
+    const advance = (next: Turn) => {
+        focusNext.current = next.step !== step;
+        setHelp(null);
+        setTurn(next);
+        if (next.step !== "order") onInteract?.();
     };
-    const move = (next: Phase) => {
-        react(null);
-        setPhase(next);
-        if (next !== "correction") panel.current?.focus({ preventScroll: true });
-    };
+    useLayoutEffect(() => {
+        if (focusNext.current) question.current?.focus({ preventScroll: true });
+        focusNext.current = false;
+    }, [step]);
+
+    function toggle(next: Help) {
+        setHelp(help === next ? null : next);
+        if (help !== next) onInteract?.();
+    }
+
     return (
         <section
-            ref={scene}
             id="lesson"
+            className="landing-block lesson-preview scroll-mt-12 outline-none"
+            aria-labelledby="sample-title"
             tabIndex={-1}
-            aria-label={t("features.cards.chat.description")}
-            className="isolate bg-black pt-5 focus:outline-none md:pt-10"
         >
-            <div className="px-1 sm:px-4">
-                <div className="flex items-center gap-3 text-sm">
-                    <span className="shrink-0 font-medium">{tutor.name}</span>
-                    <h3 className="min-w-0 flex-1 truncate text-white/60">
-                        {t("features.cards.chat.title")}
-                    </h3>
-                    <button
-                        type="button"
-                        onClick={() => move("correction")}
-                        aria-label={t("demo.restart")}
-                        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl text-xs text-white/60 hover:text-white focus-visible:ring-2 active:bg-white/10"
-                    >
-                        <RotateCcw size={16} aria-hidden="true" />
-                        <span className="hidden md:inline">{t("demo.restart")}</span>
-                    </button>
+            <header className="flex items-center justify-between gap-4">
+                <div>
+                    <p className="mb-2 text-sm text-[#b4b4bb]">
+                        {t("demo")} <span aria-hidden>·</span> {name}
+                    </p>
+                    <h2 className="landing-title" id="sample-title">
+                        {t("title")}
+                    </h2>
                 </div>
-                <div
-                    aria-hidden="true"
-                    className="mt-2 h-0.5 overflow-hidden rounded-full bg-white/5"
+                <button
+                    type="button"
+                    className="lp-tool shrink-0"
+                    onClick={() => advance({ step: "order" })}
+                    aria-label={t("restart")}
+                    title={t("restart")}
                 >
-                    <motion.div
-                        initial={false}
-                        animate={{ scaleX: progress[phase] }}
-                        transition={{ duration: reducedMotion ? 0 : 0.25 }}
-                        className="h-full origin-left rounded-full bg-white/20"
-                    />
-                </div>
-            </div>
-            <div className="grid items-center px-1 pb-1 pt-4 sm:px-4 sm:pt-6 lg:min-h-128 lg:grid-cols-3 lg:py-5">
-                <div className="relative flex flex-col items-center pb-1 lg:col-span-2 lg:pb-0 lg:pr-6">
-                    <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(closest-side,rgba(218,218,250,0.06),transparent)]" />
-                    <TutorPresence
-                        tutor={tutor}
-                        pose={pose}
-                        reducedMotion={reducedMotion}
-                        visible={visible}
-                        className="size-48 sm:size-64 lg:size-88"
-                    />
-                    <div className="mt-2 max-w-prose text-center lg:mt-4 lg:min-h-28">
-                        <div className="mx-auto max-w-sm">
-                            <p
-                                lang="en"
-                                className="text-balance text-lg font-medium leading-snug tracking-tight md:text-xl"
+                    <RotateCcw size={17} aria-hidden />
+                    <span className="hidden sm:inline">{t("restart")}</span>
+                </button>
+            </header>
+            <div className="lp-stage">
+                <div className="flex min-w-0 flex-col items-center text-center">
+                    <div className="lp-figure">
+                        <Identity id={tutorId} name={name} scripted state={poses[step]} />
+                    </div>
+                    <p
+                        lang="en"
+                        className="lp-question"
+                        ref={question}
+                        tabIndex={-1}
+                        aria-live="polite"
+                    >
+                        {t(`question.${step}`)}
+                    </p>
+                    <div className="mt-1 flex">
+                        <button
+                            type="button"
+                            className="lp-tool"
+                            aria-expanded={help === "translation"}
+                            aria-controls="sample-help"
+                            onClick={() => toggle("translation")}
+                        >
+                            <Languages size={17} aria-hidden />
+                            {t("translate")}
+                        </button>
+                        {canHint && (
+                            <button
+                                type="button"
+                                className="lp-tool"
+                                aria-expanded={help === "hint"}
+                                aria-controls="sample-help"
+                                onClick={() => toggle("hint")}
                             >
-                                {t(`demo.line.${phase}`)}
-                            </p>
-                            <TranslateToggle text={t(`demo.translation.${phase}`)} />
-                        </div>
-                        {phase === "correction" && (
-                            <StudentAnnotation
-                                annotation={annotation}
-                                onFocusCorrection={focusCard}
-                                reducedMotion={reducedMotion}
-                            />
+                                <Lightbulb size={17} aria-hidden />
+                                {t("hint")}
+                            </button>
                         )}
                     </div>
+                    <p id="sample-help" className="lp-support" aria-live="polite">
+                        {help === "translation" && t(`translation.${step}`)}
+                        {help === "hint" && canHint && t(`support.${step}`)}
+                    </p>
                 </div>
-                <div
-                    ref={panel}
-                    tabIndex={-1}
-                    aria-label={t(`demo.title.${phase}`)}
-                    role="group"
-                    className="relative scroll-mt-24 pt-5 outline-none focus-visible:ring-1 focus-visible:ring-white/40 lg:pl-6 lg:pt-0"
-                >
-                    <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-y-0 left-0 hidden w-px bg-white/10 lg:block [mask-image:linear-gradient(to_bottom,transparent,black_15%,black_85%,transparent)]"
-                    />
-                    <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-white/10 lg:hidden [mask-image:linear-gradient(to_right,transparent,black_15%,black_85%,transparent)]"
-                    />
-                    <LessonExercise key={phase} phase={phase} move={move} react={react} />
-                </div>
+                <OrderBoard key={step} turn={turn} advance={advance} cta={cta} />
             </div>
         </section>
     );

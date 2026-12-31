@@ -28,6 +28,7 @@ export function UserAvatar({
 }: UserAvatarProps) {
     const { t } = useTranslation("dashboard");
     const [brokenSource, setBrokenSource] = useState<string | null>(null);
+    const [loadedSource, setLoadedSource] = useState<string | null>(null);
 
     const source = avatarUrl ?? providerAvatarUrl;
     const showImage = source !== null && source !== brokenSource;
@@ -41,11 +42,15 @@ export function UserAvatar({
         >
             {showImage && source !== null ? (
                 <img
+                    key={source}
                     src={source}
                     alt={t("profile.avatar.alt")}
                     title={displayName}
+                    width={24}
+                    height={24}
+                    onLoad={() => setLoadedSource(source)}
                     onError={() => setBrokenSource(source)}
-                    className="size-full object-cover"
+                    className={cn("size-full object-cover", source !== loadedSource && "opacity-0")}
                 />
             ) : (
                 <User

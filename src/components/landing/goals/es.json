@@ -1,0 +1,55 @@
+{
+    "goals": {
+        "title": "¿Para qué quieres aprender inglés?",
+        "example": "Ejemplo de pregunta en clase",
+        "startTitle": "Cómo empezar",
+        "start": "Al registrarte, responderás a 30 preguntas para conocer tu nivel. Después elegirás tu objetivo y tu tutor, ajustarás el horario y empezarás tu primera clase.",
+        "modes": {
+            "interview": {
+                "label": "Preparar una entrevista",
+                "prompt": "What was your role in the project?",
+                "task": "Elige un puesto y habla de un proyecto. Practica cómo responder a preguntas sobre tu aportación y los resultados.",
+                "cta": "Ensayar una entrevista"
+            },
+            "speaking": {
+                "label": "Hablar con más fluidez",
+                "prompt": "What would you do with a day off?",
+                "task": "Cuenta tus planes y haz una pregunta a tu tutor. Practica cómo mantener una conversación sin seguir un guion.",
+                "cta": "Iniciar una conversación"
+            },
+            "grammar": {
+                "label": "Entender la gramática",
+                "prompt": "Which action is in progress?",
+                "task": "Compara «I cook» con «I’m cooking». Describe lo que haces ahora y usa la misma forma en otra situación.",
+                "cta": "Practicar gramática"
+            },
+            "general": {
+                "label": "Hablar al viajar",
+                "prompt": "What time would you like a table?",
+                "task": "Reserva una mesa en inglés. Pregunta si hay sitio junto a la ventana y acuerda otra hora si la mesa está ocupada.",
+                "cta": "Probar un diálogo"
+            }
+        }
+    },
+    "practice": {
+        "title": "Aprende de un error",
+        "instruction": "Completa la frase",
+        "success": "Correcto. Ahora la frase suena natural.",
+        "retry": "Inténtalo de nuevo.",
+        "next": "Otro ejemplo",
+        "examples": {
+            "past": {
+                "rule": "Last night indica que la acción ocurrió en el pasado. Usamos went en lugar de go.",
+                "hint": "Yesterday también indica pasado. Usa el pasado simple de go."
+            },
+            "time": {
+                "rule": "Usamos on con los días de la semana. On Fridays significa «los viernes».",
+                "hint": "Monday es un día de la semana. Recuerda qué va antes de Fridays."
+            },
+            "order": {
+                "rule": "En esta pregunta en pasado, did va antes de you. El verbo stay conserva su forma base.",
+                "hint": "Yesterday indica pasado. Pon did delante de she."
+            }
+        }
+    }
+}

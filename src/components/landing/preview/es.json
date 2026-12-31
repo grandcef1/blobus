@@ -1,0 +1,42 @@
+{
+    "title": "En la cafetería",
+    "demo": "Clase de prueba",
+    "gallery": "Elige a tu tutor",
+    "try": "Probar una clase",
+    "restart": "Volver a empezar",
+    "translate": "Traducción",
+    "hint": "Pista",
+    "translation": {
+        "order": "¿Qué te preparo?",
+        "fix": "Un café con leche y hielo, ¿verdad?",
+        "snack": "¿Algo para comer?",
+        "done": "Aquí tienes. Que aproveche."
+    },
+    "support": {
+        "order": "Empieza con I’d like para pedir algo con cortesía.",
+        "snack": "Di blueberry en voz alta. ¿Qué sonido oyes al principio?"
+    },
+    "choose": "Pide una bebida",
+    "fix": "Una pequeña corrección",
+    "explain": "Iced empieza por un sonido vocálico, así que lleva an delante.",
+    "next": "Añadir algo al pedido",
+    "snack": "Pide un muffin. Elige el artículo.",
+    "retry": "Blueberry empieza por un sonido consonántico, /b/. Inténtalo otra vez.",
+    "done": "Pedido listo",
+    "review": "Usa an antes de un sonido vocálico y a antes de un sonido consonántico.",
+    "you": "Tu respuesta",
+    "question": {
+        "order": "What can I get you?",
+        "fix": "An iced latte, right?",
+        "snack": "Anything to eat?",
+        "done": "Here you go. Enjoy!"
+    },
+    "answer": {
+        "espresso": "I’d like an espresso, please.",
+        "latte": "I’d like a iced latte, please.",
+        "tea": "A green tea, please.",
+        "start": "I’d like",
+        "drink": "iced latte, please.",
+        "snack": "blueberry muffin, please."
+    }
+}

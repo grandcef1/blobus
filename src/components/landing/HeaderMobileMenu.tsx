@@ -72,7 +72,7 @@ export function HeaderMobileMenu({ links, onLogin, onGetStarted }: HeaderMobileM
 
                 {/* ARCHITECT: кнопки внутри тёмной панели — тёмные варианты: primary как
                     в шапке (светлая пилюля), secondary — стеклянный ghost с border-white/20. */}
-                <div className="mt-auto flex flex-col gap-3 p-6">
+                <div className="mt-auto flex min-h-36 flex-col justify-center gap-3 p-6">
                     <AuthAwareCta className="w-full justify-center">
                         <Button
                             onClick={onGetStarted}

@@ -1,10 +1,8 @@
 import { useEffect } from "react";
 import { useReducedMotion } from "framer-motion";
-import { LessonPractice } from "@/components/landing/LessonPractice";
 import { Header } from "@/components/landing/Header";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { FeaturesSection } from "@/components/landing/FeaturesSection";
-import { HowItWorksSection } from "@/components/landing/how-it-works/HowItWorksSection";
 import { PricingSection } from "@/components/landing/pricing/PricingSection";
 import { FaqSection } from "@/components/landing/faq/FaqSection";
 import { Footer } from "@/components/landing/Footer";
@@ -59,8 +57,6 @@ export function Landing() {
                 <HeroSection />
 
                 <FeaturesSection />
-                <HowItWorksSection />
-                <LessonPractice />
                 <PricingSection />
                 <FaqSection />
             </main>

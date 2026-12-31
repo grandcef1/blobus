@@ -144,6 +144,7 @@ export function createProfileRouter(options: {
 
     // ARCHITECT: GET — безопасный метод: смысла запроса чтение не меняет, поэтому CSRF не применяется (как /me).
     router.get("/", readLimiter, async (req: Request, res: Response) => {
+        res.setHeader("Cache-Control", "private, no-store");
         const accessToken = getCookie(req, COOKIE_NAMES.accessToken);
 
         if (accessToken === undefined) {
@@ -178,12 +179,25 @@ export function createProfileRouter(options: {
         if (!parsed.success) throw parsed.error;
 
         // ARCHITECT: строку заводит триггер handle_new_user; её отсутствие — аномалия, отвечаем 404 без деталей.
-        if (parsed.data === null) {
+        if (parsed.data === null || parsed.data.id !== payload.userId) {
             res.status(404).json(errorEnvelope("NOT_FOUND", res));
             return;
         }
 
-        res.status(200).json({ profile: await rowToProfileDto(parsed.data, payload) });
+        const profile = await rowToProfileDto(parsed.data, payload);
+        // ARCHITECT: лендинг получает тот же DTO сессии, что /auth/me, за одну проверку
+        // куки и одно чтение под RLS. Обычный запрос профиля не раскрывает id и почту.
+        if (req.query.session === "1") {
+            const user = {
+                id: payload.userId,
+                email: payload.email,
+                onboardingCompleted: profile.onboardingCompleted,
+            };
+            res.status(200).json({ profile, user });
+            return;
+        }
+
+        res.status(200).json({ profile });
     });
 
     // ARCHITECT: PATCH — мутация: лимитер -> validateCsrf -> обработчик, как в sessions.ts/vocabulary.ts.

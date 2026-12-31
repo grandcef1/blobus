@@ -1,0 +1,55 @@
+{
+    "goals": {
+        "title": "Why are you learning English?",
+        "example": "A question from a sample lesson",
+        "startTitle": "Getting started",
+        "start": "After signing up, answer 30 questions to find your level. Then choose a goal and a tutor, set your schedule and start your first lesson.",
+        "modes": {
+            "interview": {
+                "label": "Prepare for an interview",
+                "prompt": "What was your role in the project?",
+                "task": "Choose a job and describe a project. Practise answering follow-up questions about what you did and how it turned out.",
+                "cta": "Practise an interview"
+            },
+            "speaking": {
+                "label": "Speak more freely",
+                "prompt": "What would you do with a day off?",
+                "task": "Talk about your plans and ask a question in return. Practise keeping a conversation going without a script.",
+                "cta": "Start a conversation"
+            },
+            "grammar": {
+                "label": "Understand grammar",
+                "prompt": "Which action is in progress?",
+                "task": "Compare “I cook” and “I’m cooking”. Describe what you’re doing now, then use the same form in a new situation.",
+                "cta": "Practise grammar"
+            },
+            "general": {
+                "label": "Use English on trips",
+                "prompt": "What time would you like a table?",
+                "task": "Book a table in English. Ask for a window seat and agree on a different time if it’s taken.",
+                "cta": "Try a role-play"
+            }
+        }
+    },
+    "practice": {
+        "title": "Learn from a mistake",
+        "instruction": "Fill in the gap",
+        "success": "Correct. The sentence sounds natural now.",
+        "retry": "Try again.",
+        "next": "Another example",
+        "examples": {
+            "past": {
+                "rule": "Last night tells us this happened in the past. Go becomes went.",
+                "hint": "Yesterday is also in the past. Use the past simple form of go."
+            },
+            "time": {
+                "rule": "Use on with days of the week. On Fridays means every Friday.",
+                "hint": "Monday is a day of the week. Think of the word before Fridays."
+            },
+            "order": {
+                "rule": "In this past tense question, did comes before you. The verb stay keeps its base form.",
+                "hint": "Yesterday tells us this happened in the past. Put did before she."
+            }
+        }
+    }
+}

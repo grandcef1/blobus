@@ -15,6 +15,8 @@ import ruDashboard from "@/locales/ru/dashboard.json";
 import ruDocs from "@/locales/ru/docs.json";
 import ruFooter from "@/locales/ru/footer.json";
 import ruLanding from "@/locales/ru/landing.json";
+import ruLandingPreview from "@/components/landing/preview/ru.json";
+import ruLandingGoals from "@/components/landing/goals/ru.json";
 import ruLegal from "@/locales/ru/legal.json";
 import ruOnboarding from "@/locales/ru/onboarding.json";
 import ruHelp from "@/locales/ru/help.json";
@@ -31,6 +33,8 @@ export const LANGUAGE_STORAGE_KEY = "blobus-lang";
 const NAMESPACES = [
     "common",
     "landing",
+    "landingPreview",
+    "landingGoals",
     "footer",
     "auth",
     "legal",
@@ -48,6 +52,8 @@ type Bundle = Record<Namespace, Record<string, unknown>>;
 const RU_RESOURCES: Bundle = {
     common: ruCommon,
     landing: ruLanding,
+    landingPreview: ruLandingPreview,
+    landingGoals: ruLandingGoals,
     footer: ruFooter,
     auth: ruAuth,
     legal: ruLegal,
@@ -147,6 +153,8 @@ declare module "i18next" {
         resources: {
             common: typeof ruCommon;
             landing: typeof ruLanding;
+            landingPreview: typeof ruLandingPreview;
+            landingGoals: typeof ruLandingGoals;
             footer: typeof ruFooter;
             auth: typeof ruAuth;
             legal: typeof ruLegal;

@@ -6,6 +6,7 @@
 import { useState } from "react";
 
 import { useAuthStore } from "@/store/auth";
+import { trackLanding } from "@/lib/landingEvents";
 import { AuthStep } from "./AuthStep";
 import { WelcomeStep } from "./WelcomeStep";
 
@@ -36,6 +37,7 @@ export function IntroStep({ onNext, step, totalSteps }: IntroStepProps) {
                             onNext();
                             return;
                         }
+                        trackLanding("registration_opened");
                         setPhase("auth");
                     }}
                 />

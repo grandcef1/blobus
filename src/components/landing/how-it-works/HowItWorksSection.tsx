@@ -1,129 +1,115 @@
-import { motion } from "framer-motion";
-import type { Variants } from "framer-motion";
+import { useState, type ReactNode } from "react";
+import { ArrowRight, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { galleryCopy, galleryLocale } from "@/live/galleryCopy";
+import type { PrimaryTutorId } from "@/live/profiles";
+import { Identity } from "@/live/Identity";
+import { sample } from "./sample";
+import "./lesson-story.css";
 
-import { GoalSvg } from "./visuals/GoalSvg";
-import { DialogueSvg } from "./visuals/DialogueSvg";
-import { GrowthSvg } from "./visuals/GrowthSvg";
+const steps = ["question", "answer", "feedback", "transfer", "summary"] as const;
+const notes = ["situation", "freedom", "reason", "prompt", "challenge"] as const;
+const { first, subject, second, independent } = sample;
 
-// ARCHITECT: подписи шагов — ключи словаря landing: текст живёт в src/locales, а порядок, номера и
-// визуалы остаются здесь.
-const STEPS = [
-    {
-        number: "01",
-        titleKey: "howItWorks.steps.goal.title",
-        descriptionKey: "howItWorks.steps.goal.description",
-        Visual: GoalSvg,
-    },
-    {
-        number: "02",
-        titleKey: "howItWorks.steps.dialogue.title",
-        descriptionKey: "howItWorks.steps.dialogue.description",
-        Visual: DialogueSvg,
-    },
-    {
-        number: "03",
-        titleKey: "howItWorks.steps.growth.title",
-        descriptionKey: "howItWorks.steps.growth.description",
-        Visual: GrowthSvg,
-    },
-] as const;
+interface Props {
+    tutorId: PrimaryTutorId;
+    cta: ReactNode;
+}
 
-const containerVariants: Variants = {
-    hidden: {},
-    visible: {
-        transition: { staggerChildren: 0.15 },
-    },
-};
-
-const itemVariants: Variants = {
-    hidden: { opacity: 0, y: 30 },
-    visible: {
-        opacity: 1,
-        y: 0,
-        transition: { duration: 0.6, ease: "easeOut" },
-    },
-};
-
-export function HowItWorksSection() {
-    const { t } = useTranslation("landing");
+export function HowItWorksSection({ tutorId, cta }: Props) {
+    const { t, i18n } = useTranslation("landing");
+    const [index, setIndex] = useState(0);
+    const step = steps[index];
+    const tutor = galleryCopy[galleryLocale(i18n.language)].tutors[tutorId][0];
+    const summary = step === "summary";
 
     return (
-        <section id="how-it-works" className="relative w-full bg-black py-14 md:py-20">
-            <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-                {/* ARCHITECT: отступ уменьшен для более плотной и премиальной композиции */}
-                <motion.header
-                    initial={{ opacity: 0, y: 24 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true, margin: "-100px" }}
-                    transition={{ duration: 0.6, ease: "easeOut" }}
-                    className="mb-12 md:mb-16"
-                >
-                    <h2 className="text-3xl font-bold tracking-tight text-[#f0f0f5] md:text-5xl">
-                        {t("howItWorks.title")}
-                    </h2>
-                    <p className="mt-4 max-w-2xl text-base text-[#f0f0f5]/60 md:text-lg">
-                        {t("howItWorks.subtitle")}
-                    </p>
-                </motion.header>
-
-                <motion.div
-                    variants={containerVariants}
-                    initial="hidden"
-                    whileInView="visible"
-                    viewport={{ once: true, margin: "-100px" }}
-                    className="flex flex-col"
-                >
-                    {STEPS.map((step, index) => {
-                        const Visual = step.Visual;
-                        const isLast = index === STEPS.length - 1;
-
-                        return (
-                            <motion.div
-                                key={step.number}
-                                variants={itemVariants}
-                                className="group relative flex flex-col gap-8 py-6 md:flex-row md:items-center md:gap-16 md:py-8"
-                            >
-                                {!isLast && (
-                                    <div
-                                        className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent md:left-1/2 md:right-auto md:w-1/2 md:-translate-x-1/2"
-                                        aria-hidden="true"
+        <section
+            id="how-it-works"
+            className="landing-block lesson-story"
+            aria-labelledby="story-title"
+        >
+            <h2 className="landing-title" id="story-title">
+                {t("howItWorks.title")}
+            </h2>
+            <p className="story-subtitle">{t("howItWorks.subtitle")}</p>
+            <div className="story-steps" role="group" aria-labelledby="story-title">
+                {steps.map((key, i) => (
+                    <button
+                        type="button"
+                        key={key}
+                        aria-current={step === key ? "step" : undefined}
+                        aria-controls="story-scene"
+                        onClick={() => setIndex(i)}
+                    >
+                        <span className="story-count" aria-hidden="true">
+                            {i + 1}
+                        </span>
+                        <span className="max-md:sr-only">{t(`howItWorks.${key}`)}</span>
+                    </button>
+                ))}
+            </div>
+            <div id="story-scene" aria-live="polite" aria-atomic="true">
+                <div className="story-frame" key={step}>
+                    <div className="story-context">
+                        <h3>{summary ? t("howItWorks.example") : t(`howItWorks.${step}`)}</h3>
+                        <p>{t(`howItWorks.${notes[index]}`)}</p>
+                    </div>
+                    {summary ? (
+                        <dl className="story-result">
+                            <dt>{t("howItWorks.success")}</dt>
+                            <dd lang="en">{independent}</dd>
+                            <dt>{t("howItWorks.improve")}</dt>
+                            <dd lang="en">
+                                I <del>build</del> <ins>built</ins> {subject}
+                            </dd>
+                            <dt>{t("howItWorks.nextStep")}</dt>
+                            <dd lang="en">{sample.next}</dd>
+                        </dl>
+                    ) : (
+                        <div className="story-transcript">
+                            <div className="story-speaker">
+                                <div aria-hidden="true" className="story-portrait">
+                                    <Identity
+                                        id={tutorId}
+                                        state={step === "feedback" ? "explaining" : "speaking"}
+                                        scripted
                                     />
-                                )}
-
-                                <div className="flex flex-1 flex-col gap-3 md:gap-5">
-                                    <span className="text-sm font-medium text-white/30 transition-colors duration-300 group-hover:text-white/60">
-                                        {step.number}
-                                    </span>
-                                    <h3 className="text-2xl font-semibold text-[#f0f0f5]/80 transition-colors duration-300 group-hover:text-[#f0f0f5] md:text-3xl">
-                                        {t(step.titleKey)}
-                                    </h3>
-                                    <p className="max-w-md text-base leading-relaxed text-[#f0f0f5]/50 transition-colors duration-300 group-hover:text-[#f0f0f5]/70">
-                                        {t(step.descriptionKey)}
+                                </div>
+                                {tutor}
+                            </div>
+                            <p lang="en">{step === "transfer" ? second : first}</p>
+                            {step !== "question" && (
+                                <>
+                                    <div className="story-speaker">{t("howItWorks.you")}</div>
+                                    <p lang="en">
+                                        {step === "transfer" ? (
+                                            independent
+                                        ) : step === "feedback" ? (
+                                            <>
+                                                I <del>build</del> <ins>built</ins> {subject}
+                                            </>
+                                        ) : (
+                                            `I build ${subject}`
+                                        )}
                                     </p>
-                                </div>
-
-                                <div className="flex flex-1 items-center justify-center md:justify-end">
-                                    {/* ARCHITECT: убраны любые классы, создающие "квадрат". 
-                                        Используем чистый radial-gradient, который гарантированно 
-                                        уходит в прозрачность без артефактов и границ. */}
-                                    <div className="relative flex items-center justify-center p-4 transition-transform duration-700 ease-out group-hover:scale-105">
-                                        <div
-                                            className="absolute inset-0 transition-opacity duration-700 group-hover:opacity-100 opacity-0 pointer-events-none"
-                                            style={{
-                                                background:
-                                                    "radial-gradient(circle at center, rgba(240, 240, 245, 0.08) 0%, transparent 70%)",
-                                                filter: "blur(24px)",
-                                            }}
-                                            aria-hidden="true"
-                                        />
-                                        <Visual />
-                                    </div>
-                                </div>
-                            </motion.div>
-                        );
-                    })}
-                </motion.div>
+                                </>
+                            )}
+                        </div>
+                    )}
+                </div>
+            </div>
+            <div className="story-actions">
+                <button
+                    className="story-advance"
+                    type="button"
+                    onClick={() => setIndex((index + 1) % steps.length)}
+                >
+                    {summary ? <RotateCcw size={17} aria-hidden /> : null}
+                    {summary ? t("howItWorks.reset") : t("howItWorks.next")}
+                    {summary ? null : <ArrowRight size={18} aria-hidden />}
+                </button>
+                {summary && cta}
             </div>
         </section>
     );

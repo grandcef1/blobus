@@ -30,7 +30,8 @@ import {
 } from "../learning/v2/classroom-storage.ts";
 import { Course, Level, Locale, Mode, Result, type Tutor } from "../learning/v2/public.ts";
 import { State } from "../learning/v2/internal.ts";
-import type { View } from "../learning/v2/cafe-public.ts";
+import { ExerciseAction, type View } from "../learning/v2/cafe-public.ts";
+import { ExerciseConflict } from "../learning/v2/practice-training.ts";
 import { createServiceClient, createUserClient } from "../supabase.ts";
 import type { ChatEnv } from "./chat.ts";
 
@@ -83,6 +84,7 @@ const turnSchema = querySchema.extend({
     revision: z.int().nonnegative(),
     course: Course,
     action: z.discriminatedUnion("kind", [
+        ExerciseAction,
         z.strictObject({ kind: z.literal("answer"), text: z.string().trim().min(1).max(600) }),
         z.strictObject({
             kind: z.literal("help"),
@@ -218,6 +220,9 @@ export function classroom(services: Services) {
         const explain =
             z.object({ explanationLocale: Locale.optional() }).safeParse(profile.data.preferences)
                 .data?.explanationLocale ?? profileLocale;
+        const autoCorrection =
+            z.object({ autoCorrection: z.boolean().optional() }).safeParse(profile.data.preferences)
+                .data?.autoCorrection ?? true;
         let row = last.data;
         let document = readLessonDocument(row?.plan);
         const saved = savedLesson(row?.plan ?? null);
@@ -275,6 +280,9 @@ export function classroom(services: Services) {
         }
         if (turn.id !== id || turn.revision !== revision) return fail(409, "LESSON_CONFLICT");
         if (saved?.checkpoint.state.phase === "Closed") return fail(409, "LESSON_CLOSED");
+        const exercising = turn.action.kind === "exercise";
+        if (turn.action.kind === "exercise" && current?.exercise?.id !== turn.action.id)
+            return fail(409, "LESSON_CONFLICT");
 
         if (!saved && turn.action.kind === "answer" && isFinish(turn.action.text))
             return fail(400, "BAD_REQUEST");
@@ -350,8 +358,8 @@ export function classroom(services: Services) {
             const message = turn.action.kind === "answer" ? turn.action.text : "";
             // Typed topic changes, translation and hint requests are also sent as
             // "answer" by the UI. Classify them at the engine boundary, not by role.
-            const move: { kind: "answer" | "setup" | "help" | "finish" } = {
-                kind: isFinish(message) ? "finish" : "help",
+            const move: { kind: "answer" | "setup" | "help" | "finish" | "exercise" } = {
+                kind: exercising ? "exercise" : isFinish(message) ? "finish" : "help",
             };
             const moderation = await services.readModeration(db, user);
             const left = services.cooldownSecondsLeft(moderation.cooldown_until);
@@ -401,6 +409,7 @@ export function classroom(services: Services) {
                 "",
                 {
                     ...provider,
+                    autoCorrection,
                     rejected(error) {
                         stage = "validation";
                         category =
@@ -491,6 +500,7 @@ export function classroom(services: Services) {
                     view = await lesson.act(turn.action);
                 }
             } catch (error) {
+                if (error instanceof ExerciseConflict) return reject(409, "LESSON_CONFLICT");
                 if (quota) return reject(429, "RATE_LIMITED");
                 const failure = error instanceof PracticeFailure ? error : undefined;
                 const upstream = failure?.status;
@@ -525,12 +535,14 @@ export function classroom(services: Services) {
                     res.json({ ...packet(view), id: lessonId, revision: state.rev });
                 return;
             }
-            const additions: Line[] = [
-                ...(message && move.kind !== "finish"
-                    ? [{ author: "you" as const, text: message }]
-                    : []),
-                { author: tutor, text: view.result.speech },
-            ];
+            const additions: Line[] = exercising
+                ? []
+                : [
+                      ...(message && move.kind !== "finish"
+                          ? [{ author: "you" as const, text: message }]
+                          : []),
+                      { author: tutor, text: view.result.speech },
+                  ];
             const transcript = [
                 ...(saved?.transcript ?? [{ author: tutor, text: lesson.initial.result.speech }]),
                 ...additions,
@@ -542,12 +554,12 @@ export function classroom(services: Services) {
                 rev: state.rev + 1,
                 closed,
                 wrap_offer: false,
-                turn_index: Math.min(200, state.turn_index + 1),
+                turn_index: exercising ? state.turn_index : Math.min(200, state.turn_index + 1),
                 turns_left: closed ? 0 : Math.max(0, 25 - lesson.calls()),
             };
             const updatedAt = new Date().toISOString();
             const answers = [...(saved?.activity?.answers ?? [])];
-            if (move.kind === "answer" && message.trim())
+            if (move.kind === "answer" && message.trim() && lesson.checked())
                 answers.push({ rev: nextState.rev, at: updatedAt });
             const activity = { updatedAt, answers, ...(closed ? { completedAt: updatedAt } : {}) };
             const next: Saved = { version: 1, course, checkpoint, view, transcript, activity };
@@ -574,29 +586,31 @@ export function classroom(services: Services) {
 
             // The transcript is already durable. Mirror it for existing history and
             // reporting readers without ever charging for a second model response.
-            const mirrored = await db.from("messages").insert(
-                additions.map((line) => ({
-                    lesson_id: lessonId,
-                    role: line.author === "you" ? "user" : "assistant",
-                    content: line.text,
-                    payload: asJson({
-                        engine: "practice-v2",
-                        rev: nextState.rev,
-                        kind: move.kind,
-                        tutorId: tutor,
-                        ...(line.author === "you"
-                            ? {}
-                            : {
-                                  usage: {
-                                      promptTokens: inputTokens,
-                                      completionTokens: outputTokens,
-                                      model: provider.model ?? "z-ai/glm-4.7",
-                                  },
-                              }),
-                    }),
-                }))
-            );
-            if (mirrored.error) console.warn("Practice transcript mirror failed");
+            const mirrored =
+                additions.length &&
+                (await db.from("messages").insert(
+                    additions.map((line) => ({
+                        lesson_id: lessonId,
+                        role: line.author === "you" ? "user" : "assistant",
+                        content: line.text,
+                        payload: asJson({
+                            engine: "practice-v2",
+                            rev: nextState.rev,
+                            kind: move.kind,
+                            tutorId: tutor,
+                            ...(line.author === "you"
+                                ? {}
+                                : {
+                                      usage: {
+                                          promptTokens: inputTokens,
+                                          completionTokens: outputTokens,
+                                          model: provider.model ?? "z-ai/glm-4.7",
+                                      },
+                                  }),
+                        }),
+                    }))
+                ));
+            if (mirrored && mirrored.error) console.warn("Practice transcript mirror failed");
             res.json({
                 ...packet(view, activity),
                 id: lessonId,

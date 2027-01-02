@@ -1,6 +1,8 @@
+import { useEffect, useRef } from "react";
 import type { Board as Material, Locale } from "../../server/learning/v2/public";
 import type { View, Action } from "../../server/learning/v2/cafe-public";
 import type { Labels } from "./copy";
+import { PracticeExercise } from "./PracticeExercise";
 
 interface BoardProps {
     view: View;
@@ -9,6 +11,33 @@ interface BoardProps {
     t: Labels;
     busy: boolean;
     send: (action: Action) => void;
+    collapsed: boolean;
+    toggle: () => void;
+    source: string;
+}
+
+function changed(text: string, other: string, original = false) {
+    const words = text.match(/[\p{L}\p{N}'’]+|[^\p{L}\p{N}'’]+/gu) ?? [];
+    const otherWords = other.match(/[\p{L}\p{N}'’]+|[^\p{L}\p{N}'’]+/gu) ?? [];
+    let first = 0;
+    while (first < words.length && first < otherWords.length && words[first] === otherWords[first])
+        first++;
+    let last = words.length;
+    let otherLast = otherWords.length;
+    while (last > first && otherLast > first && words[last - 1] === otherWords[otherLast - 1]) {
+        last--;
+        otherLast--;
+    }
+    const start = words.slice(0, first).join("").length;
+    const end = words.slice(0, last).join("").length;
+    if (start === end) return text;
+    return (
+        <>
+            {text.slice(0, start)}
+            {original ? <del>{text.slice(start, end)}</del> : <mark>{text.slice(start, end)}</mark>}
+            {text.slice(end)}
+        </>
+    );
 }
 
 function material(board: Material, t: Labels, locale: Locale) {
@@ -27,9 +56,10 @@ function material(board: Material, t: Labels, locale: Locale) {
             return (
                 <>
                     <small>{t.original}</small>
-                    <div lang="en">{board.quote}</div>
+                    <div lang="en">{changed(board.quote, board.suggestion, true)}</div>
                     <small>{t.better}</small>
-                    <strong lang="en">{board.suggestion}</strong>
+                    <strong lang="en">{changed(board.suggestion, board.quote)}</strong>
+                    {board.reason && <p lang={locale}>{board.reason}</p>}
                 </>
             );
         case "RetryBoard":
@@ -44,17 +74,40 @@ function material(board: Material, t: Labels, locale: Locale) {
     }
 }
 
-export function Board({ view, lang, locale, t, busy, send }: BoardProps) {
+export function Board({
+    view,
+    lang,
+    locale,
+    t,
+    busy,
+    send,
+    collapsed,
+    toggle,
+    source,
+}: BoardProps) {
+    const title = useRef<HTMLHeadingElement>(null);
+    useEffect(() => {
+        if (!collapsed) title.current?.focus({ preventScroll: true });
+    }, [source, collapsed, view.exercise?.status, view.exercise?.attempts]);
     const { gap, result } = view;
     const boards = result.stage.boards.filter((b) => !gap || b.kind !== "RetryBoard");
-    if (!gap && !boards.length) return null;
+    if (!gap && !boards.length && !view.exercise) return null;
+    if (collapsed)
+        return (
+            <button type="button" className="board-reopen" onClick={toggle}>
+                {t.openBoard}
+            </button>
+        );
     return (
-        <section
-            className="lesson-board"
-            aria-label={t.board}
-            aria-live="polite"
-            aria-atomic="true"
-        >
+        <section className="lesson-board" aria-label={t.board}>
+            <header className="board-header">
+                <h2 ref={title} tabIndex={-1}>
+                    {t.board}
+                </h2>
+                <button type="button" onClick={toggle}>
+                    {t.collapseBoard}
+                </button>
+            </header>
             {gap && (
                 <>
                     <div lang="en" className="gap-line">
@@ -94,9 +147,28 @@ export function Board({ view, lang, locale, t, busy, send }: BoardProps) {
             )}
             {boards.map((b) => (
                 <div data-board={b.kind} key={b.kind}>
-                    {material(b, t, locale)}
+                    {view.exercise &&
+                    view.exercise.status !== "ready" &&
+                    b.kind === "CorrectionBoard" ? (
+                        <details>
+                            <summary>{t.better}</summary>
+                            {material(b, t, lang)}
+                        </details>
+                    ) : (
+                        material(b, t, locale)
+                    )}
                 </div>
             ))}
+            {view.exercise && (
+                <PracticeExercise
+                    exercise={view.exercise}
+                    t={t}
+                    locale={locale}
+                    lang={lang}
+                    busy={busy}
+                    send={send}
+                />
+            )}
         </section>
     );
 }

@@ -1,6 +1,7 @@
 import type { Board, Locale } from "../../server/learning/v2/public";
 import type { View } from "../../server/learning/v2/cafe-public";
 import type { Labels } from "./copy";
+import { ExerciseResults } from "./ExerciseResults";
 
 type Summary = Extract<Board, { kind: "LessonSummary" }>;
 interface ReviewProps {
@@ -50,7 +51,9 @@ export function LessonReview({ view, t, locale }: ReviewProps) {
     const other = (
         ["studied", "explained", "selfCorrection", "repetition", "revisit"] as const
     ).filter((key) => observations?.[key]?.length);
-    const structured = own.length + helped.length + edits.length + other.length > 0;
+    const exercises = view.exerciseResults ?? [];
+    const structured =
+        own.length + helped.length + edits.length + other.length + exercises.length > 0;
     const empty = count === 0 && !structured;
     const lead = !board
         ? t.unstructured
@@ -96,6 +99,7 @@ export function LessonReview({ view, t, locale }: ReviewProps) {
                     ))}
                 </section>
             )}
+            <ExerciseResults entries={exercises} t={t} />
             {other.length > 0 && (
                 <section>
                     {other.map((key) => (

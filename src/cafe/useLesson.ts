@@ -13,7 +13,7 @@ type ResponseView = View & {
     id: string;
     revision: number;
     locale?: Locale;
-    move?: "answer" | "setup" | "help" | "finish";
+    move?: "answer" | "setup" | "help" | "finish" | "exercise";
     completedAt?: string;
     acceptedAnswers?: number;
     history?: { author: Tutor | "you"; text: string }[];
@@ -75,7 +75,7 @@ function accept(previous: Lesson | undefined, view: ResponseView, action?: Actio
                       }
             );
         }
-    } else if (!retain) history.push(speech);
+    } else if (!retain && action?.kind !== "exercise") history.push(speech);
     return { view, speech, locale, history };
 }
 
@@ -93,6 +93,7 @@ const messages = {
         service: "Сервис занятий недоступен. Вернись чуть позже.",
         load: "Не удалось загрузить занятие. Проверь подключение.",
         tutor: "Не удалось поменять репетитора. Попробуй ещё раз.",
+        exercise: "Не удалось выполнить упражнение. Можно повторить или продолжить разговор.",
     },
     en: {
         access: "You don’t have access to this lesson. Check which account you’re using.",
@@ -107,6 +108,7 @@ const messages = {
         service: "The lesson service is unavailable. Please come back later.",
         load: "The lesson didn’t load. Check your connection.",
         tutor: "Couldn’t change your tutor. Please try again.",
+        exercise: "The exercise could not be completed. Retry or continue the conversation.",
     },
     es: {
         access: "No tienes acceso a esta clase. Comprueba qué cuenta estás usando.",
@@ -121,6 +123,7 @@ const messages = {
         service: "El servicio de clases no está disponible. Vuelve más tarde.",
         load: "No se pudo cargar la clase. Comprueba tu conexión.",
         tutor: "No se pudo cambiar de tutor. Inténtalo de nuevo.",
+        exercise: "No se pudo completar el ejercicio. Reinténtalo o continúa la conversación.",
     },
 };
 
@@ -261,7 +264,7 @@ export function useLesson(sessionId: string, lang: Locale = "ru") {
             unconfirmed.current = undefined;
             if (answer || confirmed || (!reading && !action))
                 setDraft((value) => (value.trim() === (answer ?? draft.trim()) ? "" : value));
-            if (action || reading) refresh();
+            if ((action && action.kind !== "exercise") || reading) refresh();
         } catch (error) {
             if (job.signal.aborted) return;
             if (error instanceof ApiError) {
@@ -285,8 +288,17 @@ export function useLesson(sessionId: string, lang: Locale = "ru") {
                     if (latest && !job.signal.aborted) {
                         setLesson(accept(undefined, latest));
                         refresh();
+                        // A lost response can arrive as a conflict on retry.
+                        // The reloaded board already owns the next valid actions.
+                        if (
+                            action?.kind === "exercise" &&
+                            view &&
+                            latest.id === view.id &&
+                            latest.revision > view.revision
+                        )
+                            return;
                     } else if (!job.signal.aborted) {
-                        setRecovery("refresh");
+                        setRecovery(action?.kind === "exercise" ? action : "refresh");
                     }
                 }
             }
@@ -298,8 +310,15 @@ export function useLesson(sessionId: string, lang: Locale = "ru") {
             if (reason === "unknown") unconfirmed.current = answer;
             if (reason === "busy" && action) setRecovery(action);
             if (reason === "unknown" || reason === "load") setRecovery("refresh");
+            if (action?.kind === "exercise" && reason === "unknown") setRecovery(action);
             setNotice(
-                messages[lang][action?.kind === "tutor" && reason === "unknown" ? "tutor" : reason]
+                messages[lang][
+                    reason === "unknown" && action?.kind === "exercise"
+                        ? "exercise"
+                        : action?.kind === "tutor" && reason === "unknown"
+                          ? "tutor"
+                          : reason
+                ]
             );
         } finally {
             clearTimeout(timer);

@@ -78,6 +78,11 @@ const teaching = {
         "Ask one short neutral question about what the learner meant. Do not guess or press them to continue.",
 };
 
+// The server renders one verified change separately. The model still owns
+// the semantic assessment and the next conversational move on the same call.
+const assessForm =
+    "Judge grammarCorrect only on the latest command.text, independently of meaning. Never carry over earlier errors. Use yes for correct English, including valid short answers and self-corrections. Ignore style and names. Check tense, agreement and word order. For a clear error in an understandable on-task idea use minor, relevant yes, grammarCorrect no, needsClarification no. Name only the feature in feedback. For nonsense use only verdict unclear and ask for clarification.";
+
 function outputRules(p: Prompt, h: PlanHint) {
     // Constrain the requested shape to this turn. Optional fields are omitted, never null.
     const common =
@@ -302,6 +307,13 @@ export function request(p: Prompt, state: State, o: z.output<typeof Settings>, h
                 : "study.task and study.next are instructions for YOU. First assess the current learner attempt if present. Then perform just one move for the learner. Do not quote any sample questions or instructions.",
             outputRules(p, h),
             studyInstruction(p, o.explain),
+            d.practice &&
+            !d.assistance &&
+            d.format !== "simulation" &&
+            d.skill !== "recognize" &&
+            p.command.kind === "answer"
+                ? assessForm
+                : "",
             d.practice && !d.assistance
                 ? "Use study.practice.recall only as prior evidence. Build on a concrete detail when useful, keep the same people and agreements. Never say a stage number. Adapt the question to their last meaning."
                 : "",
@@ -418,6 +430,10 @@ export function request(p: Prompt, state: State, o: z.output<typeof Settings>, h
                 : "",
             outputRules(p, h),
             instruction,
+            conversation && !h.mixed && !h.control
+                ? assessForm +
+                  " Keep speech on the learner's story. Continue from their actual detail without interrupting for a correction or a retry."
+                : "",
             h.control === "memory"
                 ? "Answer the recall question directly. Use only a short English fragment copied from the supported answer in goal.answered or goal.detail, keeping time and negation. Avoid pronouns and introductory words. No inferred details, praise or new question. If the detail is unknown, say that briefly."
                 : "",

@@ -17,6 +17,8 @@ interface QuizGapFillProps {
     readonly onOutcome?: (correct: boolean) => void;
     /** Введённый ответ: уходит со следующим сообщением, верность сверяет сервер. */
     readonly onAnswer?: (answer: string) => void;
+    readonly serverControlled?: boolean;
+    readonly disabled?: boolean;
 }
 
 type GapFillResult = "correct" | "wrong" | null;
@@ -30,14 +32,24 @@ const FIELD =
 const FLAT_ACTION =
     "min-h-11 rounded-xl bg-[#f0f0f5] px-4 text-sm font-medium text-black transition-colors hover:bg-[#f0f0f5]/90 disabled:cursor-not-allowed disabled:bg-white/[0.06] disabled:text-[#f0f0f5]/20";
 
-export function QuizGapFill({ answer, onOutcome, onAnswer }: QuizGapFillProps) {
+export function QuizGapFill({
+    answer,
+    onOutcome,
+    onAnswer,
+    serverControlled = false,
+    disabled = false,
+}: QuizGapFillProps) {
     const { t } = useTranslation("chat");
     const fieldId = useId();
     const [value, setValue] = useState("");
     const [result, setResult] = useState<GapFillResult>(null);
 
     const check = (): void => {
-        if (value.trim() === "" || result === "correct") return;
+        if (value.trim() === "" || result === "correct" || disabled) return;
+        if (serverControlled) {
+            onAnswer?.(value.trim());
+            return;
+        }
 
         const outcome = normalizeAnswer(value) === normalizeAnswer(answer) ? "correct" : "wrong";
 
@@ -62,14 +74,19 @@ export function QuizGapFill({ answer, onOutcome, onAnswer }: QuizGapFillProps) {
                         value={value}
                         onChange={(event) => setValue(event.target.value)}
                         onKeyDown={(event) => {
-                            if (event.key !== "Enter") return;
+                            if (
+                                event.key !== "Enter" ||
+                                event.repeat ||
+                                event.nativeEvent.isComposing
+                            )
+                                return;
 
                             event.preventDefault();
                             check();
                         }}
                         placeholder={t("card.answerPlaceholder")}
                         maxLength={GAP_FILL_MAX_ANSWER}
-                        disabled={result === "correct"}
+                        disabled={result === "correct" || disabled}
                         className={FIELD}
                     />
                     {/* ARCHITECT: bloom играет по верному вводу: обёртка поля relative. */}
@@ -78,7 +95,7 @@ export function QuizGapFill({ answer, onOutcome, onAnswer }: QuizGapFillProps) {
                 <button
                     type="button"
                     onClick={check}
-                    disabled={value.trim() === "" || result === "correct"}
+                    disabled={value.trim() === "" || result === "correct" || disabled}
                     className={FLAT_ACTION}
                 >
                     {t("card.check")}

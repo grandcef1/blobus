@@ -6,6 +6,9 @@ import { apiFetch, ApiError } from "@/api/client";
 import { useLanguageStore } from "@/store/language";
 import type { View } from "../../server/learning/v2/cafe-public";
 import { Cafe } from "./Cafe";
+import { copy } from "./copy";
+import i18n, { ensureLanguage } from "@/lib/i18n";
+import userEvent from "@testing-library/user-event";
 
 vi.mock("@/api/client", async (original) => ({
     ...(await original<typeof import("@/api/client")>()),
@@ -118,7 +121,8 @@ beforeEach(() => {
     });
 });
 
-afterEach(() => {
+afterEach(async () => {
+    await i18n.changeLanguage("ru");
     expect(globalThis.fetch).not.toHaveBeenCalled();
     vi.restoreAllMocks();
     for (const name of ["showModal", "close"]) {
@@ -347,5 +351,274 @@ it.each(["empty", "archived"] as const)(
         }
         expectNoTechnicalCopy();
         expect(posts()).toHaveLength(0);
+    }
+);
+
+function learningPacket(
+    type: "choice" | "gap-fill" | "word-order" = "choice",
+    status: "ready" | "active" | "correct" = "ready",
+    revision = 2
+) {
+    const quiz =
+        type === "choice"
+            ? {
+                  type,
+                  prompt: "Last week she ___ home.",
+                  options: [
+                      { id: "a", text: "walk" },
+                      { id: "b", text: "walked" },
+                  ],
+                  answerId: "",
+              }
+            : type === "gap-fill"
+              ? { type, prompt: "Last week she ___ home. (walk)", answer: "" }
+              : {
+                    type,
+                    prompt: "Собери новую фразу.",
+                    words: ["We", "visited", "Rome."],
+                    answer: "",
+                };
+    return {
+        ...packet(revision),
+        exercise: { id: 7, quiz, status, attempts: 0, assisted: false },
+        result: {
+            ...packet().result,
+            stage: {
+                v: 2 as const,
+                boards: [
+                    {
+                        kind: "CorrectionBoard" as const,
+                        quote: "Yesterday I go to Warsaw.",
+                        suggestion: "Yesterday I went to Warsaw.",
+                        reason: "Для завершённой поездки используй прошедшее время.",
+                    },
+                ],
+            },
+        },
+    };
+}
+
+it("opens a real correction, highlights the change and allows collapse and reopening without a request", async () => {
+    await open(learningPacket());
+    const board = await screen.findByRole("region", { name: "Доска" });
+    expect(within(board).getByRole("heading", { name: "Доска" })).toHaveFocus();
+    expect(board.querySelector("del")).toHaveTextContent("go");
+    expect(board.querySelector("mark")).toHaveTextContent("went");
+    expect(board).toHaveTextContent("Для завершённой поездки");
+    fireEvent.click(within(board).getByRole("button", { name: "Свернуть доску" }));
+    expect(input()).toHaveFocus();
+    expect(screen.queryByRole("region", { name: "Доска" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Открыть доску" }));
+    expect(await screen.findByRole("region", { name: "Доска" })).toBeVisible();
+    expect(posts()).toHaveLength(0);
+});
+
+it.each(["choice", "gap-fill", "word-order"] as const)(
+    "checks %s through the server and returns to the preserved conversation",
+    async (type) => {
+        await open(learningPacket(type));
+        api.mockResolvedValueOnce(learningPacket(type, "active", 3));
+        fireEvent.click(screen.getByRole("button", { name: "Применить в новой фразе" }));
+        const board = await screen.findByRole("region", { name: "Доска" });
+        await waitFor(() => expect(board).toHaveAttribute("aria-label", "Доска"));
+        await waitFor(() => expect(board.querySelector('[data-status="active"]')).not.toBeNull());
+        const response = deferred<ReturnType<typeof learningPacket>>();
+        api.mockReturnValueOnce(response.promise);
+        if (type === "choice")
+            fireEvent.click(within(board).getByRole("button", { name: "walked" }));
+        else if (type === "gap-fill") {
+            fireEvent.change(within(board).getByRole("textbox", { name: "Ответ" }), {
+                target: { value: "walked" },
+            });
+            fireEvent.keyDown(within(board).getByRole("textbox"), { key: "Enter" });
+        } else {
+            for (const word of ["We", "visited", "Rome."])
+                fireEvent.click(within(board).getByRole("button", { name: word }));
+            fireEvent.click(within(board).getByRole("button", { name: "Проверить" }));
+        }
+        expect(board).not.toHaveTextContent("Неверно");
+        expect(board).not.toHaveTextContent("Верно.");
+        expect((posts()[1][1]?.body as { action: unknown }).action).toEqual({
+            kind: "exercise",
+            id: 7,
+            operation: "answer",
+            answer: type === "choice" ? "b" : type === "gap-fill" ? "walked" : "We visited Rome.",
+        });
+        await act(async () => response.resolve(learningPacket(type, "correct", 4)));
+        await screen.findByText("Верно. Можно вернуться к разговору.");
+        api.mockResolvedValueOnce(packet(5));
+        fireEvent.click(screen.getByRole("button", { name: "Вернуться к разговору" }));
+        await waitFor(() =>
+            expect(screen.queryByRole("region", { name: "Доска" })).not.toBeInTheDocument()
+        );
+        expect(screen.getByRole("heading", { name: initialQuestion })).toBeVisible();
+    }
+);
+
+it("shows a server hint after a wrong attempt and accepts retry", async () => {
+    await open(learningPacket("choice", "active"));
+    const wrong = learningPacket("choice", "active", 3);
+    api.mockResolvedValueOnce({
+        ...wrong,
+        exercise: {
+            ...wrong.exercise,
+            attempts: 1,
+            assisted: true,
+            hint: "Время уже завершилось. Выбери прошедшую форму.",
+        },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "walk" }));
+    await screen.findByText("Время уже завершилось. Выбери прошедшую форму.");
+    expect(screen.getByRole("button", { name: "walked" })).toBeEnabled();
+    api.mockResolvedValueOnce(learningPacket("choice", "correct", 4));
+    fireEvent.click(screen.getByRole("button", { name: "walked" }));
+    await screen.findByText("Верно. Можно вернуться к разговору.");
+    expect(posts()).toHaveLength(2);
+});
+
+it("keeps conversation usable when an exercise request fails and permits skipping", async () => {
+    await open(learningPacket("gap-fill", "active"));
+    api.mockRejectedValueOnce(new Error("Offline"));
+    fireEvent.click(
+        within(screen.getByRole("region", { name: "Доска" })).getByRole("button", {
+            name: "Подсказка",
+        })
+    );
+    await screen.findByText(
+        "Не удалось выполнить упражнение. Можно повторить или продолжить разговор."
+    );
+    const composer = screen.getByRole("textbox", { name: "Твой ответ на английском" });
+    expect(composer).not.toHaveAttribute("readonly");
+    api.mockResolvedValueOnce(packet(3));
+    fireEvent.click(screen.getByRole("button", { name: "Пропустить" }));
+    await waitFor(() =>
+        expect(screen.queryByRole("region", { name: "Доска" })).not.toBeInTheDocument()
+    );
+    expect((posts()[1][1]?.body as { action: unknown }).action).toEqual({
+        kind: "exercise",
+        id: 7,
+        operation: "skip",
+    });
+});
+
+it("reports assisted practice and skipping without claiming independent use", async () => {
+    const view = packet();
+    await open({
+        ...view,
+        result: { ...view.result, phase: "Closed" },
+        exerciseResults: [
+            { id: 1, type: "choice", status: "correct", attempts: 2, assisted: true },
+            { id: 2, type: "word-order", status: "skipped", attempts: 0, assisted: false },
+            { id: 3, type: "gap-fill", status: "correct", attempts: 1, assisted: false },
+        ],
+    });
+    const review = await screen.findByRole("article", { name: "Итог занятия" });
+    expect(review).toHaveTextContent("Выбор ответа: Выполнено с помощью");
+    expect(review).toHaveTextContent("Порядок слов: Пропущено");
+    expect(review).toHaveTextContent("Пропуск: Выполнено в упражнении");
+    expect(review).toHaveTextContent("Самостоятельное применение ещё не проверено.");
+    expect(review).not.toHaveTextContent("Применено самостоятельно в разговоре");
+});
+
+it.each([
+    ["She go home.", "She goes home.", "go", "goes"],
+    ["He eat rice.", "He eats rice.", "eat", "eats"],
+])("highlights the whole changed word: %s", async (quote, suggestion, before, after) => {
+    const view = learningPacket();
+    view.result.stage.boards[0] = { ...view.result.stage.boards[0]!, quote, suggestion };
+    await open(view);
+    const board = await screen.findByRole("region", { name: "Доска" });
+    expect(board.querySelector("del")?.textContent).toBe(before);
+    expect(board.querySelector("mark")?.textContent).toBe(after);
+});
+
+it("shows each current lesson exercise once in history, including help and later independent use", async () => {
+    const result = {
+        id: 7,
+        type: "choice",
+        status: "correct",
+        attempts: 2,
+        assisted: true,
+        transferred: true,
+    };
+    await open({
+        ...packet(),
+        exerciseResults: [
+            result,
+            result,
+            { id: 8, type: "gap-fill", status: "skipped", attempts: 0, assisted: false },
+        ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "История" }));
+    const history = screen.getByRole("dialog", { name: "История" });
+    const practice = within(history).getByRole("region", { name: "Практика" });
+    expect(practice.querySelectorAll('[data-exercise-result="7"]')).toHaveLength(1);
+    expect(practice).toHaveTextContent(
+        "Выбор ответа: Выполнено с помощью · Попыток: 2 · Позже применено самостоятельно в разговоре"
+    );
+    expect(practice).toHaveTextContent("Пропуск: Пропущено · Попыток: 0");
+    expect(practice.querySelector("[data-speaker]")).toBeNull();
+    expect(posts()).toHaveLength(0);
+});
+
+it.each(["ru", "en", "es"] as const)(
+    "keeps retry and keyboard practice available in %s with UI-language explanations",
+    async (lang) => {
+        await ensureLanguage(lang);
+        await i18n.changeLanguage(lang);
+        const user = userEvent.setup();
+        const t = copy[lang];
+        const view = learningPacket("gap-fill", "active");
+        view.exercise.attempts = 1;
+        const reason =
+            lang === "ru"
+                ? "Нужна прошедшая форма."
+                : lang === "es"
+                  ? "Usa la forma del pasado."
+                  : "Use the past form.";
+        view.result.stage.boards[0]!.reason = reason;
+        await open(view);
+        const board = await screen.findByRole("region", { name: t.board });
+        expect(within(board).getByText(reason)).toHaveAttribute("lang", lang);
+        const retry = within(board).getByRole("button", { name: t.retry });
+        retry.focus();
+        await user.keyboard("{Enter}");
+        const field = within(board).getByRole("textbox");
+        expect(field).toHaveFocus();
+        api.mockResolvedValueOnce(learningPacket("gap-fill", "correct", 3));
+        await user.type(field, "walked{Enter}");
+        await screen.findByText(t.exerciseCorrect);
+        expect((posts()[0][1]?.body as { action: unknown }).action).toEqual({
+            kind: "exercise",
+            id: 7,
+            operation: "answer",
+            answer: "walked",
+        });
+    }
+);
+
+it.each(["choice", "word-order"] as const)(
+    "answers %s using native keyboard buttons",
+    async (type) => {
+        const user = userEvent.setup();
+        await open(learningPacket(type, "active"));
+        api.mockResolvedValueOnce(learningPacket(type, "correct", 3));
+        if (type === "choice") {
+            screen.getByRole("button", { name: "walked" }).focus();
+            await user.keyboard("{Enter}");
+        } else {
+            for (const word of ["We", "visited", "Rome."]) {
+                screen.getByRole("button", { name: word }).focus();
+                await user.keyboard("{Enter}");
+                if (word === "We")
+                    expect(["visited", "Rome."]).toContain(document.activeElement?.textContent);
+                if (word === "visited")
+                    expect(screen.getByRole("button", { name: "Rome." })).toHaveFocus();
+            }
+            expect(screen.getByRole("button", { name: "Проверить" })).toHaveFocus();
+            await user.keyboard("{Enter}");
+        }
+        await screen.findByText("Верно. Можно вернуться к разговору.");
+        expect(posts()).toHaveLength(1);
     }
 );

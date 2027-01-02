@@ -150,7 +150,7 @@ export function initiative(s: string) {
     );
 }
 
-const past: Record<string, string> = {
+const past: Readonly<Record<string, string>> = {
     go: "went",
     ride: "rode",
     see: "saw",
@@ -172,7 +172,7 @@ const past: Record<string, string> = {
     cook: "cooked",
     cycle: "cycled",
 };
-const agreement: Record<string, string> = {
+const agreement: Readonly<Record<string, string>> = {
     go: "goes",
     ride: "rides",
     like: "likes",
@@ -198,9 +198,52 @@ const agreement: Record<string, string> = {
     prefer: "prefers",
     are: "is",
 };
+// The full lesson can also use its previous question to disambiguate time.
+// Keep the one-off drill on its original, smaller set of unprompted cues.
+export const lessonPast: Readonly<Record<string, string>> = {
+    ...past,
+    do: "did",
+    drive: "drove",
+    fly: "flew",
+    give: "gave",
+    leave: "left",
+    speak: "spoke",
+    write: "wrote",
+    drink: "drank",
+    work: "worked",
+    study: "studied",
+    stay: "stayed",
+    start: "started",
+    finish: "finished",
+    enjoy: "enjoyed",
+    learn: "learned",
+    listen: "listened",
+};
+export const lessonAgreement: Readonly<Record<string, string>> = {
+    ...agreement,
+    drive: "drives",
+    fly: "flies",
+    give: "gives",
+    leave: "leaves",
+    speak: "speaks",
+    write: "writes",
+    drink: "drinks",
+    study: "studies",
+    stay: "stays",
+    get: "gets",
+    start: "starts",
+    finish: "finishes",
+    learn: "learns",
+    listen: "listens",
+    visit: "visits",
+    make: "makes",
+    buy: "buys",
+    see: "sees",
+    meet: "meets",
+};
 // ARCHITECT: Keep one narrowly verifiable change private until the learner has tried.
 // Only the exact revised proposition can count as a self-correction.
-export function focusFor(text: string) {
+export function focusFor(text: string, lesson?: { pastContext: boolean }) {
     const line = normalize(text);
     if (!/^[a-z ']+$/.test(line) || initiative(text)) return;
     const time =
@@ -211,14 +254,15 @@ export function focusFor(text: string) {
     if (!match) return;
     const [, subject, verb] = match;
     const singular = /^(?:she|he|it|my )/.test(subject);
-    const timed = time.test(line);
+    const timed = lesson?.pastContext || time.test(line);
     if (timed && /\b(?:and|but|when|because|that|after|before|since|if|who)\b/.test(line)) return;
-    const forms = timed ? past : singular ? agreement : undefined;
+    const present = lesson ? lessonAgreement : agreement;
+    const forms = timed ? (lesson ? lessonPast : past) : singular ? present : undefined;
     const change =
         forms && Object.hasOwn(forms, verb)
             ? forms[verb]
             : !timed && !singular
-              ? Object.entries(agreement).find(([, v]) => verb === v)?.[0]
+              ? Object.entries(present).find(([, v]) => verb === v)?.[0]
               : undefined;
     if (!change || (change === "are" && subject === "i")) return;
     const issue = timed ? "past time" : "subject and verb";
@@ -676,6 +720,14 @@ export function checkPractice(
                     !/\b(?:thank you|you can|you could|if you|try|check|think about|look at|your (?:verb|sentence|answer|idea|question|word|phrase|choice of words|message|example|meaning|use of|point)|can you|could you|would you|how about you|what about you)\b/i.test(
                         assertion
                     ));
+            // An invitation can echo the topic the learner just chose,
+            // changing only "my" to "your". It is not a new personal fact.
+            if (opening && path === "speech" && /^my /i.test(c.topic)) {
+                const invited = normalize(assertion).match(
+                    /^(?:(?:hi|hello|hey) )?(?:tell me about|let's talk about|let us talk about) your (.+)$/
+                );
+                if (invited && "my " + invited[1] === normalize(c.topic)) continue;
+            }
             if (
                 personal &&
                 !groundedClaim(assertion, c.sources) &&

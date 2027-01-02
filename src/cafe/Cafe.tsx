@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
     ArrowRight,
     ArrowUp,
@@ -56,10 +56,22 @@ export function Cafe({ sessionId }: { sessionId: string }) {
     const done =
         view?.result.phase === "Closed" ||
         !!view?.result.stage.boards.some((b) => b.kind === "LessonSummary");
-    const board = !!(view?.gap || view?.result.stage.boards.length);
+    const boardSource = JSON.stringify([view?.id, view?.exercise?.id, view?.result.stage.boards]);
+    const [collapsedBoard, setCollapsedBoard] = useState<string>();
+    const board =
+        !!(view?.gap || view?.exercise || view?.result.stage.boards.length) &&
+        collapsedBoard !== boardSource;
+    const toggleBoard = () => {
+        setCollapsedBoard(board ? boardSource : undefined);
+        if (board) input.current?.focus({ preventScroll: true });
+    };
     const failed = !lesson && !busy;
     const support =
-        !simulation && !!view?.practice?.topic && !done && view.result.phase !== "Closing";
+        !simulation &&
+        !!view?.practice?.topic &&
+        !done &&
+        view.result.phase !== "Closing" &&
+        (!view.exercise || !board);
     const question = configuring ? t.question[course.mode] : speech?.text;
     const placeholder = configuring ? t.placeholder[course.mode] : t.answer;
     const prompt =
@@ -94,12 +106,23 @@ export function Cafe({ sessionId }: { sessionId: string }) {
 
     useEffect(() => {
         if (!view?.id) return;
-        if (floor.current) floor.current.scrollTop = 0;
+        const area = floor.current;
+        if (area) {
+            area.scrollTop = 0;
+            const panel = area.querySelector<HTMLElement>(".lesson-board");
+            if (panel) {
+                const top = panel.getBoundingClientRect().top - area.getBoundingClientRect().top;
+                area.scrollTop = Math.max(
+                    0,
+                    Math.min(top, top + panel.offsetHeight - area.clientHeight + 8)
+                );
+            }
+        }
         if (done)
             root.current
                 ?.querySelector<HTMLElement>("#review-title")
                 ?.focus({ preventScroll: true });
-    }, [view?.revision, done, view?.id]);
+    }, [view?.revision, done, view?.id, board]);
     useEffect(() => {
         if (!view || locked || done || document.activeElement !== document.body) return;
         // Never summon the mobile keyboard on entry or while navigating a dialog.
@@ -119,6 +142,7 @@ export function Cafe({ sessionId }: { sessionId: string }) {
             lang={lang}
             data-phase={done ? "done" : configuring ? "setup" : "active"}
             data-board-open={board}
+            data-exercise-open={board && !!view?.exercise}
             data-long={(question?.length ?? 0) > 160}
         >
             <Bar
@@ -129,6 +153,7 @@ export function Cafe({ sessionId }: { sessionId: string }) {
                 notes={notes}
                 title={course && t.mode[course.mode]}
                 history={lesson?.history ?? []}
+                exerciseResults={view?.exerciseResults}
                 newSession={newSession}
                 starting={busy}
                 locked={locked || !view || done}
@@ -153,7 +178,7 @@ export function Cafe({ sessionId }: { sessionId: string }) {
                         />
                     </div>
                     {done && view ? (
-                        <LessonReview view={view} t={t} locale={view.locale ?? lang} />
+                        <LessonReview view={view} t={t} locale={lang} />
                     ) : (
                         <>
                             {speech && speech.author !== id && (
@@ -185,10 +210,13 @@ export function Cafe({ sessionId }: { sessionId: string }) {
                                 <Board
                                     view={view}
                                     lang={lang}
-                                    locale={lesson.locale}
+                                    locale={lang}
                                     t={t}
                                     busy={locked}
                                     send={send}
+                                    collapsed={!board}
+                                    toggle={toggleBoard}
+                                    source={boardSource}
                                 />
                             )}
                             {view && !configuring && (support || prompt) && (

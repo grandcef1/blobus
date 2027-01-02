@@ -1,4 +1,5 @@
 import { practiceTask, strategyFor } from "./practice-modes.ts";
+import { includesPhrase } from "./evidence.ts";
 import { violatesAvoid } from "./safety.ts";
 import type { State } from "./internal.ts";
 import type { Locale, Mode } from "./public.ts";
@@ -52,6 +53,8 @@ export function confirmedExamples(
             (sample) =>
                 sample.skill !== "recognize" &&
                 allowed(sample.text) &&
+                // A communicative task can succeed despite a visible form correction.
+                !state.review.some((edit) => includesPhrase(sample.text, edit.quote)) &&
                 state.evidence.some(
                     (e) =>
                         e.answerId === sample.answerId &&

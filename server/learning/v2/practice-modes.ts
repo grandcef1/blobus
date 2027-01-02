@@ -496,6 +496,7 @@ function assess(next: State, p: Prompt, x: Proposal) {
     }
     if (p.command.kind !== "answer") return;
     if (d.initiative) return;
+    const text = p.command.text;
     const evidence = next.evidence.at(-1);
     const source = evidence?.source?.kind;
     const independent = source === "independent" || source === "selfCorrection";
@@ -506,6 +507,19 @@ function assess(next: State, p: Prompt, x: Proposal) {
             (source === "assisted" && ["request", "clarify"].includes(d.skill)));
     if (!evidence || evidence.answerId !== p.answerId || !accepted || !acceptsSkill(p, x)) {
         if (study.extended && p.mode === "grammar" && d.skill !== "recognize") {
+            // A learner can repeat a displayed correction. Retain the verified
+            // edit in the recap without completing the independent task.
+            if (
+                study.revising &&
+                !study.revision &&
+                source === "repetition" &&
+                evidence?.answerId === p.answerId &&
+                evidence.rubric?.grammarCorrect === "yes" &&
+                next.review.some(
+                    (edit) => edit.quote === study.revising && edit.suggestion === text
+                )
+            )
+                study.revision = { before: study.revising, after: text };
             if (
                 evidence?.answerId === p.answerId &&
                 evidence.rubric?.grammarCorrect === "no" &&

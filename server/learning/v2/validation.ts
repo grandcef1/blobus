@@ -5,6 +5,19 @@ import { Material } from "./public.ts";
 import { words as normalize, includesPhrase as contains, revision } from "./evidence.ts";
 import { helpType, learningPart, translationTarget } from "./intents.ts";
 import { guardReason, violatesAvoid } from "./safety.ts";
+import { selectCorrection } from "./teaching.ts";
+import { questionPart } from "./practice-language.ts";
+
+// The repetition key omits "what". After a yes/no question it can be
+// the only word distinguishing a request for the missing object.
+function asksForObject(previous: string, next: string) {
+    const polar = normalize(questionPart(previous));
+    return (
+        /^(?:do|does|did) (?:you|we|they|she|he) /.test(polar) &&
+        !/\bor\b/.test(polar) &&
+        normalize(questionPart(next)) === "what " + polar
+    );
+}
 
 export class Rejection extends Error {
     readonly path;
@@ -281,7 +294,23 @@ export function validate(
             throw new Rejection("action", "action", "explanation_action");
         if (
             (/^(?:it|she|he|they) .{0,16}\b(?:it|there|that)\b/iu.test(p.command.text) &&
-                ["minor", "blocking"].includes(a.verdict)) ||
+                ["minor", "blocking"].includes(a.verdict) &&
+                // Ambiguous referents do not justify a correction. A local
+                // change in verb agreement can be checked without resolving them.
+                !(
+                    !first &&
+                    ((p.study?.practice && p.study.format !== "simulation") ||
+                        (p.goal.startsWith("FREE_PRACTICE_A2 ") &&
+                            p.goal.includes('"conversation":'))) &&
+                    selectCorrection({
+                        text: p.command.text,
+                        question: p.previousSpeech,
+                        assessment: a,
+                        mode: p.mode ?? strategy.mode,
+                        topic: p.topic,
+                        locale: "en",
+                    })
+                )) ||
             (help && a.verdict !== "unclear") ||
             (a.rubric?.grammarCorrect === "yes" &&
                 a.verdict === "blocking" &&
@@ -351,6 +380,13 @@ export function validate(
             !helpType(p.command) &&
             question &&
             question === questionKey(p.previousSpeech) &&
+            !(
+                p.goal.startsWith("FREE_PRACTICE_A2 ") &&
+                question.startsWith("detail ") &&
+                a?.rubric?.relevant === "yes" &&
+                a.rubric.understandable === "yes" &&
+                asksForObject(p.previousSpeech, x.speech)
+            ) &&
             // A request for another item can stay open across distinct contributions.
             // Free practice also checks novelty and provenance before granting any credit.
             !(

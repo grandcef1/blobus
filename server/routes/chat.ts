@@ -1,4 +1,5 @@
 import { classroom } from "./practice.ts";
+import { ExerciseAction } from "../learning/v2/cafe-public.ts";
 import { withQuizTranslation } from "../chat/quizTranslation.ts";
 // ARCHITECT: роутер чата — единственный вход модели: сообщение принимается только от владельца сессии,
 // уровень берётся из placement_results, квота — из entitlements, а карточки и usage пишутся в
@@ -1322,6 +1323,19 @@ export function createChatRouter(options: {
         max: CHAT_MAX,
         keyOf: userKey("chat"),
     });
+    // Board actions never order a model response. Bound guesses separately
+    // so a retry doesn't use up the ability to leave the board or chat.
+    const exerciseAnswers = userKey("chat:exercise:answer");
+    const exerciseControls = userKey("chat:exercise:control");
+    const exerciseLimiter = createRateLimiter({
+        store,
+        windowMs: CHAT_WINDOW_MS,
+        max: CHAT_MAX,
+        keyOf: (req, res) =>
+            req.body.action.operation === "answer"
+                ? exerciseAnswers(req, res)
+                : exerciseControls(req, res),
+    });
     // ARCHITECT: продление урока и старт нового урока не расходуют сообщение, но лимитируются своим ключом:
     // иначе офер закрепления можно было бы продлевать в цикле (§16.7).
     const lessonLimiter = createRateLimiter({
@@ -1586,7 +1600,18 @@ export function createChatRouter(options: {
         },
     });
     router.get("/practice", verify, historyLimiter, practice);
-    router.post("/practice", verify, burstLimiter, validateCsrf, practice);
+    router.post(
+        "/practice",
+        verify,
+        (req, res, next) => {
+            const limiter = ExerciseAction.safeParse(req.body?.action).success
+                ? exerciseLimiter
+                : burstLimiter;
+            return limiter(req, res, next);
+        },
+        validateCsrf,
+        practice
+    );
 
     // ARCHITECT: новый урок внутри той же сессии: он начинается только когда предыдущий закрыт — иначе перебил
     // бы идущий урок. План ведёт дорожная карта, а в сообщения нового урока

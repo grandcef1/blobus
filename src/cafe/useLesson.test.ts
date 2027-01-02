@@ -229,3 +229,64 @@ it("resolves a stale revision by reading the current lesson without posting the 
     expect(result.current.canRetry).toBe(false);
     expect(fetch.mock.calls.map(([, options]) => options?.method)).toEqual(["GET", "POST", "GET"]);
 });
+
+it("clears the retry after an already saved exercise answer is recovered", async () => {
+    const { result, fetch } = await setup();
+    const solved = { id: 7, type: "choice", status: "correct", attempts: 1, assisted: false };
+    fetch
+        .mockRejectedValueOnce(new TypeError("Lost acknowledgement"))
+        .mockResolvedValueOnce(failure(409, "LESSON_CONFLICT"))
+        .mockResolvedValueOnce(Response.json({ ...packet(2), exerciseResults: [solved] }));
+    await act(async () =>
+        result.current.send({ kind: "exercise", id: 7, operation: "answer", answer: "b" })
+    );
+    expect(result.current.canRetry).toBe(true);
+    await act(async () => result.current.retry());
+    expect(result.current.lesson?.view.exerciseResults).toEqual([solved]);
+    expect(result.current.canRetry).toBe(false);
+    expect(result.current.notice).toBeUndefined();
+    expect(result.current.draft).toBe(text);
+    expect(fetch.mock.calls.map(([, options]) => options?.method)).toEqual([
+        "GET",
+        "POST",
+        "POST",
+        "GET",
+    ]);
+});
+
+it("preserves conversation history and draft across practice operations and authoritative reload", async () => {
+    const { result, fetch } = await setup();
+    const before = result.current.lesson?.history;
+    for (const [index, operation] of ["start", "answer", "hint", "continue"].entries()) {
+        fetch.mockResolvedValueOnce(
+            Response.json({
+                ...packet(index + 2),
+                result: { ...packet().result, speech: "Practice feedback " + index },
+            })
+        );
+        await act(async () =>
+            result.current.send({
+                kind: "exercise",
+                id: 7,
+                operation: operation as "start" | "answer" | "hint" | "continue",
+                ...(operation === "answer" ? { answer: "went" } : {}),
+            })
+        );
+        expect(result.current.draft).toBe(text);
+        expect(result.current.lesson?.history).toEqual(before);
+    }
+});
+
+it("does not lock the composer after an uncertain exercise outcome", async () => {
+    const { result, fetch } = await setup();
+    fetch.mockRejectedValueOnce(new TypeError("Offline"));
+    await act(async () =>
+        result.current.send({ kind: "exercise", id: 7, operation: "answer", answer: "went" })
+    );
+    expect(result.current.retryMode).toBe("send");
+    expect(result.current.draft).toBe(text);
+    fetch.mockResolvedValueOnce(Response.json(packet(2)));
+    await act(async () => result.current.send(action));
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(result.current.draft).toBe("");
+});

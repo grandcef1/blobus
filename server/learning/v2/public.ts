@@ -190,7 +190,9 @@ export const Summary = z.strictObject({
 export const Board = z.discriminatedUnion("kind", [
     Explanation,
     Comparison,
-    Correction,
+    // Only the server can attach a localized explanation. The model still
+    // has to satisfy the original, narrower Correction contract.
+    Correction.extend({ reason: Prose.optional() }),
     Retry,
     Summary,
 ]);

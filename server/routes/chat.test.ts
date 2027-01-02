@@ -720,6 +720,83 @@ describe("Classroom V2 on existing chat sessions", () => {
         },
         30000
     );
+    it("commits one board result across a reload, concurrent delivery and a return to the lesson", async () => {
+        await withApp(async (app) => {
+            const me = await userWithSession(app.baseUrl, { mode: "grammar", tutorId: "miya" });
+            type Classroom = Packet & {
+                exercise?: { id: number; status: string };
+                acceptedAnswers: number;
+            };
+            const load = async () => (await (await read(app, me)).json()) as Classroom;
+            const next = async (response: Promise<Response>) => {
+                const r = await response;
+                expect(r.status).toBe(200);
+                return (await r.json()) as Classroom;
+            };
+            openRouterReply = provider;
+            let view = await load();
+            for (const phrase of ["Past Simple", "rode", "My father go home yesterday."])
+                view = await next(send(app, me, view, phrase));
+            const saved = await load();
+            expect(saved.exercise).toMatchObject({ status: "ready", quiz: { type: "choice" } });
+            expect(saved.exercise).not.toHaveProperty("quiz.answerId");
+            expect(saved.result.stage.boards).toMatchObject([
+                { kind: "CorrectionBoard", suggestion: "My father went home yesterday." },
+            ]);
+            expect(saved.acceptedAnswers).toBe(2);
+            const before = await dbUsage(me.id);
+            const exercise = (state: Classroom, operation: string, answer?: string) =>
+                send(app, me, state, "", {
+                    action: { kind: "exercise", id: saved.exercise?.id, operation, answer },
+                });
+            const started = await next(exercise(saved, "start"));
+            const failed = await next(exercise(started, "answer", "a"));
+            expect(failed.exercise).toMatchObject({
+                status: "active",
+                assisted: true,
+                attempts: 1,
+                hint: expect.any(String),
+            });
+            const retry = await load();
+            expect(retry.exercise).toEqual(failed.exercise);
+            const deliveries = await Promise.all([
+                exercise(retry, "answer", "b"),
+                exercise(retry, "answer", "b"),
+            ]);
+            expect(deliveries.map((r) => r.status).sort()).toEqual([200, 409]);
+            const checked = await load();
+            const results = [{ type: "choice", status: "correct", attempts: 2, assisted: true }];
+            expect(checked).toMatchObject({
+                exercise: { status: "correct" },
+                exerciseResults: results,
+            });
+            const resumed = await next(exercise(checked, "continue"));
+            expect(resumed).not.toHaveProperty("exercise");
+            expect(resumed).toMatchObject({
+                tutor: "miya",
+                acceptedAnswers: 2,
+                practice: saved.practice,
+                exerciseResults: results,
+            });
+            expect((await load()).history).toEqual(saved.history);
+            // Three answer deliveries and two controls have already reached
+            // the server. Each bucket independently blocks its seventh hit.
+            for (let i = 3; i < 6; i++)
+                expect((await exercise(resumed, "answer", "b")).status).toBe(409);
+            expect((await exercise(resumed, "answer", "b")).status).toBe(429);
+            for (let i = 2; i < 6; i++) expect((await exercise(resumed, "start")).status).toBe(409);
+            expect((await exercise(resumed, "start")).status).toBe(429);
+            const closed = await next(send(app, me, resumed, "Finish."));
+            expect(closed).toMatchObject({
+                result: { phase: "Closed" },
+                acceptedAnswers: 2,
+                exerciseResults: results,
+            });
+            expect(await load()).toMatchObject({ exerciseResults: results });
+            expect(sentBodies).toHaveLength(3);
+            expect(await dbUsage(me.id)).toEqual(before);
+        });
+    }, 30000);
     it("counts a real stored interview once through failure, resume, replay and finish", async () => {
         await withApp(async (app) => {
             const me = await userWithSession(app.baseUrl, { mode: "interview", tutorId: "kai" });

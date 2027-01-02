@@ -4,7 +4,7 @@
 // ARCHITECT: собранное предложение отделено волосяной линией, а не поверхностью; токены — матовые строки,
 // управление — «Сбросить» и «Проверить».
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CorrectBloom } from "@/components/lesson-stage/CorrectBloom";
 import { playSound } from "@/lib/sounds";
@@ -19,6 +19,8 @@ interface QuizWordOrderProps {
     readonly onOutcome?: (correct: boolean) => void;
     /** Собранное предложение: уходит со следующим сообщением, верность сверяет сервер. */
     readonly onAnswer?: (answer: string) => void;
+    readonly serverControlled?: boolean;
+    readonly disabled?: boolean;
 }
 
 /** Слово с постоянным id: одинаковые слова не склеиваются, а порядок нажатий читается однозначно. */
@@ -55,7 +57,14 @@ const FLAT_ACTION =
     "min-h-11 rounded-xl bg-[#f0f0f5] px-4 text-sm font-medium text-black transition-colors hover:bg-[#f0f0f5]/90 disabled:cursor-not-allowed disabled:bg-white/[0.06] disabled:text-[#f0f0f5]/20";
 const HAIRLINE = "border-t border-white/5";
 
-export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOrderProps) {
+export function QuizWordOrder({
+    words,
+    answer,
+    onOutcome,
+    onAnswer,
+    serverControlled = false,
+    disabled = false,
+}: QuizWordOrderProps) {
     const { t } = useTranslation("chat");
     const [pool, setPool] = useState<Token[]>(() =>
         shuffle(words.map((text, id) => ({ id, text })))
@@ -63,16 +72,31 @@ export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOr
     const [picked, setPicked] = useState<Token[]>([]);
     const [result, setResult] = useState<WordOrderResult>(null);
     const isSolved = result === "correct";
+    const remaining = useRef<HTMLDivElement>(null);
+    const submit = useRef<HTMLButtonElement>(null);
+    const refocus = useRef(false);
+
+    // Moving a word unmounts the focused button. Keep keyboard navigation
+    // among the remaining choices and finish on Check, without taking touch focus.
+    const move = (detail: number, update: () => void) => {
+        refocus.current = serverControlled && detail === 0;
+        update();
+    };
+    useLayoutEffect(() => {
+        if (!refocus.current) return;
+        refocus.current = false;
+        (remaining.current?.querySelector("button") ?? submit.current)?.focus();
+    }, [pool]);
 
     const pick = (token: Token): void => {
-        if (isSolved) return;
+        if (isSolved || disabled) return;
 
         setPool((previous) => previous.filter((item) => item.id !== token.id));
         setPicked((previous) => [...previous, token]);
     };
 
     const drop = (token: Token): void => {
-        if (isSolved) return;
+        if (isSolved || disabled) return;
 
         setPool((previous) => [...previous, token]);
         setPicked((previous) => previous.filter((item) => item.id !== token.id));
@@ -80,7 +104,7 @@ export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOr
 
     // ARCHITECT: сброс возвращает все собранные слова в пул и снимает результат — начать сборку заново.
     const reset = (): void => {
-        if (picked.length === 0 || isSolved) return;
+        if (picked.length === 0 || isSolved || disabled) return;
 
         setPool((previous) => [...previous, ...picked]);
         setPicked([]);
@@ -88,9 +112,13 @@ export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOr
     };
 
     const check = (): void => {
-        if (picked.length === 0 || isSolved) return;
+        if (picked.length === 0 || isSolved || disabled) return;
 
         const sentence = picked.map((token) => token.text).join(" ");
+        if (serverControlled) {
+            onAnswer?.(sentence);
+            return;
+        }
         const outcome = normalizeAnswer(sentence) === normalizeAnswer(answer) ? "correct" : "wrong";
 
         // ARCHITECT: исход сообщается только по первой проверке: повторная сборка после промаха — это уже
@@ -110,20 +138,30 @@ export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOr
                     HAIRLINE,
                     "mt-3 pt-3"
                 )}
+                role="group"
                 aria-label={t("card.orderLabel")}
+                aria-live={serverControlled ? "polite" : undefined}
             >
                 {/* ARCHITECT: bloom играет по собранному верному предложению: строка ответа relative. */}
                 <CorrectBloom active={isSolved} />
 
                 {picked.length === 0 ? (
-                    <span className="text-xs text-[#f0f0f5]/25">{t("card.orderHint")}</span>
+                    <span
+                        className={
+                            serverControlled
+                                ? "text-sm text-[#f0f0f5]/75"
+                                : "text-xs text-[#f0f0f5]/25"
+                        }
+                    >
+                        {t("card.orderHint")}
+                    </span>
                 ) : (
                     picked.map((token) => (
                         <button
                             key={token.id}
                             type="button"
-                            onClick={() => drop(token)}
-                            disabled={isSolved}
+                            onClick={(event) => move(event.detail, () => drop(token))}
+                            disabled={isSolved || disabled}
                             className={CHIP}
                         >
                             {token.text}
@@ -132,13 +170,13 @@ export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOr
                 )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div ref={remaining} className="flex flex-wrap items-center gap-2">
                 {pool.map((token) => (
                     <button
                         key={token.id}
                         type="button"
-                        onClick={() => pick(token)}
-                        disabled={isSolved}
+                        onClick={(event) => move(event.detail, () => pick(token))}
+                        disabled={isSolved || disabled}
                         className={CHIP}
                     >
                         {token.text}
@@ -149,16 +187,17 @@ export function QuizWordOrder({ words, answer, onOutcome, onAnswer }: QuizWordOr
             <div className="flex items-center gap-2">
                 <button
                     type="button"
-                    onClick={reset}
-                    disabled={picked.length === 0 || isSolved}
+                    onClick={(event) => move(event.detail, reset)}
+                    disabled={picked.length === 0 || isSolved || disabled}
                     className={CHIP}
                 >
                     {t("card.reset")}
                 </button>
                 <button
+                    ref={submit}
                     type="button"
                     onClick={check}
-                    disabled={picked.length === 0 || isSolved}
+                    disabled={picked.length === 0 || isSolved || disabled}
                     className={cn(FLAT_ACTION, "flex-1")}
                 >
                     {t("card.check")}

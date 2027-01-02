@@ -65,7 +65,7 @@ function fixture(mode, options = {}) {
                 table === "lessons"
                     ? row
                     : table === "profiles"
-                      ? { locale: options.locale ?? "ru" }
+                      ? { locale: options.locale ?? "ru", preferences: options.preferences }
                       : { level: "A2" };
             return {
                 select() {
@@ -117,7 +117,12 @@ function fixture(mode, options = {}) {
         releaseMessage,
     });
     async function send(text, revision, request = "scaffold") {
-        const action = text ? { kind: "answer", text } : { kind: "help", request };
+        const action =
+            text && typeof text === "object"
+                ? text
+                : text
+                  ? { kind: "answer", text }
+                  : { kind: "help", request };
         const result = { status: 200 };
         await route(
             revision === undefined
@@ -164,12 +169,22 @@ function provider(change = (x) => x) {
         if (output.assessment?.feedback)
             output.assessment.feedback = output.assessment.feedback.replace(" ", "\t");
         return Response.json(
-            change({
-                model: request.model,
-                provider: "DeepInfra",
-                choices: [{ finish_reason: "stop", message: { content: JSON.stringify(output) } }],
-                usage: { is_byok: false, prompt_tokens: 500, completion_tokens: 85, cost: 0.00029 },
-            })
+            change(
+                {
+                    model: request.model,
+                    provider: "DeepInfra",
+                    choices: [
+                        { finish_reason: "stop", message: { content: JSON.stringify(output) } },
+                    ],
+                    usage: {
+                        is_byok: false,
+                        prompt_tokens: 500,
+                        completion_tokens: 85,
+                        cost: 0.00029,
+                    },
+                },
+                input
+            )
         );
     });
     vi.stubGlobal("fetch", fetch);
@@ -476,4 +491,251 @@ it("retains a verified grammar edit and no inferred reason after restore", async
     }
     const result = await send();
     expect(result.body.examples.revision).toEqual({ before, after });
+});
+
+// Only the upstream assessment is simulated. The route restores the stored
+// checkpoint before each operation and the live validator checks the speech.
+it.each([
+    ["Hi. Tell me about your last holiday in Portugal. What did you do there?", 200],
+    ["Hello. Let's talk about your last holiday in Portugal. Where did you go?", 200],
+    ["Hi. Tell me about your last holiday in Portugal with your brother. Where did you go?", 503],
+    ["Hi. You live in Portugal. What did you do on holiday?", 503],
+])("grounds an opening invitation in the exact chosen topic — %s", async (speech, status) => {
+    provider((response) => {
+        response.choices[0].message.content = JSON.stringify({
+            v: 2,
+            speech,
+            action: "CONTINUE_DIALOGUE",
+            boards: [],
+        });
+        return response;
+    });
+    const { send } = fixture("speaking");
+    const reply = await send("My last holiday in Portugal", 0);
+    expect(reply.status).toBe(status);
+    if (status === 200) expect(reply.body.acceptedAnswers).toBe(0);
+});
+
+function trainTrip() {
+    return provider((response, input) => {
+        const { command } = input;
+        const opening = command.kind === "topic";
+        const first = command.text === "Last week we drive to Vilnius.";
+        const repeat = command.text === "Last week we drove to Vilnius.";
+        const speech = opening
+            ? "Where did you go on your road trip?"
+            : first
+              ? "Was the drive to Vilnius long?"
+              : repeat
+                ? "What did you do in Vilnius?"
+                : "What did you see near the castle?";
+        response.choices[0].message.content = JSON.stringify({
+            v: 2,
+            action: "CONTINUE_DIALOGUE",
+            speech,
+            boards: [],
+            ...(!opening
+                ? {
+                      assessment: {
+                          verdict: "relevant",
+                          feedback: "Trip details.",
+                          rubric: {
+                              relevant: "yes",
+                              understandable: "yes",
+                              grammarCorrect: first ? "no" : "yes",
+                              vocabularyCorrect: "yes",
+                              levelAppropriate: "yes",
+                              independent: "yes",
+                              needsClarification: "no",
+                          },
+                      },
+                  }
+                : {}),
+        });
+        return response;
+    });
+}
+const exercise = (id, operation, answer) => ({
+    kind: "exercise",
+    id,
+    operation,
+    ...(answer && { answer }),
+});
+
+it("retains the question, a single result and only authentic evidence after a correction", async () => {
+    const fetch = trainTrip();
+    const { send, rpc, messages } = fixture("speaking", { ui: "es", locale: "en" });
+    await send("Road trip", 0);
+    const opening = await send("Last week we drive to Vilnius.", 1);
+    expect(opening.body).toMatchObject({
+        acceptedAnswers: 1,
+        locale: "en",
+        tutor: "kai",
+        result: {
+            speech: "Was the drive to Vilnius long?",
+            stage: {
+                boards: [
+                    {
+                        kind: "CorrectionBoard",
+                        quote: "Last week we drive to Vilnius.",
+                        suggestion: "Last week we drove to Vilnius.",
+                        reason: expect.stringMatching(/pasado/),
+                    },
+                ],
+            },
+        },
+        exercise: { status: "ready", quiz: { type: "choice" } },
+    });
+    const { id } = opening.body.exercise;
+    const calls = rpc.mock.calls.length;
+    expect((await send(exercise(id, "answer", "b"), 2)).status).toBe(409);
+    expect((await send(exercise(id, "start"), 2)).body.exercise.status).toBe("active");
+    const hint = await send(exercise(id, "hint"), 3);
+    expect(hint.body.exercise).toMatchObject({
+        attempts: 0,
+        assisted: true,
+        hint: expect.stringMatching(/pasado/),
+    });
+    const solution = await send(exercise(id, "answer", "b"), 4);
+    expect(solution.body.exerciseResults).toEqual([
+        { id, type: "choice", attempts: 1, assisted: true, status: "correct" },
+    ]);
+    expect((await send(exercise(id, "answer", "b"), 4)).status).toBe(409);
+    expect((await send(exercise(id, "answer", "b"), 5)).status).toBe(409);
+    const back = await send(exercise(id, "continue"), 5);
+    expect(back.body.result.speech).toBe(opening.body.result.speech);
+    expect(back.body.result.stage.boards).toEqual([]);
+    expect(back.body.practice).toEqual(opening.body.practice);
+    expect(back.body.acceptedAnswers).toBe(1);
+    expect(messages).toHaveLength(4);
+    expect(rpc.mock.calls).toHaveLength(calls);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const repeated = await send("Last week we drove to Vilnius.", 6);
+    expect(repeated.body.practice.independent).toBe(opening.body.practice.independent);
+    expect(repeated.body.exerciseResults).toEqual(solution.body.exerciseResults);
+    const fresh = await send("We visited a castle near Vilnius.", 7);
+    expect(fresh.body.exerciseResults).toEqual([
+        { ...solution.body.exerciseResults[0], transferred: true },
+    ]);
+    const end = await send("Finish.", 8);
+    expect(end.body.exerciseResults).toEqual(fresh.body.exerciseResults);
+    expect((await send()).body.exerciseResults).toEqual(end.body.exerciseResults);
+    expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+function formSignals(questions) {
+    return provider((response, { command }) => {
+        if (command.kind !== "answer" || !Object.hasOwn(questions, command.text)) return response;
+        const message = response.choices[0].message;
+        const p = JSON.parse(message.content);
+        p.speech = questions[command.text];
+        p.assessment = {
+            verdict: "minor",
+            feedback: "Language form.",
+            rubric: {
+                relevant: "yes",
+                understandable: "yes",
+                grammarCorrect: "no",
+                vocabularyCorrect: "yes",
+                levelAppropriate: "yes",
+                independent: "yes",
+                needsClarification: "no",
+            },
+        };
+        message.content = JSON.stringify(p);
+        return response;
+    });
+}
+
+it("offers a new item for the same grammatical error in a fresh sentence after a retry", async () => {
+    const first = "I walks to work every morning.";
+    const second = "My brother play basketball after school.";
+    const fetch = formSignals({
+        [first]: "What does your brother usually do after school?",
+        [second]: "How can you change the verb for your brother?",
+    });
+    const { send } = fixture("grammar");
+    await send("Present Simple", 0);
+    await send("cooks", 1);
+    const opening = (await send(first, 2)).body;
+    const { id, quiz } = opening.exercise;
+    expect(quiz.type).toBe("gap-fill");
+    await send(exercise(id, "start"), 3);
+    const retry = (await send(exercise(id, "answer", "play"), 4)).body;
+    expect(retry.exercise.hint).toBeTruthy();
+    expect((await send()).body.exercise).toEqual(retry.exercise);
+    const completed = (await send(exercise(id, "answer", "plays"), 5)).body;
+    expect(completed.exerciseResults).toEqual([
+        { id, type: "gap-fill", attempts: 2, status: "correct", assisted: true },
+    ]);
+    await send(exercise(id, "continue"), 6);
+    const again = (await send(second, 7)).body;
+    expect(again.exerciseResults).toEqual(completed.exerciseResults);
+    expect(again.exercise.quiz.type).toBe(quiz.type);
+    expect(again.exercise.quiz.prompt).not.toBe(quiz.prompt);
+    expect(again.result.stage.boards[0].suggestion).toBe(
+        "My brother plays basketball after school."
+    );
+    expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+it.each(["training", "simulation"])(
+    "keeps interview meaning separate from form in %s",
+    async (format) => {
+        formSignals({
+            "I works on a website with a small team.": "What did you build for the website?",
+        });
+        const { send } = fixture("interview", { course: { format } });
+        await send("Junior developer", 0);
+        const answer = await send("I works on a website with a small team.", 1);
+        expect(answer.body.acceptedAnswers).toBe(1);
+        if (format === "simulation") {
+            expect(answer.body.exercise).toBeUndefined();
+            expect(answer.body.result.stage.boards).toEqual([]);
+            return;
+        }
+        expect(answer.body.exercise.quiz.type).toBe("gap-fill");
+        const end = await send("Finish.", 2);
+        expect(end.body.acceptedAnswers).toBe(1);
+        expect(end.body.examples.independent).toBeUndefined();
+        expect(end.body.exerciseResults).toMatchObject([{ status: "skipped", attempts: 0 }]);
+        expect(end.body.result.stage.boards[0].review).toMatchObject([
+            {
+                quote: "I works on a website with a small team.",
+                suggestion: "I work on a website with a small team.",
+            },
+        ]);
+    }
+);
+
+it("honors the user's correction switch and rejects made-up exercise state", async () => {
+    const fetch = trainTrip();
+    const { send } = fixture("speaking", { preferences: { autoCorrection: false } });
+    await send("Road trip", 0);
+    const answer = await send("Last week we drive to Vilnius.", 1);
+    expect(answer.body.result.stage.boards).toEqual([]);
+    expect(answer.body).not.toHaveProperty("exercise");
+    expect(answer.body.acceptedAnswers).toBe(1);
+    expect((await send(exercise(2, "start"), 2)).status).toBe(409);
+    expect((await send({ ...exercise(2, "answer", "b"), correct: true }, 2)).status).toBe(400);
+    expect((await send(exercise(2, "skip", "b"), 2)).status).toBe(400);
+    expect((await send(exercise(2, "answer", "x".repeat(301)), 2)).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a skip separate from mastery and accepts dialogue despite a failed board operation", async () => {
+    const fetch = trainTrip();
+    const { send } = fixture("speaking");
+    await send("Road trip", 0);
+    const first = await send("Last week we drive to Vilnius.", 1);
+    const { id } = first.body.exercise;
+    expect((await send(exercise(id, "continue"), 2)).status).toBe(409);
+    const next = await send("We visited a castle near Vilnius.", 2);
+    expect(next.body).not.toHaveProperty("exercise");
+    expect(next.body.exerciseResults).toEqual([
+        { id, type: "choice", status: "skipped", assisted: false, attempts: 0 },
+    ]);
+    expect((await send(exercise(id, "skip"), 3)).status).toBe(409);
+    expect((await send()).body.exerciseResults).toEqual(next.body.exerciseResults);
+    expect(fetch).toHaveBeenCalledTimes(3);
 });

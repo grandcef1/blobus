@@ -43,6 +43,15 @@ import { prepare, type Options } from "./context.ts";
 import { Result, Prose, type CourseInput } from "./public.ts";
 import type { Model, Prompt, Proposal, State } from "./internal.ts";
 import type { Action, View } from "./cafe-public.ts";
+import {
+    correctionOnStage,
+    dismissExercise,
+    exerciseStep,
+    rememberShown,
+    teach,
+    trainingView,
+    type Training,
+} from "./practice-training.ts";
 
 type Turn = {
     request: Prompt & Pick<Options, "tutor" | "level">;
@@ -51,6 +60,7 @@ type Turn = {
     prepared: ReturnType<typeof prepare>;
 };
 export interface PracticeTransport {
+    autoCorrection?: boolean;
     profile?: Pick<Options, "tutor" | "level" | "ui" | "explain">;
     live?: boolean;
     model?: "z-ai/glm-4.7" | "z-ai/glm-5.3";
@@ -105,6 +115,10 @@ export async function practiceLesson(
     const free = course.mode === "speaking";
     let state = setup(free ? maxCalls : maxCalls - 1, 1, course);
     if (full && state.study) state.study.extended = true;
+    const classroom = full && (live || provider.autoCorrection !== undefined);
+    const correct = classroom && provider.autoCorrection !== false && !inSimulation(state);
+    let training: Training = { results: [], shown: [] };
+    let checked = false;
     let topic = "",
         question = "",
         intent = "open",
@@ -144,6 +158,7 @@ export async function practiceLesson(
     const seen = new Set<string>();
     function view(speech: string, accepted: boolean, result?: Result): View {
         const closed = state.phase === "Closed";
+        const correction = !closed && accepted && correctionOnStage(training);
         const board = result?.stage.boards.find((b) => b.kind === "LessonSummary");
         const speakingTip = repair
             ? repair.issue === "open form"
@@ -217,6 +232,7 @@ export async function practiceLesson(
             };
         }
         return {
+            ...trainingView(training),
             ...(closed
                 ? {
                       nextStep,
@@ -242,16 +258,25 @@ export async function practiceLesson(
             },
             facts: summary,
             result: Result.parse(
-                result
-                    ? { ...result, speech, feedback: null }
-                    : {
+                correction
+                    ? {
                           v: 2,
                           mode: state.mode,
                           phase: state.phase,
                           speech,
                           feedback: null,
-                          stage: { v: 2, boards: [] },
+                          stage: { v: 2, boards: [correction] },
                       }
+                    : result
+                      ? { ...result, speech, feedback: null }
+                      : {
+                            v: 2,
+                            mode: state.mode,
+                            phase: state.phase,
+                            speech,
+                            feedback: null,
+                            stage: { v: 2, boards: [] },
+                        }
             ),
         };
     }
@@ -261,6 +286,7 @@ export async function practiceLesson(
         es: ["Gracias por practicar.", "La clase ha terminado."],
     }[ui];
     function finish(limit = false, reaction = "") {
+        dismissExercise(training);
         const end = limit
             ? planTurn(
                   { ...state, requestLimit: state.usage.requests },
@@ -276,6 +302,11 @@ export async function practiceLesson(
     }
     async function act(action: Action): Promise<View> {
         if (state.phase === "Closed") throw Error("LESSON_CLOSED");
+        checked = false;
+        if (action.kind === "exercise") {
+            exerciseStep(training, action);
+            return view(state.previousSpeech, true);
+        }
         if (action.kind !== "answer" && action.kind !== "help") throw Error("ACTION");
         if (
             action.kind === "help" &&
@@ -304,6 +335,12 @@ export async function practiceLesson(
             if (inSimulation(state))
                 return reject("Для другой должности заверши интервью и начни новое.");
             const preference = restrictions(state, text);
+            dismissExercise(training);
+            delete training.lastSkill;
+            delete training.pendingSkill;
+            training.shown = training.shown.filter(
+                (line) => !violatesAvoid(line, preference.memory.avoid, false)
+            );
             // A declined subject must disappear even if the next generation fails.
             const nextPrompt = free
                 ? "О чём поговорим вместо этого? Напиши новую тему по-английски."
@@ -311,6 +348,7 @@ export async function practiceLesson(
             state = {
                 ...state,
                 memory: preference.memory,
+                review: [],
                 topic: null,
                 last: null,
                 previousSpeech: nextPrompt,
@@ -346,6 +384,7 @@ export async function practiceLesson(
             const blocked = guard(state.previousSpeech, explain, true, state.memory?.avoid);
             if (blocked) return reject(blocked);
             resume = "";
+            dismissExercise(training);
             return view(state.previousSpeech, true);
         }
         const stuck =
@@ -390,6 +429,7 @@ export async function practiceLesson(
         // A management question can accompany a genuine answer. Keep it
         // visible to the tutor, but never count it as part of learner evidence.
         const learner = split?.mixed && split.practice ? split.practice : text;
+        if (classroom && !support && !target) rememberShown(training, state, learner);
         const wrap =
             free &&
             full &&
@@ -441,7 +481,7 @@ export async function practiceLesson(
         const needsModel = trying && pending && !fixed && triesForm(pending, text);
         const focus = trying
             ? pending
-            : free && !support && !target && !ask && !closing && !practised
+            : !classroom && free && !support && !target && !ask && !closing && !practised
               ? (focusFor(text) ??
                 (full && !initiative(text)
                     ? focusFor(text.split(/(?<=[.!])\s+/).at(-1) ?? "")
@@ -480,7 +520,7 @@ export async function practiceLesson(
                   ...(support && !query && !repeat && text ? { difficulty: text } : {}),
                   ...(revising && reviewForm ? { revising: reviewForm.before } : {}),
                   ...(fixed && pending ? { revising: pending.text } : {}),
-                  ...(nextIntent === "develop" && !practised && !state.assisted
+                  ...(!classroom && nextIntent === "develop" && !practised && !state.assisted
                       ? { canCoach: true }
                       : {}),
                   ...(nextIntent === "notice" && focus
@@ -558,6 +598,7 @@ export async function practiceLesson(
             helpText: support ? text : undefined,
             endAfterAnswer: ends,
             checkTurn(p) {
+                assessment = p.assessment;
                 if (!free) return;
                 if (query?.terms.some((term) => !includesPhrase(p.speech, term)))
                     throw new Rejection("semantic", "speech", "word_meaning");
@@ -588,7 +629,6 @@ export async function practiceLesson(
                     initiative: ask,
                     recalling: split?.control === "memory",
                 });
-                assessment = p.assessment;
             },
         });
         const first = plan.next();
@@ -624,6 +664,27 @@ export async function practiceLesson(
                   );
         }
         const speech = step.result.speech;
+        dismissExercise(training);
+        checked = !!(
+            assessment?.rubric &&
+            assessment.verdict !== "unclear" &&
+            assessment.rubric.understandable === "yes" &&
+            assessment.rubric.needsClarification === "no"
+        );
+        if (
+            correct &&
+            !target &&
+            !support &&
+            !ask &&
+            !split?.control &&
+            !ends &&
+            command.kind === "answer" &&
+            !trying &&
+            !revising &&
+            attempts < maxCalls
+        ) {
+            teach(training, step.state, prompt, assessment, learner, question, ui, attempts);
+        }
         if (step.state.study) {
             state = step.state;
             topic = state.topic ?? "";
@@ -715,10 +776,10 @@ export async function practiceLesson(
                 const onTask = relevant && answersQuestion(learner, question);
                 if (source === "independent" && r.independent === "yes") {
                     independent++;
-                    if (onTask || !example) example = learner;
+                    if (!training.open && (onTask || !example)) example = learner;
                 } else if (source === "assisted") {
                     assisted++;
-                    assistedExample = learner;
+                    if (!training.open) assistedExample = learner;
                 }
                 if (onTask) {
                     credits++;
@@ -760,6 +821,7 @@ export async function practiceLesson(
             struggles = assessment?.verdict === "unclear" ? struggles + 1 : 0;
             if (reviewForm) reviewForm = undefined;
             if (
+                !classroom &&
                 nextIntent === "develop" &&
                 !practised &&
                 original &&
@@ -794,6 +856,7 @@ export async function practiceLesson(
     // The provider, access credentials and budget never travel with this checkpoint.
     function checkpoint() {
         return structuredClone({
+            training,
             state,
             topic,
             question,
@@ -824,6 +887,7 @@ export async function practiceLesson(
     }
     function restore(saved: ReturnType<typeof checkpoint>) {
         const copy = structuredClone(saved);
+        training = copy.training ?? { results: [], shown: [] };
         ({
             state,
             topic,
@@ -854,5 +918,5 @@ export async function practiceLesson(
         seen.clear();
         for (const key of copy.seen) seen.add(key);
     }
-    return { initial, act, calls: () => attempts, checkpoint, restore };
+    return { initial, act, calls: () => attempts, checked: () => checked, checkpoint, restore };
 }

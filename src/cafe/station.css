@@ -838,3 +838,191 @@
         font-size: 0.775rem;
     }
 }
+
+/* Keep one scrolling surface. Short screens can always reach the actions
+   without a nested scroll area trapped behind the composer. */
+.station[data-exercise-open="true"] .station-center {
+    display: grid;
+    grid-template-columns: minmax(0, 17%) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto auto;
+    align-items: center;
+    column-gap: 12px;
+    width: min(100%, 1080px);
+}
+.station[data-exercise-open="true"] .station-figure {
+    grid-column: 1;
+    grid-row: 1 / 4;
+    --body: min(9cqw, 60px);
+    margin-bottom: 0;
+}
+.station[data-exercise-open="true"] :is(.station-subtitle, .station-question, .station-resume) {
+    grid-column: 2;
+    font-size: clamp(1rem, 3.9cqw, 1.25rem);
+    text-align: left;
+    max-width: none;
+    text-wrap: pretty;
+}
+.station[data-exercise-open="true"] .station-question {
+    grid-row: 2;
+}
+.station[data-exercise-open="true"] .station-resume {
+    grid-row: 3;
+}
+.station[data-exercise-open="true"] .station-tools,
+.station[data-exercise-open="true"] .lesson-board {
+    grid-column: 1 / -1;
+    justify-self: center;
+    margin-top: 12px;
+    min-width: 0;
+}
+.station[data-exercise-open="true"] .lesson-board {
+    grid-row: 4;
+    font-size: 1rem;
+    line-height: 1.4;
+}
+.station[data-exercise-open="true"] .station-tools {
+    grid-row: 5;
+    margin-top: 4px;
+}
+@container lesson (min-width: 800px) {
+    .station[data-exercise-open="true"] .station-center {
+        grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+        column-gap: clamp(24px, 4cqw, 56px);
+        align-content: center;
+    }
+    .station[data-exercise-open="true"] .station-figure {
+        grid-row: 1;
+        --body: min(25cqh, 17cqw, 174px);
+        margin-bottom: 12px;
+        align-self: end;
+    }
+    .station[data-exercise-open="true"] :is(.station-subtitle, .station-question, .station-resume) {
+        grid-column: 1;
+        text-align: center;
+        text-wrap: balance;
+    }
+    .station[data-exercise-open="true"] .station-subtitle {
+        grid-row: 2;
+    }
+    .station[data-exercise-open="true"] .station-question {
+        grid-row: 3;
+        font-size: clamp(1.25rem, 2.4cqw, 1.7rem);
+    }
+    .station[data-exercise-open="true"] .station-resume {
+        grid-row: 4;
+    }
+    .station[data-exercise-open="true"] .station-tools {
+        grid-column: 1;
+        align-self: start;
+    }
+    .station[data-exercise-open="true"] .lesson-board {
+        grid-column: 2;
+        grid-row: 1 / 6;
+        margin-top: 0;
+        padding: clamp(20px, 2.3cqw, 32px);
+    }
+}
+.board-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 12px;
+}
+.board-header h2 {
+    font-size: 1rem;
+    font-weight: 580;
+    outline: none;
+}
+.lesson-board summary {
+    color: var(--lesson-tone);
+    cursor: pointer;
+    padding-block: 10px;
+    min-block-size: 44px;
+}
+.lesson-board [data-board="CorrectionBoard"] p {
+    margin-top: 10px;
+    font-size: 0.9375rem;
+    color: var(--scene-muted);
+}
+.lesson-board [data-board="CorrectionBoard"] strong {
+    color: var(--scene-text);
+    font-weight: 540;
+}
+.lesson-board [data-board="CorrectionBoard"] mark {
+    background: var(--lesson-wash);
+    color: var(--lesson-tone);
+    border-radius: 3px;
+}
+.practice-exercise input {
+    min-width: 0;
+    font-size: 1rem;
+}
+.lesson-board .practice-exercise > button.station-primary {
+    margin-inline-end: 8px;
+    min-height: 44px;
+    padding: 10px 16px;
+    font-size: 0.875rem;
+    border: 0;
+}
+.practice-exercise [role="status"]:empty {
+    display: none;
+}
+.practice-exercise [role="status"] p {
+    color: var(--lesson-tone);
+}
+.board-header button,
+.board-reopen,
+.practice-exercise > button {
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--scene-hover);
+    border-radius: var(--scene-radius);
+    color: var(--scene-text);
+    background: transparent;
+    font-size: 0.875rem;
+}
+.board-header button:hover,
+.board-reopen:hover,
+.practice-exercise > button:hover {
+    background: var(--scene-hover);
+}
+.lesson-board :is(button, input):focus-visible,
+.board-reopen:focus-visible {
+    outline: 2px solid var(--scene-accent);
+    outline-offset: 3px;
+}
+.lesson-board button:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+.lesson-board del {
+    color: #fda4af;
+}
+.lesson-board mark {
+    color: var(--lesson-tone);
+    background: transparent;
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.practice-exercise {
+    border-top: 1px solid var(--scene-hover);
+    margin-top: 12px;
+    padding-top: 6px;
+}
+.practice-exercise > button {
+    margin: 8px 8px 0 0;
+}
+.practice-exercise h3 {
+    font-size: 1rem;
+    font-weight: 580;
+    margin-block: 8px 12px;
+}
+.practice-exercise [role="status"] {
+    margin-top: 12px;
+    font-size: 0.875rem;
+}
+.board-reopen {
+    margin-top: 16px;
+}

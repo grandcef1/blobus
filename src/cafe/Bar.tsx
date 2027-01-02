@@ -7,6 +7,8 @@ import { galleryCopy } from "../live/galleryCopy";
 import type { Locale, Tutor } from "../../server/learning/v2/public";
 import type { Labels } from "./copy";
 import type { Entry } from "./useLesson";
+import type { ExerciseResult } from "../../server/learning/v2/cafe-public";
+import { ExerciseResults } from "./ExerciseResults";
 
 interface BarProps {
     newSession: () => void;
@@ -16,6 +18,7 @@ interface BarProps {
     id: Tutor;
     pick: (id: Tutor) => void;
     history: Entry[];
+    exerciseResults?: ExerciseResult[];
     notes: RefObject<HTMLDialogElement | null>;
     title?: string;
     starting: boolean;
@@ -30,6 +33,7 @@ export function Bar({
     id,
     pick,
     history,
+    exerciseResults,
     notes,
     title,
     starting,
@@ -105,7 +109,7 @@ export function Bar({
                     id="history"
                     aria-label={t.notes}
                     title={t.notes}
-                    disabled={!history.length}
+                    disabled={!history.length && !exerciseResults?.length}
                     aria-haspopup="dialog"
                     onClick={() => notes.current?.showModal()}
                 >
@@ -179,6 +183,7 @@ export function Bar({
                     </button>
                 </div>
                 <div className="station-log" tabIndex={0}>
+                    <ExerciseResults entries={exerciseResults} t={t} />
                     {!history.length && <p>{t.emptyHistory}</p>}
                     {history.map((line, i) => (
                         <p key={i} data-speaker={line.author}>

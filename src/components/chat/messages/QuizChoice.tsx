@@ -19,20 +19,33 @@ interface QuizChoiceProps {
     readonly onOutcome?: (correct: boolean) => void;
     /** Выбранный вариант: уходит со следующим сообщением, верность сверяет сервер. */
     readonly onAnswer?: (answer: string) => void;
+    readonly serverControlled?: boolean;
+    readonly disabled?: boolean;
 }
 
 const OPTION_ROW =
     "relative flex min-h-11 w-full items-center gap-3 rounded-xl border border-white/5 bg-transparent px-4 text-left text-sm text-[#f0f0f5]/80 transition-colors hover:border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0f0f5]";
 const OPTION_SELECTED = "border-white/25 text-[#f0f0f5]";
 
-export function QuizChoice({ options, answerId, onOutcome, onAnswer }: QuizChoiceProps) {
+export function QuizChoice({
+    options,
+    answerId,
+    onOutcome,
+    onAnswer,
+    serverControlled = false,
+    disabled = false,
+}: QuizChoiceProps) {
     const { t } = useTranslation("chat");
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const isAnswered = selectedId !== null;
     const isCorrect = selectedId === answerId;
 
     const select = (optionId: string): void => {
-        if (isAnswered) return;
+        if (isAnswered || disabled) return;
+        if (serverControlled) {
+            onAnswer?.(optionId);
+            return;
+        }
 
         setSelectedId(optionId);
         playSound(optionId === answerId ? "correct" : "wrong");
@@ -56,7 +69,7 @@ export function QuizChoice({ options, answerId, onOutcome, onAnswer }: QuizChoic
                         key={option.id}
                         type="button"
                         onClick={() => select(option.id)}
-                        disabled={isAnswered}
+                        disabled={isAnswered || disabled}
                         className={cn(OPTION_ROW, option.id === selectedId && OPTION_SELECTED)}
                     >
                         {/* ARCHITECT: bloom играет на выбранном верном варианте: строка варианта relative. */}
